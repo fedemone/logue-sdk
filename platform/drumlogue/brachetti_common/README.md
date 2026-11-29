@@ -7,7 +7,8 @@ The code the twelve Brachetti family units share: [`brachetti_kick`](../brachett
 [`brachetti_snare`](../brachetti_split/brachetti_snare/), [`brachetti_bar`](../brachetti_split/brachetti_bar/),
 [`brachetti_plate`](../brachetti_split/brachetti_plate/), [`brachetti_cymbal`](../brachetti_split/brachetti_cymbal/),
 [`brachetti_noise`](../brachetti_split/brachetti_noise/), [`brachetti_world`](../brachetti_split/brachetti_world/),
-[`brachetti_lippa`](../brachetti_split/brachetti_lippa/), [`brachetti_pizzico`](../brachetti_split/brachetti_pizzico/) and [`brachetti_cordiera`](../brachetti_split/brachetti_cordiera/) (see
+[`brachetti_lippa`](../brachetti_split/brachetti_lippa/), [`brachetti_pizzico`](../brachetti_split/brachetti_pizzico/) and [`brachetti_cordiera`](../brachetti_split/brachetti_cordiera/), and the prototype
+[`brachetti_epico`](../brachetti_split/brachetti_epico/), not yet one of Brachetti's families (see
 [the Brachetti family](../tools/brachetti_equiv/README.md)), all in
 [`brachetti_split`](../brachetti_split/), and the [`brachetti`](../brachetti/README.md)
 unit that plays all twelve families as its presets (it compiles every
