@@ -26,9 +26,9 @@ unchanged, checked bit-identical to them by `brachetti_check.sh` (below,
 
 | Unit (directory) | On the drumlogue | Presets | Knobs | Engine |
 |---|---|---|---|---|
-| [`brachetti_kick`](../../brachetti_split/brachetti_kick/) | `BrcKick` | Kick2, 808Sub, Kick | 24 | membrane modes + boom + thump |
+| [`brachetti_kick`](../../brachetti_split/brachetti_kick/) | `BrcKick` | Kick2, 808Sub, Kick; added: Boom | 24 | membrane modes + boom + thump |
 | [`brachetti_tom`](../../brachetti_split/brachetti_tom/) | `BrcTom` | Djambe, Ac Tom, DeepBs, Conga, Handpn, Bongo, RackTom; added: DjmTone, DjmSlap, DjmBass, CngOpen, CngMute, CngSlap, CngHeel, Tumba, BngMach, BngHmbr, TblaNa, TblaTin, TblaTun, TblaGe, TblGeBd, TblaKe, DrbDoum, DrbTek, DrbKa, TalkUp, TalkDn, SurdOpn, SurdMut, Tambrim, UduBass | 24 | membrane modes + boom + strike transient |
-| [`brachetti_kernel`](../../brachetti_split/brachetti_kernel/) | `BrcKernel` | Timpni, Taiko | 21 (+1 blank) | dense coupled-resonator drum kernel |
+| [`brachetti_kernel`](../../brachetti_split/brachetti_kernel/) | `BrcKernel` | Timpni, Taiko; added: Odaiko, GrCassa | 21 (+1 blank) | dense coupled-resonator drum kernel |
 | [`brachetti_snare`](../../brachetti_split/brachetti_snare/) | `BrcSnare` | AcSnre, MrchSnr, BrshSnr, RimShot; added: BndDoum, BndTek, CajBass, CajSlap | 24 | modal head + snare-wire resonators |
 | [`brachetti_bar`](../../brachetti_split/brachetti_bar/) | `BrcBar` | Marmba, TblrBel, Vibrph, Wodblk, Kalimba, StelPan, Claves, GlsBwl, SltDrm, GlsBotl; added: WdBlkHi, TmplBlk, SltDrHi, SltDrLo, Bamboo, Coconut, UduTone, KlmbE4, KlmbA4 | 24 | free-bar modes + mallet |
 | [`brachetti_plate`](../../brachetti_split/brachetti_plate/) | `BrcPlate` | Cowbel, Trngle, BelTre, Tick; added: AgogoHi, AgogoLo, Zills | 24 | plate modes + ring-coupled noise |

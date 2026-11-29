@@ -73,9 +73,10 @@ public:
         v.exciter.set_band_mix(m_model, voicing().noise_band_mix);
         v.boom.load(voicing().boom_inc, voicing().boom_env, voicing().boom_decay,
                     voicing().boom_mix, voicing().boom_attack_env, voicing().boom_attack_inc);
-        // Only 808Sub's boom sweeps with the pitch envelope; a strike resets
-        // it, so it is restored here (adding a preset here changes its sound).
-        if (m_preset_idx == k_808Sub)
+        // Only 808Sub's and Boom's booms sweep with the pitch envelope; a
+        // strike resets it, so it is restored here (adding a preset here
+        // changes its sound).
+        if (dives_808())
             v.pitch.set(voicing().pitch_env, voicing().pitch_decay, voicing().pitch_amount);
         v.onset.trigger(attack_ms());
         if (voicing().chirp_hz > 0.0f) v.chirp.trigger(voicing().chirp_hz);
@@ -146,6 +147,10 @@ private:
 
     const Voicing& voicing() const { return kVoicing[m_preset_idx]; }
 
+    // The presets whose boom is swept by the pitch envelope from the strike
+    // on: 808Sub, and Boom, which is 808Sub's dive deeper and longer.
+    bool dives_808() const { return m_preset_idx == k_808Sub || m_preset_idx == k_Boom; }
+
     // The swept booms set their frequency every sample (× tune: TubRad
     // retunes the whole kick, 1.0 as shipped).  Kick2's boom is fixed.
     void sweep_boom(VoiceState& v) const {
@@ -161,6 +166,9 @@ private:
             // 808Sub: the pitch envelope (τ ≈ 21 ms) dives 160 → 45 Hz in
             // ~100 ms, independently of the boom's level.
             v.boom.set_freq((45.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
+        } else if (m_preset_idx == k_Boom) {
+            // Boom: the same sweep from 125 Hz to a 35 Hz floor, τ ≈ 69 ms.
+            v.boom.set_freq((35.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
         }
     }
 
@@ -313,7 +321,7 @@ private:
     void shape_dive(VoiceState& v) const {
         const float t = brc::knob_exp2(2.0f * brc::clampf((float)m_params[k_paramDiveTm] * 0.01f, -1.0f, 1.0f));
         const float d_inh = brc::knob::inharm(m_params[k_paramInharm]) - m_anchor.inharm;
-        if (m_preset_idx == k_808Sub) {
+        if (dives_808()) {
             if (brc::off_unity(t)) v.pitch.decay = 1.0f - (1.0f - v.pitch.decay) / t;
         } else if (m_preset_idx == k_KickDrum) {
             if (!brc::off_unity(t) && !brc::off_anchor(d_inh)) return;

@@ -2,7 +2,8 @@
 
 `brachetti_kernel` (`BrcKernel` on the drumlogue) is one of the eight per-
 family units split out of the 40-preset original `brachetti` unit (now on the `original_brachetti` branch).  It holds Timpani
-and Taiko on the dense coupled-resonator drum kernel, and nothing else.
+and Taiko on the dense coupled-resonator drum kernel, and two presets added
+after the split (Odaiko, GrCassa) on the same tables, and nothing else.
 README.md lists the presets and what every knob does.
 
 ## Before changing anything
@@ -79,6 +80,14 @@ README.md lists the presets and what every knob does.
   (`modal_drum_kernel.h`, tables in `modal_drum_data.h`) with its own master
   stage.  NoteOff, GateOff, AllNoteOff and PitchBend do nothing — the kettles
   ring out under their measured decays; Reset / Suspend silence them.
+- **The added presets (2-3)**, Odaiko and GrCassa, have no counterpart in the
+  original: `run_equiv.sh` names them and compares the other two.  Each has
+  a recipe of its own in `presets.h` on the measured tables of the other
+  two; check a change to them against themselves (render before and after).
+  GrCassa's recipe takes only Timpani's first 100 modes, for the CPU: with
+  all 280 a GrCassa ↔ Timpani Program change measured ~3,690 cycles per
+  frame on `unit_cycles.sh` (README); keep any new preset on this kernel
+  under ~2,900 there, against every other preset in both directions.
 - Only one kettle runs a full bank at a time (the aggregate cost bound in
   `modal_drum_kernel.h`): two full banks measured ~110 µs/block, about twice
   what is known to run on the drumlogue.
@@ -86,7 +95,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 11188 · .rodata 31256 · .data.rel.ro 144 · .data 4 · .bss 15696).
+  (shipped: .text 12904 · .rodata 31372 · .data.rel.ro 320 · .data 4 · .bss 31200).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

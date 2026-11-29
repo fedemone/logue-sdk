@@ -8,16 +8,16 @@ instrument family, so each can be browsed, used and improved on its own.  The
 original unit stays as it is; see [Brachetti family](../../tools/brachetti_equiv/README.md)
 for the whole set and the tools that check them.
 
-This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick), 808Sub (a TR-808-style pitch-diving sub) and Kick (an acoustic bass drum).
+This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick), 808Sub (a TR-808-style pitch-diving sub) and Kick (an acoustic bass drum), and Boom (a cinematic sub drop) added after the split.
 
 | | |
 |---|---|
 | Unit name on the drumlogue | `BrcKick` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42724B6B` ('BrKk') |
 | Engine | membrane modal bank + boom oscillator + thump layer (`ENGINE_MEMBRANE`, kick block) |
-| Presets | 3 |
+| Presets | 4 (3 from the original, 1 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 15560 · .rodata 912 · .data 1952 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 19664 · .rodata 1116 · .data.rel.ro 96 · .data 4224 · .bss 292 |
 
 ## Presets
 
@@ -26,8 +26,16 @@ This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick)
 | 0 | Kick2 | 36 | kettledrum-bodied kick: a fixed boom under a fundamental-dominant modal body |
 | 1 | 808Sub | 36 | TR-808-style sub: boom pitch dive 160→45 Hz (`Dive`, `DiveTm`) |
 | 2 | Kick | 36 | acoustic bass drum: swept boom (~90→55 Hz) plus beater thump and click |
+| 3 | Boom | 36 | added — cinematic sub drop: 808Sub's dive, deeper (125→35 Hz, τ ≈ 69 ms) and three times as long (T60 ~2.3 s), with a dark noise burst for the impact |
 
-At the knob values each preset ships with, it renders **bit-identically** to
+Boom has no counterpart in the original.  It runs on 808Sub's code path
+(`dives_808()` in `synth_engine.h`: the boom follows the pitch envelope from
+the strike on, and `DiveTm` stretches it), with its own 35 Hz floor in
+`sweep_boom`; the Pitch knob does not move it (the booms are absolute Hz),
+`Tune` does.  It costs what 808Sub does (~970 cycles per frame struck four
+times, `unit_cycles.sh`).
+
+At the knob values each preset ships with, the original three render **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI
 notes, stacked strokes, Program changes over ringing voices, Reset / Suspend,
 pitch bend and every knob at its ends and in between (see Verification).
