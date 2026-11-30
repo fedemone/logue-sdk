@@ -147,6 +147,8 @@ Four changes, none of which changes the sound (each build's output matches the o
 - `unit_render` de-interleaves and re-interleaves with `vld2q_f32`/`vst2q_f32`;
 - the unit is built at `-O3`. `config.mk` always asked for it, through `UDEFS`, but the `UDEFS =` further down reset it, and the SDK Makefile takes the level from `OPTIM` (default `-Os`) anyway — so every build so far shipped size-optimised. `OPTIM = -O3` does it.
 
+**cinema** (PILL = 5, the hall stage) was measured against the others with one bench of its own (the real unit under QEMU, a kick every 0.3 s over a quiet tone; its absolute counts are not the table's, so compare the rows): foresta 44,965, stellare 52,631, cinema 53,654 instructions per 64-frame render. Cinema costs 2 % more than stellare, the heaviest preset before it, and the five others are unchanged. Two things got it there. The first build ran the hall stage's eight all-passes one sample at a time and cost 15 % over stellare; every all-pass delay is at least 139 samples, far longer than a block, so all four lanes of a block read samples written by earlier blocks and are computed together on NEON — only the 5.5 kHz one-pole on the reflections is still serial. And the stage is out of line (`processHall4` is `noinline`): inlined, it made `process4Samples` bigger for every preset, and the five that never run it paid 1-3 % for the space.
+
 ## Tests
 
 `test/` builds the real engine header on the development machine — no cross toolchain, no hardware — by putting a scalar stand-in for `<arm_neon.h>` and `float_math.h` ahead of the SDK ones on the include path:

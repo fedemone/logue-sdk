@@ -2492,15 +2492,38 @@ private:
     /* Hall routing (PILL=5)                                                     */
     /*===========================================================================*/
 
-    // One Schroeder all-pass of the hall stage, one sample: line i read
-    // k_hall_ap_delay[i] samples back, written at w.
-    inline float hallAllpass(int i, float x, uint32_t w) {
+    // Four samples into a hall line at w, and into the mirror past its end
+    // (2 * NEON_LANES slots, of which reads use the first three): a read of
+    // four consecutive samples starting near the end then never wraps.  With
+    // the host's 64-frame renders w stays a multiple of 4 and the store is one
+    // vector (two near the start); after a remainder render it may straddle
+    // the end, which is done a sample at a time.
+    static inline void hallStore4(float* line, uint32_t mask, uint32_t size, uint32_t w, float32x4_t v) {
+        const uint32_t i = w & mask;
+        if (i + NEON_LANES <= size) {
+            vst1q_f32(&line[i], v);
+            if (i < NEON_LANES) vst1q_f32(&line[size + i], v);
+            return;
+        }
+        float t[NEON_LANES];
+        vst1q_f32(t, v);
+        for (int s = 0; s < NEON_LANES; s++) {
+            const uint32_t j = (w + (uint32_t)s) & mask;
+            line[j] = t[s];
+            if (j < NEON_LANES) line[size + j] = t[s];
+        }
+    }
+
+    // One Schroeder all-pass of the hall stage, four samples at once: every
+    // delay here (139 samples and up) is far longer than a block, so the four
+    // reads come from earlier blocks and none waits on this block's writes.
+    inline float32x4_t hallAllpass4(int i, float32x4_t x, uint32_t w) {
         float* line = hallAp[i];
         const float g = k_hall_ap_gain[i];
-        const float z = line[(w - k_hall_ap_delay[i]) & HALL_AP_MASK];
-        const float v = x + g * z;
-        line[w & HALL_AP_MASK] = v;
-        return z - g * v;
+        const float32x4_t z = vld1q_f32(&line[(w - k_hall_ap_delay[i]) & HALL_AP_MASK]);
+        const float32x4_t v = vmlaq_n_f32(x, z, g);
+        hallStore4(line, HALL_AP_MASK, HALL_AP_SIZE, w, v);
+        return vmlsq_n_f32(z, v, g);
     }
 
     void clearHall() {
@@ -2515,54 +2538,54 @@ private:
      * gets what the network is fed (crossfaded from p by hallBlend), and erL /
      * erR the reflections, already at their output level × hallBlend.
      *
+     * Out of line on purpose: inlined, it made process4Samples bigger for
+     * every preset, and the five that never run it paid 1-3 % for the space.
+     *
      * A stage that sat idle holds whatever it heard when it stopped — maybe
      * seconds ago — so it starts from silence whenever it starts again.
      */
+    __attribute__((noinline))
     void processHall4(float32x4_t p, float32x4_t& netIn, float32x4_t& erL, float32x4_t& erR) {
         if (!hallRunning) { clearHall(); hallRunning = true; }
+        const uint32_t w = hallPos;
 
-        // The input into the reflections' line, and into the mirror past its
-        // end, so that four consecutive samples can always be read in one load.
-        float pl[NEON_LANES];
-        vst1q_f32(pl, p);
-        for (int s = 0; s < NEON_LANES; s++) {
-            const uint32_t i = (hallPos + (uint32_t)s) & HALL_ER_MASK;
-            hallEr[i] = pl[s];
-            if (i < NEON_LANES) hallEr[HALL_ER_SIZE + i] = pl[s];
-        }
-
-        // The reflections: each tap's four samples in one load.
+        // The input into the reflections' line; then the reflections, each
+        // tap's four samples in one load.
+        hallStore4(hallEr, HALL_ER_MASK, HALL_ER_SIZE, w, p);
         float32x4_t aL = vdupq_n_f32(0.0f), aR = vdupq_n_f32(0.0f);
         for (int k = 0; k < HALL_ER_TAPS; k++) {
-            aL = vmlaq_n_f32(aL, vld1q_f32(&hallEr[(hallPos - k_hall_er_delay_l[k]) & HALL_ER_MASK]), k_hall_er_gain_l[k]);
-            aR = vmlaq_n_f32(aR, vld1q_f32(&hallEr[(hallPos - k_hall_er_delay_r[k]) & HALL_ER_MASK]), k_hall_er_gain_r[k]);
+            aL = vmlaq_n_f32(aL, vld1q_f32(&hallEr[(w - k_hall_er_delay_l[k]) & HALL_ER_MASK]), k_hall_er_gain_l[k]);
+            aR = vmlaq_n_f32(aR, vld1q_f32(&hallEr[(w - k_hall_er_delay_r[k]) & HALL_ER_MASK]), k_hall_er_gain_r[k]);
         }
 
-        // Diffused and darkened a side; then the network's input, from the
-        // source and the reflections, through four all-passes in series.
-        float l4[NEON_LANES], r4[NEON_LANES], n4[NEON_LANES];
+        // Diffused a side; then the walls' absorption, a one-pole, which is
+        // the only part that has to go one sample after another.
+        aL = hallAllpass4(1, hallAllpass4(0, aL, w), w);
+        aR = hallAllpass4(3, hallAllpass4(2, aR, w), w);
+        float l4[NEON_LANES], r4[NEON_LANES];
         vst1q_f32(l4, aL);
         vst1q_f32(r4, aR);
         for (int s = 0; s < NEON_LANES; s++) {
-            const uint32_t w = hallPos + (uint32_t)s;
-            const float l = hallAllpass(1, hallAllpass(0, l4[s], w), w);
-            const float r = hallAllpass(3, hallAllpass(2, r4[s], w), w);
-            hallLpL += HALL_ER_LP * (l - hallLpL);
-            hallLpR += HALL_ER_LP * (r - hallLpR);
+            hallLpL += HALL_ER_LP * (l4[s] - hallLpL);
+            hallLpR += HALL_ER_LP * (r4[s] - hallLpR);
             l4[s] = hallLpL;
             r4[s] = hallLpR;
-            float x = 0.6f * pl[s] + 0.25f * (hallLpL + hallLpR);
-            x = hallAllpass(4, x, w);
-            x = hallAllpass(5, x, w);
-            x = hallAllpass(6, x, w);
-            n4[s] = hallAllpass(7, x, w);
         }
-        hallPos += NEON_LANES;
+        const float32x4_t eL = vld1q_f32(l4), eR = vld1q_f32(r4);
+
+        // The network's input, from the source and the reflections, through
+        // four all-passes in series.
+        float32x4_t x = vmlaq_n_f32(vmulq_n_f32(p, 0.6f), vaddq_f32(eL, eR), 0.25f);
+        x = hallAllpass4(4, x, w);
+        x = hallAllpass4(5, x, w);
+        x = hallAllpass4(6, x, w);
+        x = hallAllpass4(7, x, w);
+        hallPos = w + NEON_LANES;
 
         const float h = hallBlend;
-        netIn = vmlaq_n_f32(p, vsubq_f32(vld1q_f32(n4), p), h);
-        erL = vmulq_n_f32(vld1q_f32(l4), h * HALL_ER_LEVEL);
-        erR = vmulq_n_f32(vld1q_f32(r4), h * HALL_ER_LEVEL);
+        netIn = vmlaq_n_f32(p, vsubq_f32(x, p), h);
+        erL = vmulq_n_f32(eL, h * HALL_ER_LEVEL);
+        erR = vmulq_n_f32(eR, h * HALL_ER_LEVEL);
     }
 
     /*===========================================================================*/
@@ -2770,11 +2793,11 @@ private:
     float inputDrive,    targetInputDrive;     // injection gain, tracks the decay
     float outputMakeup,  targetOutputMakeup;   // per-mode wet level trim
 
-    // Hall routing (PILL=5).  The reflections' line carries a mirror of its
-    // first four samples past its end (see processHall4); all the hall lines
+    // Hall routing (PILL=5).  Every hall line carries a mirror of its first
+    // samples past its end (see hallStore4); all the hall lines
     // share one write counter, so processPartial winds them back together.
-    float    hallEr[HALL_ER_SIZE + NEON_LANES] __attribute__((aligned(16)));
-    float    hallAp[HALL_AP_COUNT][HALL_AP_SIZE];
+    float    hallEr[HALL_ER_SIZE + 2 * NEON_LANES] __attribute__((aligned(16)));
+    float    hallAp[HALL_AP_COUNT][HALL_AP_SIZE + 2 * NEON_LANES] __attribute__((aligned(16)));
     float    hallLpL = 0.0f, hallLpR = 0.0f;   // the reflections' air absorption
     uint32_t hallPos = 0;
     float    hallBlend = 0.0f;                 // 0 = stage off .. 1 = PILL=5, slewed
