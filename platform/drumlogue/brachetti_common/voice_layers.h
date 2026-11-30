@@ -11,8 +11,8 @@
 //   NoiseGate   enveloped-LFO gate on the noise          snare noise
 //   GlideCurve  held, then S-shaped 1 → 0 bend envelope   tom world
 //   Punch       the transient shaper (the Punch knob)    all twelve
-//   Contact     a physical strike: force pulse, knock    kick (Boom) epico
-//   HumanTouch  per-strike velocity / level / hit jitter world epico
+//   Contact     a physical strike: force pulse, knock    kick (Boom)
+//   HumanTouch  per-strike velocity / level / hit jitter world
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cmath>
 #include <cstdint>

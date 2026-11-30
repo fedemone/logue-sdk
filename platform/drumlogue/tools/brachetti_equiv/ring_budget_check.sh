@@ -8,7 +8,7 @@ drum="$(cd "$here/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 rc=0
-for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordiera epico; do
+for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordiera; do
     dir="$drum/brachetti_split/brachetti_$u"
     g++ -std=c++17 -O2 -w -I"$dir" -I"$dir/.." -I"$drum/common" -DRUNTIME_COMMON_H_ \
         "$here/ring_budget_check.cpp" -o "$work/rb_$u"

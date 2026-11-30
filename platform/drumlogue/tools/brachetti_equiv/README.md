@@ -36,7 +36,6 @@ unchanged, checked bit-identical to them by `brachetti_check.sh` (below,
 | [`brachetti_noise`](../../brachetti_split/brachetti_noise/) | `BrcNoise` | Clap, Shaker, HHat-C; added: ShkFwd, ShkBack, Maracas, Caxixi, Cabasa | 19 (+1 blank) | shaped noise + AM gating |
 | [`brachetti_world`](../../brachetti_split/brachetti_world/) | `BrcWorld` | Cuica, Berimbu, BerimHi, BalafnC, BalafnG, Riq, Pandeir, Shekere, Rainstk (all added) | 24 | modal bank + friction voice, wire, buzz, jingles, particles |
 | [`brachetti_cordiera`](../../brachetti_split/brachetti_cordiera/) | `BrcCordiera` | Tabor, Daf, MbiraBz, TomBuzz, Marranz, Spring, Gopichd (all new) | 24 | BrcSnare's engine with the wires on the head; BrcWorld's wire, stiff and bending |
-| [`brachetti_epico`](../../brachetti_split/brachetti_epico/) | `BrcEpico` | Taikos, Odaikos, WarToms, Impact, Thunder (all new; a prototype, not yet in Brachetti, so `brachetti_check.sh` does not cover it) | 24 | ensemble voice: six players on one 24-lane modal bank, a diving sub |
 | [`brachetti_lippa`](../../brachetti_split/brachetti_lippa/) | `BrcLippa` | Snare, SnrHvy, Bendir, MmSnare, MmKick, MmSnr2, MmTom, MmFloor (all added) | 24 | Karplus-Strong loop + all-pass (after Miguel Moreno), tension glide, snares; Moreno's mymembrane~ |
 | [`brachetti_pizzico`](../../brachetti_split/brachetti_pizzico/) | `BrcPizzico` | Harp, Oud, Fretls, Guitar, BassPiz (all added) | 24 | BrcLippa's Karplus-Strong loop, as plucked strings |
 

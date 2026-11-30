@@ -1,13 +1,12 @@
 ##############################################################################
-# brachetti_split — builds the single-family Brachetti units: the twelve
-# Brachetti plays, and BrcEpico (a prototype, not yet one of its families).
+# brachetti_split — builds the twelve single-family Brachetti units.
 #
 # Not a unit itself: it runs each family unit's own Makefile.  The docker
 # build script treats this folder as one project, so
 #
 #     build drumlogue/brachetti_split
 #
-# builds and installs all thirteen (BrcKick … BrcCordiera, BrcEpico), and `build --drumlogue`
+# builds and installs all twelve (BrcKick … BrcCordiera), and `build --drumlogue`
 # reaches them through here.  One family on its own:
 #
 #     build --drumlogue drumlogue/brachetti_split/brachetti_kick
@@ -19,8 +18,7 @@
 
 UNITS := brachetti_kick brachetti_tom brachetti_kernel brachetti_snare \
          brachetti_bar brachetti_plate brachetti_cymbal brachetti_noise \
-         brachetti_world brachetti_lippa brachetti_pizzico brachetti_cordiera \
-         brachetti_epico
+         brachetti_world brachetti_lippa brachetti_pizzico brachetti_cordiera
 
 .PHONY: all install clean $(UNITS)
 
