@@ -1,25 +1,19 @@
 #pragma once
-// Brachetti Epico — one voice: an ENSEMBLE.  The exciter (mallet + noise
-// burst, from VoiceBase) is the lead's stick and the room's air; up to six
-// players each ring the voice's struck drum — retuned a few cents, a little
-// softer, landing a few milliseconds apart — with a stick transient of their
-// own; under them a sine sub dives down the pitch envelope.
-
-// From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       kSilence
-//   modal_bank.h     ModalBank
-//   noise.h          xorshift32
-//   voice_base.h     VoiceBase
-//   voice_layers.h   Boom, Onset, PitchEnv, Transient
-#include "../../brachetti_common/dsp_math.h"
-#include "../../brachetti_common/modal_bank.h"
-#include "../../brachetti_common/noise.h"
-#include "../../brachetti_common/voice_base.h"
-#include "../../brachetti_common/voice_layers.h"
+// Brachetti Epico — one voice: an ENSEMBLE.  Up to six players each ring
+// the voice's struck drum — retuned a few cents, a little softer, landing a
+// few milliseconds apart — each struck by a stick of its own (brc::Contact: a
+// force pulse, not a noise burst); under them a sine sub dives down the pitch
+// envelope, and the exciter's noise burst is the room's air.
 #include <cstdint>
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 #endif
+
+// From brachetti_common (its README.md indexes every helper):
+//   dsp_math.h       kSilence
+//   modal_bank.h     ModalBank
+//   voice_base.h     VoiceBase
+//   voice_layers.h   Boom, Contact, Onset, PitchEnv
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/modal_bank.h"
 #include "../../brachetti_common/voice_base.h"
@@ -121,7 +115,7 @@ struct alignas(16) EnsembleBank {
 struct VoiceState : brc::VoiceBase {
     brc::ModalBank modal;     // the struck drum every player plays (not rendered)
     EnsembleBank   drums;
-    brc::Transient sticks[kMaxPlayers];
+    brc::Contact   sticks[kMaxPlayers];   // each player's stick on its head
     uint32_t       at[kMaxPlayers] = {};   // when each player lands (samples after the strike)
     float          vel[kMaxPlayers] = {};  // each player's loudness against the lead
     uint8_t        num_players = 0;
@@ -132,9 +126,7 @@ struct VoiceState : brc::VoiceBase {
     brc::Onset     onset;
     brc::PitchEnv  pitch;    // the sub's dive
     brc::Boom      boom;     // the sub
-    // The humanising generator: this voice's own, reset with the unit so a
-    // render is the same every time (the checks compare renders).
-    uint32_t       rng = 0x2545F491u;
+    float          out_gain    = 0.0f;     // the bus gain × this strike's human-touch level
 
     void reset_for_strike() {
         reset_base();
@@ -146,15 +138,11 @@ struct VoiceState : brc::VoiceBase {
         next_at     = 0;
         t           = 0;
         drums_gain  = 0.0f;
+        out_gain    = 0.0f;
         onset.reset();
         pitch.reset();
         boom.reset();
     }
-
-    void on_unit_reset() { rng = 0x2545F491u; }
-
-    // A uniform number in [-1, 1).
-    float jitter() { return (float)(brc::xorshift32(rng) >> 8) * (2.0f / 16777216.0f) - 1.0f; }
 
     // The earliest pending player's landing (0 when none is pending).
     void find_next() {

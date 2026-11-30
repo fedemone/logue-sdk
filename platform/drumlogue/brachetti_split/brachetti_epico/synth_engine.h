@@ -25,10 +25,10 @@
 //   knobs.h          kKnobTextSize, knob::clamp_int, knob::decay,
 //                    knob::release, knob_text, name_at, off_unity
 //   master_stage.h   MasterStage, tone_tilt
-//   modal_bank.h     ModalBank, ModalPresetConfig
+//   modal_bank.h     ModalBank, ModalPresetConfig, nudge_hit_pos
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
-//   voice_layers.h   punch_amount
+//   voice_layers.h   HumanTouch, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -78,20 +78,36 @@ public:
         return nullptr;
     }
 
+    // ── Poly: at most kMaxPoly sections ─────────────────────────────────────
+    // A voice is a whole ensemble; four of them, struck through a Program
+    // change, are the heaviest case this unit has (README, "The CPU budget"),
+    // so Poly stops at 3 — on the panel (header.c) and here, for a host that
+    // passes more (Brachetti's common Poly slot runs to 4).
+    static constexpr int32_t kMaxPoly = 3;
+    void setParameter(uint8_t index, int32_t value) {
+        if (index == k_paramPoly && value > kMaxPoly) value = kMaxPoly;
+        ModalSynth::setParameter(index, value);
+    }
+
     // ── The strike ──────────────────────────────────────────────────────────
     void NoteOn(uint8_t note, uint8_t velocity) {
         // Strokes on the same note inside kRollFuseSec are one pressed roll:
         // the ensemble re-strikes together.
         VoiceState& v = allocate_voice(note, brc::kRollFuseSec);
-        v.start(note, strike_velocity(velocity));
+        // The human touch: this strike a little harder or softer, louder or
+        // quieter, nearer the rim or the centre (presets.h, kTouch*).
+        const brc::HumanTouch::Strike h = m_touch.roll(kTouchVel, kTouchGainDb, kTouchHit);
+        v.start(note, strike_velocity(velocity) * h.vel);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
         v.exciter.set_band_mix(m_model, voicing().noise_band_mix);
         v.onset.trigger(voicing().onset_ms);
+        v.out_gain = brc::MasterStage::kBusGain * h.gain;
         // The lead's drum, struck and shaped by every modal knob; the
         // players copy it.  A wider shell (TubRad) also feeds the sub.
         const float body = strike_modal_bank(v, voicing().modal_mix);
+        brc::nudge_hit_pos(v.modal, h.hit);
         strike_players(v);
         strike_sub(v, note, body);
         v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 10.0f, 40.0f);
@@ -104,9 +120,11 @@ public:
         const int   n = v.num_players;
         for (size_t i = 0; i < frames; ++i) {
             if (v.pending && v.t == v.next_at) land_players(v);
-            const float exciter_sig = v.exciter.process();
-            float x = exciter_sig * v.current_velocity;
-            x += v.exciter.noise_out_sample * kNoiseGain * v.current_velocity;
+            // The exciter's mallet is not heard (its sub-millisecond tick is
+            // what the players' sticks replace); it runs for its clock and
+            // its noise burst, the air.
+            (void)v.exciter.process();
+            float x = v.exciter.noise_out_sample * kNoiseGain * v.current_velocity;
             v.pitch.process();
             if (v.boom.active()) {
                 v.boom.set_freq((sub_hz + v.pitch.amount * v.pitch.env) * v.boom.tune);
@@ -123,7 +141,7 @@ public:
             if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
             ++v.t;
             if (!v.is_active) break;
@@ -157,8 +175,10 @@ private:
     // The players: each rings the struck drum, retuned by its share of the
     // Detune knob's cents (each mode's frequency read back from the struck
     // bank, k = 2 cos w, so every knob that shaped it is kept), at its
-    // loudness with a little jitter, landing at its place in the spread with
-    // a little jitter.  The lead (player 0) is the drum as struck, at once.
+    // loudness, landing at its place in the spread and striking its head a
+    // little off where the lead did — each varied a little, strike by strike,
+    // from the engine's human touch.  The lead (player 0) is the drum as
+    // struck, at once.
     void strike_players(VoiceState& v) {
         const int   n      = players();
         const float spread = spread_ms(m_params[k_paramSpread]) * 0.001f * brc::kSampleRate;
@@ -177,10 +197,12 @@ private:
         e.lanes  = n * kModesPerPlayer;
         e.active = b.active;
         for (int p = 0; p < n; ++p) {
-            v.vel[p] = (p == 0) ? 1.0f : kPlayerVel[p] * (1.0f + vj * v.jitter());
-            const float t = (p == 0) ? 0.0f : spread * kPlayerTime[p] * (1.0f + tj * v.jitter());
+            v.vel[p] = (p == 0) ? 1.0f : kPlayerVel[p] * (1.0f + vj * m_touch.triangular());
+            const float t = (p == 0) ? 0.0f : spread * kPlayerTime[p] * (1.0f + tj * m_touch.triangular());
             v.at[p] = (uint32_t)fmaxf(0.0f, t);
             const float d = (p > 0 && cents > 0.0f) ? exp2f(cents * kPlayerDetune[p] * (1.0f / 1200.0f)) : 1.0f;
+            brc::ModalBank pb = b;   // this player's strike on its head
+            if (p > 0) brc::nudge_hit_pos(pb, kPlayerHit * m_touch.triangular());
             for (int m = 0; m < kModesPerPlayer; ++m) {
                 const int lane = p * kModesPerPlayer + m;
                 const bool on  = b.mode_on(m);
@@ -190,7 +212,7 @@ private:
                     kk = 2.0f * cosf(fminf(w * d, 0.45f * 6.2831853f));
                 }
                 e.k_at[lane]   = kk;
-                e.env_at[lane] = on ? b.env[m] * kModeWeight[m] * v.vel[p] : 0.0f;
+                e.env_at[lane] = on ? pb.env[m] * kModeWeight[m] * v.vel[p] : 0.0f;
                 e.decay[lane]  = on ? b.decay[m] : 0.0f;
             }
             v.pending |= (uint8_t)(1u << p);
@@ -207,7 +229,8 @@ private:
             if (!((v.pending >> p) & 1u) || v.at[p] != v.t) continue;
             v.drums.land(p);
             v.drums.active = true;
-            v.sticks[p].trigger(v.vel[p], vo.stick_decay, vo.stick_gain, vo.stick_a_lo, vo.stick_a_hi);
+            v.sticks[p].trigger(vo.contact_gain * v.vel[p], vo.contact_ms, vo.thud, vo.knock,
+                                vo.knock_hz, vo.knock_ms, vo.grain);
             v.pending &= (uint8_t)~(1u << p);
         }
         v.find_next();
@@ -232,4 +255,7 @@ private:
         v.boom.tune = exp2f(((float)note - (float)kPresetKnobs[m_preset_idx][k_paramPitch]) * (1.0f / 12.0f));
         v.pitch.set(1.0f, vo.dive_decay, vo.dive_hz);
     }
+
+    // The human touch's generator: one per engine (voice_layers.h says why).
+    brc::HumanTouch m_touch;
 };

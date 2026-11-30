@@ -250,6 +250,7 @@ struct VoiceState : brc::VoiceBase {
     world::Buzz      buzz;
     world::Jingles   jingles;
     world::Particles particles;
+    float            out_gain = 0.0f;   // the bus gain × this strike's human-touch level
 
     bool layers_active() const {
         return friction.active() || wire.active() || buzz.active() || jingles.active() || particles.active();

@@ -17,7 +17,7 @@ were voiced after the [Pelle e Legno](../../pelle_legno/) samples.
 | Engine | modal bank + friction voice, wire, buzz, jingles, particles |
 | Presets | 9 |
 | Knobs | 24 (the modal units' layout) |
-| ARM size (cross-built, `arm_size.sh`) | .text 18920 · .rodata 3504 · .data.rel.ro 84 · .data 4 · .bss 21200 |
+| ARM size (cross-built, `arm_size.sh`) | .text 23580 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42432 |
 
 **See also [BrcCordiera](../brachetti_cordiera/README.md)**: this unit's berimbau wire made stiff (the berimbau samples' upper partials run sharp; this unit's wire is harmonic), tuned through its loss filter (here it plays 8 cents flat at the root, flatter higher up) and able to bend, for instruments of its own — a marranzano, a spring drum, a gopichand.
 
@@ -51,6 +51,27 @@ preset's root (so `Pitch` and MIDI notes transpose them).
 
 A voice whose layer is still building up (the rainstick's pebbles start
 slowly) is not retired by the family's level squelch while the layer plays.
+
+## The human touch
+
+No two strikes are the same, as with a player: every strike varies, by
+triangular draws from the engine's `brc::HumanTouch` (small deviations
+common, the extremes rare), always on —
+
+| | range | on |
+|---|---|---|
+| velocity | ±6 % | louder and brighter together (the exciter's shape, the bank, every layer) |
+| level | ±0.6 dB | the voice's output |
+| hit position | ±0.05 of HitPos's travel | the modal bank's balance (`brc::nudge_hit_pos`, HitPos's own mapping) |
+
+Zero-mean, so the trims still hold (`preset_probe calib` measures the first
+strike after boot, a single draw).  One generator per engine, never reset: a
+fresh unit renders the same every time, a performance does not repeat from
+one play to the next.  Eight strikes at velocity 110 (RMS and spectral
+centroid of each hit's first 100 ms, before → after): BalafnC 0.01 → 0.9 dB
+and 0 → 2.9 %; Pandeir 0.4 → 0.6 dB; the Cuica's level is held by the
+limiter (0.1 dB); the Riq, Pandeiro and Rainstick already varied by nature
+(their jingles and pebbles are random).  CPU unchanged (`unit_cycles.sh`).
 
 ## Knobs
 
@@ -149,9 +170,9 @@ been measured on ARM (`arm_cpu.sh` needs qemu).
 
 | File | What it holds |
 |---|---|
-| `presets.h` | the presets, their modal banks and each one's layer settings and output trim |
+| `presets.h` | the presets, their modal banks and each one's layer settings, the human touch's ranges (`kTouch*`) and output trim |
 | `voice.h` | one voice: the exciter, the modal bank and the five layers |
-| `synth_engine.h` | the strike (each layer set up from the table) and the per-sample voice; the wires' delay lines |
+| `synth_engine.h` | the strike (the human touch, then each layer set up from the table) and the per-sample voice; the wires' delay lines |
 
 Shared with the other units: [`brachetti_common`](../../brachetti_common/)
 (`modal_synth.h` is the engine; `GlideCurve` the S-curve the friction voice

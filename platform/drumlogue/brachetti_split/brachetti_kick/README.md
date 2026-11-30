@@ -17,7 +17,7 @@ This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick)
 | Engine | membrane modal bank + boom oscillator + thump layer (`ENGINE_MEMBRANE`, kick block) |
 | Presets | 4 (3 from the original, 1 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 19664 · .rodata 1116 · .data.rel.ro 96 · .data 4224 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 20904 · .rodata 1244 · .data.rel.ro 96 · .data 4800 · .bss 292 |
 
 ## Presets
 
@@ -26,14 +26,27 @@ This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick)
 | 0 | Kick2 | 36 | kettledrum-bodied kick: a fixed boom under a fundamental-dominant modal body |
 | 1 | 808Sub | 36 | TR-808-style sub: boom pitch dive 160→45 Hz (`Dive`, `DiveTm`) |
 | 2 | Kick | 36 | acoustic bass drum: swept boom (~90→55 Hz) plus beater thump and click |
-| 3 | Boom | 36 | added — cinematic sub drop: 808Sub's dive, deeper (125→35 Hz, τ ≈ 69 ms) and three times as long (T60 ~2.3 s), with a dark noise burst for the impact |
+| 3 | Boom | 36 | added — cinematic sub drop: 808Sub's dive, deeper (125→35 Hz, τ ≈ 69 ms) and three times as long (T60 ~2.3 s), struck by a big felt beater (a 4 ms contact and the head's 95 Hz punch) |
 
 Boom has no counterpart in the original.  It runs on 808Sub's code path
 (`dives_808()` in `synth_engine.h`: the boom follows the pitch envelope from
 the strike on, and `DiveTm` stretches it), with its own 35 Hz floor in
 `sweep_boom`; the Pitch knob does not move it (the booms are absolute Hz),
-`Tune` does.  It costs what 808Sub does (~970 cycles per frame struck four
-times, `unit_cycles.sh`).
+`Tune` does.
+
+Its strike is a beater's **contact** (`brc::Contact`, voice_layers.h), not
+the exciter's mallet: the mallet is an impulse through two one-poles, a
+spike well under a millisecond with a flat spectrum, and on Boom — where
+the boom then swells in over ~20 ms — it was heard alone, a digital tick
+before the drum (the first 1 ms at full level, then 20-27 dB of gap).  Boom
+mutes it (`mallet_gain` 0 in `kVoicing`) and strikes with a felt beater: a
+4 ms force pulse (×1.3 longer, so darker, at the softest velocity), its
+thud, a 95 Hz knock with a 70 ms T60 (the head's punch) and a touch of grain
+while beater and head touch; `NzMix` ships 8 (was 25).  The share of the
+first 40 ms above 800 Hz fell from −18 to −25 dB, the tail and the 36 Hz
+pitch unchanged.  The original three leave `mallet_gain` 1 and `contact_ms` 0
+(their code paths untouched: `run_equiv.sh` IDENTICAL).  Boom costs ~1,100
+cycles per frame struck four times (`unit_cycles.sh`; 808Sub ~990).
 
 At the knob values each preset ships with, the original three render **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI

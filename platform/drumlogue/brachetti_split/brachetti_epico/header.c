@@ -32,8 +32,8 @@ const __unit_header unit_header_t unit_header = {
         {0, 4, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // Poly: global voice cap 1-4, 2 by default (an Epico voice is a whole ensemble)
-        {1, 4, 1, 2, k_unit_param_type_strings, 0, 0, 0, {"Poly"}},
+        // Poly: voice cap 1-3, 2 by default (an Epico voice is a whole ensemble: the CPU stops it at 3)
+        {1, 3, 1, 2, k_unit_param_type_strings, 0, 0, 0, {"Poly"}},
         // Velocity: velocity bias: -100 ghost .. 0 as played .. +100 wham
         {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Velocity"}},
 
@@ -85,6 +85,6 @@ const __unit_header unit_header_t unit_header = {
         // Sub (the family's own, in NzFltr's slot): the diving sub boom's level
         {0, 100, 0, 50, k_unit_param_type_percent, 0, 0, 0, {"Sub"}},
         // NzFltFrq: 0.1 kHz steps (the engine stores /10: slot x 10, knob_steps.h)
-        {1, 200, 120, 30, k_unit_param_type_strings, 0, 0, 0, {"NzFltFrq"}}
+        {1, 200, 120, 14, k_unit_param_type_strings, 0, 0, 0, {"NzFltFrq"}}
     }
 };

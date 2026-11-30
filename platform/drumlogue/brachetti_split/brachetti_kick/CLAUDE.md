@@ -83,15 +83,18 @@ cinematic sub drop, added after the split), and nothing else.  README.md lists t
   it and compares the other three.  It shares 808Sub's code path through
   `dives_808()`; a change there reaches both, and 808Sub is approved on
   hardware — check it with `run_equiv.sh` after any such change.  Boom's own
-  floor is its branch in `sweep_boom`.  After a voicing change re-run
-  `preset_probe calib` and update `kOutTrim`.
+  floor is its branch in `sweep_boom`.  Its strike is a `brc::Contact` (a
+  felt beater) with the exciter's mallet muted: the `Voicing` fields after
+  `boom_attack_inc` (`mallet_gain`, `contact_*`) — the original three ship
+  `mallet_gain` 1 and `contact_ms` 0, which skip both paths; keep them so.
+  After a voicing change re-run `preset_probe calib` and update `kOutTrim`.
 - Kick2's velocity → balance trade is scoped to Kick2 on purpose: 808Sub and
   Kick are approved on hardware as they stand.
 
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 19664 · .rodata 1116 · .data.rel.ro 96 · .data 4224 · .bss 292).
+  (shipped: .text 20904 · .rodata 1244 · .data.rel.ro 96 · .data 4800 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

@@ -80,6 +80,14 @@ public:
             v.pitch.set(voicing().pitch_env, voicing().pitch_decay, voicing().pitch_amount);
         v.onset.trigger(attack_ms());
         if (voicing().chirp_hz > 0.0f) v.chirp.trigger(voicing().chirp_hz);
+        // A preset with a beater contact of its own (Boom): a harder strike
+        // touches the head for less time, so it is brighter.
+        if (voicing().contact_ms > 0.0f) {
+            const float hard = brc::clampf(v.current_velocity, 0.0f, 1.0f);
+            v.contact.trigger(voicing().contact_gain, voicing().contact_ms * (1.3f - 0.3f * hard),
+                              voicing().thud, voicing().knock, voicing().knock_hz,
+                              voicing().knock_ms, voicing().grain);
+        }
         // The modal body is Kick2's (TubRad stretches it, and retunes the boom
         // in shape_boom).
         strike_modal_bank(v, voicing().modal_mix);
@@ -99,14 +107,17 @@ public:
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
         const bool tone_active = (tone != 0.0f);
+        const float mallet_gain = voicing().mallet_gain;
         for (size_t i = 0; i < frames; ++i) {
             float exciter_sig = v.exciter.process();
+            if (mallet_gain != 1.0f) exciter_sig *= mallet_gain;   // 1 on the original three: untouched
             if (v.chirp.active()) exciter_sig += v.chirp.process();
             float x = exciter_sig * v.current_velocity;
             v.pitch.process();
             x += v.exciter.noise_out_sample * kNoiseGain * v.current_velocity;
             if (v.click.active()) x += v.click.process(v.exciter.noise_gen) * v.current_velocity;
             if (v.thump.active()) x += v.thump.process(v.current_velocity);
+            if (v.contact.active()) x += v.contact.process(v.exciter.noise_gen) * v.current_velocity;
             if (v.boom.active()) {
                 sweep_boom(v);
                 x += v.boom.process() * v.current_velocity;

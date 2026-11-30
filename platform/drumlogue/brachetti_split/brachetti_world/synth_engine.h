@@ -24,10 +24,10 @@
 //   dsp_math.h       clampf, kLn0001, kSampleRate, knob_exp2, phase_inc
 //   knobs.h          name_at
 //   master_stage.h   MasterStage, tone_tilt
-//   modal_bank.h     ModalPresetConfig, kMaxModes
+//   modal_bank.h     ModalPresetConfig, kMaxModes, nudge_hit_pos
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kNumVoices
-//   voice_layers.h   punch_amount
+//   voice_layers.h   HumanTouch, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -77,13 +77,18 @@ public:
         // Every strike stacks (a ringing balafon bar, a rainstick turned over
         // again): no roll fusion.
         VoiceState& v = allocate_voice(note, 0.0f);
-        v.start(note, strike_velocity(velocity));
+        // The human touch: this strike a little harder or softer, louder or
+        // quieter, nearer the rim or the centre (presets.h, kTouch*).
+        const brc::HumanTouch::Strike h = m_touch.roll(kTouchVel, kTouchGainDb, kTouchHit);
+        v.start(note, strike_velocity(velocity) * h.vel);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
         v.exciter.set_band_mix(m_model, voicing().noise_band_mix);
         v.onset.trigger(voicing().onset_ms);
+        v.out_gain = brc::MasterStage::kBusGain * h.gain;
         strike_modal_bank(v, voicing().modal_mix);
+        brc::nudge_hit_pos(v.modal, h.hit);
         // The pitched layers follow the played note from the preset's root.
         const float tune = exp2f(((float)note - (float)kPresetKnobs[m_preset_idx][k_paramPitch])
                                  * (1.0f / 12.0f));
@@ -122,7 +127,7 @@ public:
             if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
             // A layer can build up from silence (a rainstick's pebbles start
             // slowly), so the level squelch must not retire a voice whose
@@ -319,4 +324,7 @@ private:
         p.direct = c.pt_direct * k.rattle + 0.6f * k.rattle_add;   // the beads' dry clicks
     }
     uint8_t m_bank = 0;   // SetBank: this copy's delay lines
+
+    // The human touch's generator: one per engine (voice_layers.h says why).
+    brc::HumanTouch m_touch;
 };

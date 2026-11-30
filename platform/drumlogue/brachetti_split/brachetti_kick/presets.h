@@ -62,7 +62,7 @@ static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
     {   0,  36,   0,   1,   0,1999,  71,   4, 360,  30,   0,  40,   0,   0, 200,  18,  10,  36,   1,   0,   1, 420,   0, 380},   // 0: Kick2     — a solid kettledrum-bodied kick
     {   1,  36,   0,   1,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,   5, 220,   0, 220},   // 1: 808Sub    — boom_osc pitch dive 160→45 Hz, depth on Dive (the Inharm role)
     {   2,  36,   0,   1,   0,1999,  71,  12, 380,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,  15, 220,   0, 220},   // 2: Kick Drum
-    {   3,  36,   0,   1,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,  25, 220,   0, 160}    // 3: Boom      — boom_osc dive 125→35 Hz, a ~2.5 s tail, a dark noise burst for the impact
+    {   3,  36,   0,   1,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,   8, 220,   0, 160}    // 3: Boom      — boom_osc dive 125→35 Hz, a ~2.5 s tail, a felt beater's contact (kVoicing) and a little dark air
 };
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
@@ -118,16 +118,33 @@ struct Voicing {
     float boom_mix;
     float boom_attack_env; // attack ramp start
     float boom_attack_inc; // attack ramp step per sample
+    // ── Added after the split (the original three leave mallet_gain 1 and
+    // contact_ms 0, which keeps their code paths and their sound) ──────────
+    // mallet_gain scales the exciter's mallet: its sub-millisecond tick, which
+    // a preset with a beater contact of its own mutes (0).
+    float mallet_gain;
+    // The beater meeting the head (brc::Contact): its contact time (0 = none;
+    // a harder strike is a shorter one, ×1.3 at the softest), the pulse's
+    // level, and its thud / knock / grain (voice_layers.h).
+    float contact_ms;
+    float contact_gain;
+    float thud;
+    float knock;
+    float knock_hz;
+    float knock_ms;
+    float grain;
 };
 static const Voicing kVoicing[kNumPresets] = {
-    //                    modal  onset  chirp  band  split | pitch env decay amount | boom inc env decay mix attack_env attack_inc
-    /* k_Kick2        */ {0.46000f, 2.00000f, 200.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, brc::phase_inc(58.0f), 1.00000f, 0.9996333f, 0.85000f, 0.00000f, 0.00300f},
-    /* k_808Sub       */ {0.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 1.00000f, 0.99900f, 115.00000f, 0.00589f, 1.00000f, 0.99982f, 0.60000f, 0.00000f, 0.00100f},
-    /* k_KickDrum     */ {0.00000f, 2.00000f, 0.00000f, 0.00000f, 0.05000f, 1.00000f, 0.99890f, 9.00000f, brc::phase_inc(58.0f), 1.00000f, 0.99990448f, 0.70000f, 0.00000f, 0.00350f},
+    //                    modal  onset  chirp  band  split | pitch env decay amount | boom inc env decay mix attack_env attack_inc | mallet | contact gain thud knock knock_hz knock_ms grain
+    /* k_Kick2        */ {0.46000f, 2.00000f, 200.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, brc::phase_inc(58.0f), 1.00000f, 0.9996333f, 0.85000f, 0.00000f, 0.00300f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    /* k_808Sub       */ {0.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 1.00000f, 0.99900f, 115.00000f, 0.00589f, 1.00000f, 0.99982f, 0.60000f, 0.00000f, 0.00100f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+    /* k_KickDrum     */ {0.00000f, 2.00000f, 0.00000f, 0.00000f, 0.05000f, 1.00000f, 0.99890f, 9.00000f, brc::phase_inc(58.0f), 1.00000f, 0.99990448f, 0.70000f, 0.00000f, 0.00350f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
     // Boom: 808Sub's sweep (the boom follows the pitch envelope, see
     // sweep_boom), from 125 Hz down to a 35 Hz floor with τ ≈ 69 ms, and a
-    // boom τ ≈ 0.35 s (T60 ≈ 2.4 s) for the trailer tail.
-    /* k_Boom         */ {0.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 1.00000f, 0.99970f, 90.00000f, brc::phase_inc(35.0f), 1.00000f, 0.99994f, 0.60000f, 0.00000f, 0.00100f}
+    // boom τ ≈ 0.35 s (T60 ≈ 2.4 s) for the trailer tail.  Struck by a big
+    // felt beater (a 4 ms contact, a 95 Hz knock — the head's punch — T60
+    // 70 ms) instead of the mallet's tick, which is muted.
+    /* k_Boom         */ {0.00000f, 0.00000f, 0.00000f, 0.00000f, 0.00000f, 1.00000f, 0.99970f, 90.00000f, brc::phase_inc(35.0f), 1.00000f, 0.99994f, 0.60000f, 0.00000f, 0.00100f, 0.0f, 4.0f, 1.0f, 1.0f, 0.6f, 95.0f, 70.0f, 0.08f}
 };
 
 // Output trim: gain-stages each preset into the master limiter.  Calibrated
@@ -141,5 +158,5 @@ static const float kOutTrim[kNumPresets] = {
     /* 0  Kick2   */ 0.26584f,
     /* 1  808Sub  */ 0.35315f,
     /* 2  Kick    */ 0.29166f,
-    /* 3  Boom    */ 0.30729f
+    /* 3  Boom    */ 0.32000f
 };
