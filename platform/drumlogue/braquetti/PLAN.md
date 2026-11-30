@@ -15,7 +15,7 @@ lanes, until the redesign below is built.
 
 | Area | Done | Missing |
 |---|---|---|
-| Sequencer | 16 steps per lane read as knob turns; the guard against program loads; the clock (one gate per step, the accent on step 1 marks the bar, Stop restarts); one family per lane; a Policy that refuses a step (`!!!`); clearing | Two lanes; the View knob (instrument, dynamics, occurrence views); bar counting; occurrence conditions; Fill |
+| Sequencer | 16 steps per lane read as knob turns; the guard against program loads; the clock (one gate per step, the accent on step 1 marks the bar, Stop restarts); one family per lane; a Policy that refuses a step (`!!!`); clearing | Two lanes; the View knob (instrument, dynamics, occurrence views); bar counting; step and lane occurrences; a lane's pause; Fill |
 | Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; per-step accent at velocity 127 | Dynamics levels (Ghost … Punch+), punch through each family's own Punch knob; flam and ratchets (hits inside a step) |
 | CPU | Every instrument's cost measured; a budget across lanes; the step limits; one strike per audio block; the Limit knob; a CPU meter timed on the drumlogue; a NaN guard | Stable on the drumlogue: three lanes stopped the audio (findings 14–15).  The limits for ornaments; calibration from a hardware run with the meter |
 | Display | Every text within 8 characters; the overview (four bitmaps, hidden, `-DBRQ_OVERVIEW`) | The overview for two lanes, if it comes back |
@@ -148,8 +148,21 @@ the Limit stay until a hardware run confirms it.
 |---|---|---|---|---|
 | 1–4 | Step 1, 5, 9, 13 | Step 2, 6, 10, 14 | Step 3, 7, 11, 15 | Step 4, 8, 12, 16 |
 | 5 | View | Family | Level | Fill |
-| 6 (calibration builds) | CPU | Lanes | Limit | Clear |
-| 6 (later, open) | Pattern memory or sound knobs (Open decisions, 4) | | | |
+| 6 | Pause | LaneOcc | Load | Save |
+| 6 in a meter build (`-DBRQ_METER`, for calibration) | CPU | Lanes | Limit | Clear |
+
+**The eight other knobs.**  The drumlogue gives a unit 24 knobs and the
+steps take 16.  The other eight must hold: View, Family, Level, Fill, the
+lane's Pause and occurrence, and pattern memory (Load, Save).  Sound knobs
+(Decay, Tone per lane) would take two of them: Open decisions, 4.  A
+knob's name is fixed in header.c, so a knob cannot change meaning with the
+View (Family would still be labelled Family).
+
+- **Pause** and **LaneOcc** are those of the lane in view, as Family and
+  Level.
+- **Load** and **Save**: pattern memory in RAM (Keeping a pattern, 1).
+  Each picks a slot and confirms with a second click; loading the empty
+  slot clears the pattern.
 
 - **View** (absolute, as Lane was) chooses what pages 1–4 show and edit,
   and which lane Family and Level belong to:
@@ -170,13 +183,41 @@ the Limit stay until a hardware run confirms it.
   (the last bar of each), or `On` (every bar while it is set: turn it to
   `On` to play the fills now, back to leave them; buttons do not reach a
   unit, finding 8, so this is the fill button).
-- **Page 6**, while the CPU is calibrated: `CPU` (the last second's
+- **Page 6 in a meter build**, while the CPU is calibrated: `CPU` (the last second's
   average / the heaviest block since Stop, late blocks: `34/87 L0`),
   `Lanes` (each lane's share, NaN guard count: `A12 B9 N0`), `Limit`
   (50–100 % of the budget, re-checks every step), `Clear` (the lane in
   view: two clicks right within 2 s, `ClrLn A?` then `Cleared`; all: two
   clicks left, `ClrAll?` then `AllClear`; one click only arms it, and a
   program load never clears).
+
+### A lane's pause and occurrence
+
+Besides its steps, each lane has two settings of its own (knobs in
+"Knob pages, the eight other knobs"):
+
+- **Pause**: `None`, `1 step`, `2 steps`, `3 steps`.  The lane starts that
+  many steps late: its step 1 sounds on step 2, 3 or 4 of the bar, and its
+  last steps run on into the next bar (a pause of 2 puts its steps 15 and
+  16 on the next bar's steps 1 and 2).  After Play it is silent for those
+  steps, then loops 16 steps as any lane.  A pause shifts a whole lane
+  against the other: syncopations and phase games without re-entering it.
+- **Lane occurrence**: which of the lane's bars it plays at all.  The
+  lane's bars start at its own step 1, so a pause does not split them.
+
+  | Text | The lane plays |
+  |---|---|
+  | `Always` | every bar (the default) |
+  | `1 of 2`, `2nd of 2` | bars 1, 3, 5 … / bars 2, 4, 6 … |
+  | `2 of 3` | the first two bars of every three |
+  | `1 of 4`, `2 of 4`, `3 of 4` | the first one, two, three bars of every four |
+  | `4th of 4` | the fourth bar of every four |
+  | `Fill`, `No fill` | fill bars only / every bar but fill bars |
+  | `From 2`, `From 5`, `From 9` | from its 2nd, 5th, 9th bar on: an entry after 1, 4 or 8 bars, for a build-up |
+
+  The lane's bar counts and the steps' occurrences read the same bars: a
+  step plays when the lane plays that bar **and** the step's own
+  occurrence is true.  Flam and ratchets are the steps' only.
 
 ### Dynamics (the Accent views)
 
@@ -255,6 +296,13 @@ pattern repeats exactly (`3 of 4` is 75 % that always rests on bar 4).
 2. A Timpani plays alone on its step; at most four Timpani in a row.
 3. A step's two instruments fit the budget together: every pair fits but
    Gong with Riq or Pandeir (1,850 against 1,800).
+
+"Its step" now means what sounds at the same moment: with a pause, lane
+A's step 5 sounds with lane B's step 3 if B pauses 2 steps.  The rules
+compare the steps that sound together, and a change of Pause checks every
+step again (as the Limit does).  They assume the occurrences let both
+play: two steps that never meet (`1 of 2` against `2nd of 2`) are still
+held to the rules.
 4. **New**: no flam or ratchet on the Timpani (`Flam`, `Ratch2`, `Ratch3`
    and the `Fill…` ornaments show `!!!` there).  A Timpani strike is the
    heaviest block the unit renders (finding 11's analysis); three in one
@@ -325,14 +373,18 @@ of them.
 
 1. **Occurrence**: `N of M` as "the first N bars of every M" (so `2 of 4`
    plays bars 1–2, not 1 and 3, which is `1 of 2`), with the extra values
-   above (`2nd of 2`, `4th of 4`, the `Fill…` values, `First`)?
+   above (`2nd of 2`, `4th of 4`, the `Fill…` values, `First`; for lanes
+   `From 2/5/9`)?
+1b. **Pause**: a lasting shift of the lane by 0–3 steps (as above), or a
+   silence of 0–3 steps at the start of every bar (the lane's last steps
+   then never play)?
 2. **Fill**: fill bars as the last bar of every 2/4/8/16, plus `On` to play
    fills live by turning the knob?
 3. **Flam**: grace note before the beat (scheduled one step ahead), or a
    second hit after it (simpler, but the beat lands late)?
-4. **Page 6** after calibration: pattern memory (Slot, Load, Save, Clear),
-   or two sound knobs per lane.  Brachetti has no attack or release as
-   such: its nearest are Decay (`Dkay`, every family) and the mallet's
+4. **Page 6**: Pause, LaneOcc, Load, Save as above, or two sound knobs
+   per lane instead of Load and Save.  Brachetti has no attack or release
+   as such: its nearest are Decay (`Dkay`, every family) and the mallet's
    hardness; Tone is a common knob.
 5. **Persistence**: which of "Keeping a pattern" 1–4 to build first.
 
@@ -343,7 +395,7 @@ of them.
 - [x] Sequencer core, host-tested: steps read as turns, the restore guard, the clock, one family per lane, the Policy.
 - [x] The unit: the callbacks, hits to the family engines, the mix, the limiter; one strike per block; one voice per lane; the per-instrument budget and the step limits; the Limit, the CPU meter, the NaN guard.
 - [x] Hardware, first run (findings 11–13) and second run (findings 14–16).
-- [ ] **Two lanes** (this design): View, dynamics with punch, occurrence, Fill, bars, ratchets and flam, the limits for ornaments, page 6 for calibration; tests (host, ARM, CPU model of ratchets); README.
+- [ ] **Two lanes** (this design): View, dynamics with punch, step and lane occurrences, the lane's pause, Fill, bars, ratchets and flam, the limits for ornaments and pauses, page 6 (and its meter build); tests (host, ARM, CPU model of ratchets); README.
 - [ ] Hardware, third run, on the two-lane build with the meter: calibrate the budget (README.md will have the run sheet).
 - [ ] Page 6 for good, and pattern memory (Open decisions 4, 5).
 - [ ] Keeping a pattern across power-off: test the store gesture, or boot files.
