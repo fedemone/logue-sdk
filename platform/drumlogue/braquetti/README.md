@@ -8,6 +8,11 @@ three lanes of 16 steps, in time with the drumlogue's own sequencer.  Each lane 
 each step one of that family's instruments, or nothing.  All twelve families
 and their 114 instruments are there, playing exactly as in Brachetti.
 
+**Being redesigned for two lanes**, each with dynamics (velocity and
+punch) and occurrences (flam, ratchets, fills, `3 of 4` …):
+[PLAN.md, "Design (two lanes)"](PLAN.md#design-two-lanes).  This guide
+describes the three-lane build as it is now.
+
 **Tested on a drumlogue twice, and not yet stable.**  It loads, plays in
 time and its knobs work.  But in the second test two patterns stopped the
 audio, one after a few seconds, one after a minute or two.  The CPU model
