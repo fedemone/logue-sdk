@@ -61,7 +61,7 @@ platform, `docker/`, `tools/`) are listed under [Repository Structure](#reposito
   - **Effects** (no preset slots)
     - [OmniPress](platform/drumlogue/omnipress/README.md) — master compressor: the modes, DRIVE, the parameter reference, the signal flow.
     - [PortaCassette](platform/drumlogue/PortaCassette/README.md) (`PortaK7`) — master effect, Portastudio and vinyl emulation: signal chain, machines, parameters.
-    - [NeonLabirinto](platform/drumlogue/reverb_labirinto/README.md) — reverb; its five factory settings (foresta, tempio, labirinto, esotico, stellare) are chosen with its Preset parameter.
+    - [NeonLabirinto](platform/drumlogue/reverb_labirinto/README.md) — reverb; its six factory settings (foresta, tempio, labirinto, esotico, stellare, and cinema — a scoring-stage hall for drums on its hall routing, PILL 5) are chosen with its Preset parameter.
     - [LuceAlNeon](platform/drumlogue/reverb_light/README.md) — reverb, five parallel paths: design and user guide.
     - [delay_tribal](platform/drumlogue/delay_tribal/README.md) (Tribale) — delay, a percussion micro-ensemble.  [`TODO.md`](platform/drumlogue/delay_tribal/TODO.md): hardware findings, fixes and open items.
     - Each synth and effect above also carries a `README_<NAME>.md`: an identical copy of its `README.md`.

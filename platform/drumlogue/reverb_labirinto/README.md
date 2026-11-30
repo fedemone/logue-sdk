@@ -15,7 +15,7 @@
 
 ### 1. Material Body Resonance (Double Filters)
 Instead of standard 1-pole high-frequency damping, NeonLabirinto utilizes true 2nd-order Direct-Form II Transposed Biquad filters inside the feedback loop to emulate the physical body resonance of different acoustic materials:
-* **Wood** (Preset 0 *foresta*): Warm, highly-damped low-mid resonance.
+* **Wood** (Preset 0 *foresta*, and 5 *cinema*): Warm, highly-damped low-mid resonance (a Q 0.5 low-pass: on cinema, at about 7 kHz, the hall's air).
 * **Stone** (Preset 1 *tempio*): Dark, heavy, and highly reflective.
 * **Metal** (Preset 2 *labirinto*): Glassy, inharmonic ringing with high-frequency retention.
 * **Crystal** (Preset 3 *esotico*): Bright allpass-like shimmer; medium-Q bandpass for microtonal shimmer character. Like metal, its resonance is kept deliberately small (`CRYSTAL_RESONANCE`) and allowed to compound over many passes rather than being made showy in one — the whole loop is scaled down by whatever the colour peaks at, so a louder resonance is paid for in decay time at every other frequency.
@@ -45,7 +45,17 @@ When the filter mode is set to **Noise** (*stellare* preset), the reverb acts as
 ### 5. Cochrane 18-EDO Microtonal Shimmer
 The *esotico* preset subjects the 8 delay lines to deep, independent Doppler pitch-shifts locked to an 18-EDO (Equal Division of the Octave) microtonal scale. When these echoes collide in the Hadamard matrix, they generate massive, non-Western acoustic beating and dense harmonic interference. Both *esotico* and *stellare* additionally use PILL = 4, which ring-modulates a copy of the wet signal back into the last two channels; **SHMR** sets that modulation frequency (3–55 Hz). SHMR has no effect in the other routing modes.
 
-### 6. Output Ceiling
+### 6. Hall Routing (PILL = 5) and the *cinema* preset
+A big hall is what makes drums sound epic, and the 8-channel network alone does not make one: it has no early reflections, its tail starts at full density, and every hit reaches both speakers the same way. PILL = 5 is the full network plus a hall stage in front of it:
+
+* **Early reflections, different in each ear.** Sixteen reflections a side off the pre-delayed input, between 7 and 95 ms, louder early (falling as e^(-t/45 ms)), each side its own pattern. That left/right difference is what reads as a room; the same delays summed into one channel read as a flanger. Each side's reflections are smeared into a wash by two Schroeder all-passes (2.9/4.3 ms left, 3.3/4.9 ms right, g 0.6) and darkened at 5.5 kHz, the walls' absorption. They join the wet output after WIDE, since they are decorrelated already.
+* **A tail that blooms.** The network is fed through four all-passes in series (4.77, 3.59, 12.73 and 9.31 ms, Dattorro's input-diffusion lengths and gains), from the source *and* the reflections, so its density builds as the room fills instead of starting at full.
+
+The reflections are read four samples to a load from a line that carries a mirror of its first block past its end; the stage costs nothing when PILL is anything else, and fades in and out over a PILL change like the ping-pong matrix does. A stage that sat idle starts again from silence rather than replaying what it last heard.
+
+**cinema** (preset 5) is a scoring stage for drums on this routing: TIME 68 (a 3 s mid-band RT60), LOW 80 and HIGH 1 either side of a 900 Hz crossover (lows ×1.3, highs ×0.41), the wood colour's gentle low-pass (about 7 kHz here), 22 ms of pre-delay, WIDE 140 %. Measured on an impulse: RT60 3.2 s at 60-250 Hz, 2.9 s at 250 Hz-1 kHz, 2.5 s at 1-4 kHz; 54 % of the energy in the first 100 ms after the pre-delay (the reflections); C80 +9 dB, as the prototype it was voiced from. Any other preset can be put on hall routing with PILL = 5, and cinema off it with PILL = 3.
+
+### 7. Output Ceiling
 This is a send effect, so the wet output passes through a soft limiter with a hard knee at 0.8: exactly transparent below that level, gently compressing above it, and bounded at ~0.93 whatever TIME, DAMP and DFSN are set to.
 
 ## Parameter Guide
@@ -56,7 +66,7 @@ NeonLabirinto has **13 parameters** across 4 pages.
 
 | ID | Name | Range | Description |
 |----|------|-------|-------------|
-| 0 | Preset | 0–4 | Loads a factory preset (see Presets section) |
+| 0 | Preset | 0–5 | Loads a factory preset (see Presets section) |
 | 1 | TIME | 1–100 | Mid-frequency RT60, roughly 0.5 s to 8 s (exponential) |
 | 2 | LOW | 1–100 | Low-frequency RT60 multiplier, 0.51–1.50 (neutral at 50) |
 | 3 | HIGH | 1–100 | High-frequency RT60 multiplier, 0.41–1.60 (neutral at 50) |
@@ -68,7 +78,7 @@ NeonLabirinto has **13 parameters** across 4 pages.
 | 4 | DAMP | 20–1000 | Crossover between the LOW and HIGH decay bands (×10 → 200–10000 Hz) |
 | 5 | WIDE | 0–200% | Stereo width of the reverb tail (no effect at PILL=0, which folds to mono) |
 | 6 | DFSN | 0–100% | Diffusion / complexity — depth of the delay-line modulation |
-| 7 | PILL | 0–4 | Routing macro: 0=sparse(2ch), 1=ping-pong, 2=stone(6ch), 3=full(8ch), 4=shimmer |
+| 7 | PILL | 0–5 | Routing macro: 0=sparse(2ch), 1=ping-pong, 2=stone(6ch), 3=full(8ch), 4=shimmer, 5=hall (8ch + early reflections and input diffusion) |
 
 ### Page 3: Routing & Shimmer
 
@@ -94,8 +104,9 @@ NeonLabirinto has **13 parameters** across 4 pages.
 | 2 | labirinto | Metal | 1 (ping-pong) | Glassy tail bouncing between the speakers every 190 ms |
 | 3 | esotico | Crystal | 4 (shimmer) | Microtonal shimmer; bright, exotic, non-Western character |
 | 4 | stellare | Noise | 4 (shimmer) | Long, spacey; noise-seeded reverb with deep shimmer tail |
+| 5 | cinema | Wood | 5 (hall) | A scoring stage for drums: early reflections a side, a 3 s tail that blooms, dark top |
 
-> **Note:** `num_presets` is 0 in `header.c`, so the presets are not exposed through the SDK's preset-recall slots. All five are selected with the **Preset** parameter (ID 0) instead.
+> **Note:** `num_presets` is 0 in `header.c`, so the presets are not exposed through the SDK's preset-recall slots. All six are selected with the **Preset** parameter (ID 0) instead.
 
 ## Technical & Build Notes
 
@@ -151,6 +162,8 @@ It checks that both feedback matrices are energy-preserving, that the limiter is
 It also pins four things that had drifted from what the panel claims: that VIBR delivers the rate in Hz that it advertises, that the output does not depend on the phase of the internal filter-coefficient update cycle (nothing may ride along on that flag), that PILL and DFSN commute — setting them in either order must leave the same modulation depth, shimmer gain and modulation rate — and that the reverb does not depend on the host's block size, checked by rendering every preset one frame per call and comparing the energy against whole buffers.
 
 Two checks cover what the unit sends to each speaker: that no preset's output correlates with its own input at a short lag (a send effect returns wet, and an undelayed copy of the input is both dry and, given where the injection lands, one-sided), and that neither channel is systematically quieter than the other — across every preset, every routing mode, and a drum pattern whose hits land on an exact multiple of the bounce time, which is the case a handover scheme that keeps step with the grid gets wrong.
+
+Hall routing (PILL = 5) has checks of its own: that its reflections carry a large share of the first 100 ms after the pre-delay (54 % on cinema), that they differ between the two sides (L/R correlation 0.48 over that window), that switching cinema to PILL = 3 changes the output (the stage is what PILL = 5 adds), and that entering hall routing after the stage sat idle replays nothing. Its reflections are delayed copies of the input by design, so for PILL = 5 the dry-leak check looks at lags up to 1 ms short of the first reflection (22 ms of pre-delay plus 5.9 ms) instead of the full 40 ms; cinema reads 0.010 there. The click hunt adds PILL 3 → 5 (3.0 % of level) and 5 → 3 (0.7 %). Hall to ping-pong (5 → 1) measures 5.2 %, against the 5 % ceiling: entering ping-pong already measures 4.9 % from PILL 3 or 4, and leaving hall adds the rest; the whole cinema → labirinto preset change stays within the 8 % preset ceiling.
 
 For SYNC it checks that each note division actually bounces at its note length, that the tempo moves the bounce when locked and cannot reach it when not, that SYNC and the tempo may arrive in either order, that a division past the buffer clamps, and that BNCE goes inert while synced and resumes afterwards.
 
