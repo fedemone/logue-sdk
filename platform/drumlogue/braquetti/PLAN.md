@@ -15,11 +15,11 @@ lanes, until the redesign below is built.
 
 | Area | Done | Missing |
 |---|---|---|
-| Sequencer | 16 steps per lane read as knob turns; the guard against program loads; the clock (one gate per step, the accent on step 1 marks the bar, Stop restarts); one family per lane; a Policy that refuses a step (`!!!`); clearing | Two lanes; the View knob (instrument, dynamics, occurrence views); bar counting; step and lane occurrences; a lane's pause; Fill |
+| Sequencer | 16 steps per lane read as knob turns; the guard against program loads; the clock (one gate per step, the accent on step 1 marks the bar, Stop restarts); one family per lane; a Policy that refuses a step (`!!!`); clearing | Two lanes; the View knob (instrument, dynamics, occurrence views); bar counting; step and lane occurrences; Fill; the start pause (the unit's preset) |
 | Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; per-step accent at velocity 127 | Dynamics levels (Ghost … Punch+), punch through each family's own Punch knob; flam and ratchets (hits inside a step) |
 | CPU | Every instrument's cost measured; a budget across lanes; the step limits; one strike per audio block; the Limit knob; a CPU meter timed on the drumlogue; a NaN guard | Stable on the drumlogue: three lanes stopped the audio (findings 14–15).  The limits for ornaments; calibration from a hardware run with the meter |
 | Display | Every text within 8 characters; the overview (four bitmaps, hidden, `-DBRQ_OVERVIEW`) | The overview for two lanes, if it comes back |
-| Patterns | — | Pattern memory (load, save); keeping a pattern across power-off; song mode |
+| Patterns | — | Pattern files (`braquetti_pattern_X.json`): browse, load, save, clear by loading the empty one; whether files can be touched while the drumlogue runs (a probe); song mode |
 | Hardware | Loads, plays in time, knobs work (findings 11, 16) | A run that stays up; the calibration run |
 
 ## What the drumlogue does (SeqProbe)
@@ -147,25 +147,20 @@ the Limit stay until a hardware run confirms it.
 | Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |
 |---|---|---|---|---|
 | 1–4 | Step 1, 5, 9, 13 | Step 2, 6, 10, 14 | Step 3, 7, 11, 15 | Step 4, 8, 12, 16 |
-| 5 | View | Family | Level | Fill |
-| 6 | Pause | LaneOcc | Load | Save |
+| 5 (the lane in view) | View | Family | Level | LaneOcc |
+| 6 (the pattern) | Pattern | Action | Fill | free (Open decisions, 3) |
 | 6 in a meter build (`-DBRQ_METER`, for calibration) | CPU | Lanes | Limit | Clear |
 
 **The eight other knobs.**  The drumlogue gives a unit 24 knobs and the
-steps take 16.  The other eight must hold: View, Family, Level, Fill, the
-lane's Pause and occurrence, and pattern memory (Load, Save).  Sound knobs
-(Decay, Tone per lane) would take two of them: Open decisions, 4.  A
-knob's name is fixed in header.c, so a knob cannot change meaning with the
-View (Family would still be labelled Family).
-
-- **Pause** and **LaneOcc** are those of the lane in view, as Family and
-  Level.
-- **Load** and **Save**: pattern memory in RAM (Keeping a pattern, 1).
-  Each picks a slot and confirms with a second click; loading the empty
-  slot clears the pattern.
+steps take 16.  The other eight: View, Family, Level, LaneOcc, Pattern,
+Action, Fill, and one free.  The start pause is the unit's preset (above),
+so it takes none.  Decay and Tone per lane would need two: one is free.
+A knob's name is fixed in header.c, so a knob cannot change meaning with
+the View (Family would still be labelled Family).  Page 5 holds the lane in
+view, page 6 what holds for both lanes; the order is easy to change.
 
 - **View** (absolute, as Lane was) chooses what pages 1–4 show and edit,
-  and which lane Family and Level belong to:
+  and which lane Family, Level and LaneOcc belong to:
 
   | View | Each step knob shows and edits |
   |---|---|
@@ -177,12 +172,14 @@ View (Family would still be labelled Family).
   nothing), a refused one `!!!`.  The views of a lane edit the same 16
   steps: an instrument chosen in `Lane A` keeps its dynamics and occurrence
   in `Accent A` and `Occur A`.
-- **Family** and **Level** are those of the lane in view (A or B).
+- **Family**, **Level** and **LaneOcc** are those of the lane in view (A
+  or B).
 - **Fill** (absolute): which bars are fill bars, for the `Fill`
   occurrences: `Off`, `Every 2`, `Every 4` (default), `Every 8`, `Every16`
   (the last bar of each), or `On` (every bar while it is set: turn it to
   `On` to play the fills now, back to leave them; buttons do not reach a
   unit, finding 8, so this is the fill button).
+- **Pattern** and **Action**: pattern files (Keeping a pattern, below).
 - **Page 6 in a meter build**, while the CPU is calibrated: `CPU` (the last second's
   average / the heaviest block since Stop, late blocks: `34/87 L0`),
   `Lanes` (each lane's share, NaN guard count: `A12 B9 N0`), `Limit`
@@ -191,33 +188,38 @@ View (Family would still be labelled Family).
   clicks left, `ClrAll?` then `AllClear`; one click only arms it, and a
   program load never clears).
 
-### A lane's pause and occurrence
+### The start pause (the unit's preset)
 
-Besides its steps, each lane has two settings of its own (knobs in
-"Knob pages, the eight other knobs"):
+Braquetti's presets (the drumlogue's preset menu for the unit) are its
+start pause, and nothing else: no knob is spent on it.
 
-- **Pause**: `None`, `1 step`, `2 steps`, `3 steps`.  The lane starts that
-  many steps late: its step 1 sounds on step 2, 3 or 4 of the bar, and its
-  last steps run on into the next bar (a pause of 2 puts its steps 15 and
-  16 on the next bar's steps 1 and 2).  After Play it is silent for those
-  steps, then loops 16 steps as any lane.  A pause shifts a whole lane
-  against the other: syncopations and phase games without re-entering it.
-- **Lane occurrence**: which of the lane's bars it plays at all.  The
-  lane's bars start at its own step 1, so a pause does not split them.
+| Preset | After Play, Braquetti starts |
+|---|---|
+| `Pause 0` | at once (the default) |
+| `Pause 1` … `Pause 4` | after 1 … 4 bars of 16 gates, silent until then |
 
-  | Text | The lane plays |
-  |---|---|
-  | `Always` | every bar (the default) |
-  | `1 of 2`, `2nd of 2` | bars 1, 3, 5 … / bars 2, 4, 6 … |
-  | `2 of 3` | the first two bars of every three |
-  | `1 of 4`, `2 of 4`, `3 of 4` | the first one, two, three bars of every four |
-  | `4th of 4` | the fourth bar of every four |
-  | `Fill`, `No fill` | fill bars only / every bar but fill bars |
-  | `From 2`, `From 5`, `From 9` | from its 2nd, 5th, 9th bar on: an entry after 1, 4 or 8 bars, for a build-up |
+Both lanes wait together, so what sounds together is unchanged (the limits
+need nothing new).  The bars counted for the occurrences start when
+Braquetti starts: its bar 1 is the first bar it plays.  A program keeps its
+preset, so a program can hold "Braquetti enters at bar 3".
 
-  The lane's bar counts and the steps' occurrences read the same bars: a
-  step plays when the lane plays that bar **and** the step's own
-  occurrence is true.  Flam and ratchets are the steps' only.
+### A lane's occurrence
+
+Each lane has an occurrence of its own (the `LaneOcc` knob, for the lane
+in view): which of its bars it plays at all.
+
+| Text | The lane plays |
+|---|---|
+| `Always` | every bar (the default) |
+| `1 of 2`, `2nd of 2` | bars 1, 3, 5 … / bars 2, 4, 6 … |
+| `2 of 3` | the first two bars of every three |
+| `1 of 4`, `2 of 4`, `3 of 4` | the first one, two, three bars of every four |
+| `4th of 4` | the fourth bar of every four |
+| `Fill`, `No fill` | fill bars only / every bar but fill bars |
+| `From 2`, `From 5`, `From 9` | from bar 2, 5, 9 on: one lane entering after 1, 4 or 8 bars, for a build-up |
+
+A step plays when its lane plays that bar **and** the step's own
+occurrence is true.  Flam and ratchets are the steps' only.
 
 ### Dynamics (the Accent views)
 
@@ -297,12 +299,8 @@ pattern repeats exactly (`3 of 4` is 75 % that always rests on bar 4).
 3. A step's two instruments fit the budget together: every pair fits but
    Gong with Riq or Pandeir (1,850 against 1,800).
 
-"Its step" now means what sounds at the same moment: with a pause, lane
-A's step 5 sounds with lane B's step 3 if B pauses 2 steps.  The rules
-compare the steps that sound together, and a change of Pause checks every
-step again (as the Limit does).  They assume the occurrences let both
-play: two steps that never meet (`1 of 2` against `2nd of 2`) are still
-held to the rules.
+The rules assume the occurrences let both lanes play: two steps that never
+meet (`1 of 2` against `2nd of 2`) are still held to them.
 4. **New**: no flam or ratchet on the Timpani (`Flam`, `Ratch2`, `Ratch3`
    and the `Fill…` ornaments show `!!!` there).  A Timpani strike is the
    heaviest block the unit renders (finding 11's analysis); three in one
@@ -341,52 +339,107 @@ and table are file-scope statics, one per process).
   one step, an accented gate (velocity above 64) is step 1.
   `unit_reset` (sent on stop) restarts at step 1 and bar 1.
 - **Bars**: a bar ends when step 16 wraps to step 1 (or at the accent).
-  The bar number drives the occurrences and Fill.
+  The bar number drives the start pause, the occurrences and Fill.
 
-### Keeping a pattern
+### Keeping a pattern: pattern files
 
-The drumlogue saves the 24 knob numbers with each program, but the numbers
-do not follow the steps (finding 3), and files can be touched only at boot
-(finding 9).  What is possible:
+**The files.**  `braquetti_pattern_X.json`, X = 0, 1, 2 …, in the folder
+`Programs/` of the drumlogue's storage (as seen over USB; on the device
+`/var/lib/drumlogued/userfs/Programs`): the one folder files have been
+read and written in on the drumlogue (SeqProbe, finding 9; borg keeps its
+logs there).  One file, one pattern, both lanes, readable and editable in a
+text editor:
 
-1. **Pattern memory in RAM**: a few slots (say 8), Save and Load on page 6.
-   Lost at power-off, but useful while playing: variations to switch
-   between, a chain by hand.  Buildable now.
-2. **A store gesture**: after a preset load the panel re-reads every knob
-   (finding 3), so the unit could hand back its pattern encoded in the knob
-   numbers, and the drumlogue's program save would keep them.  Not tested
-   on the drumlogue.  And the knobs hold at most about 260 bits (16 step
-   knobs of 15 bits, a strings knob being unsigned 16-bit with a signed
-   16-bit range, plus small ones), while two lanes of instrument (6 bits),
-   dynamics (3) and occurrence (5) per step take 448: it could keep the
-   instruments and families (about 210 bits), not the dynamics and
-   occurrences.
-3. **Patterns read at boot** from files prepared on a computer (finding 9),
-   only when Braquetti is in the power-on program.  Read-only: edits made
-   on the drumlogue are lost at power-off.
-4. **Factory patterns** built into the unit, as its presets.  Read-only.
+```json
+{
+  "format": "braquetti-pattern", "version": 1,
+  "number": 3,
+  "name": "Busy",
+  "fill": "Every 4",
+  "lanes": [
+    { "family": "Kick", "level": 80, "occur": "Always",
+      "inst":   ["Kick2", "---", "---", "---", "Kick2", "---", "---", "---",
+                 "Kick2", "---", "---", "---", "Kick2", "---", "---", "808Sub"],
+      "accent": ["Full", "Normal", "Normal", "Normal", "Normal", "Normal", "Normal", "Normal",
+                 "Accent", "Normal", "Normal", "Normal", "Normal", "Normal", "Normal", "Ghost"],
+      "occur":  ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                 "Always", "Always", "Always", "Always", "Always", "Always", "Always", "3 of 4"] },
+    { "family": "Snare", "level": 80, "occur": "Always", "inst": [ … ], "accent": [ … ], "occur": [ … ] }
+  ]
+}
+```
 
-None keeps an edited pattern whole across power-off.  Song mode needs one
-of them.
+- Names, not numbers, as the panel shows them: a file stays right if
+  Brachetti's instrument numbers ever move, and reads as the panel does.
+- `number` must equal X; a file where it does not, or that does not parse,
+  is skipped (and named in the documentation's troubleshooting).
+- `name` is the user's (empty by default).  Whether the Pattern knob shows
+  it instead of the number is open (Open decisions, 4).
+- Not in the file: the start pause (the drumlogue's program keeps the
+  preset) and the Limit.
+
+**The knobs.**
+- **Pattern** browses the numbers from 0 to X+1, X being the last valid
+  file: `3` for an existing file, `4*` for the next number, empty (the `*`).
+  A missing number in between shows `2*` too.
+- **Action** (header range 0–4, centre 2; the drumlogue passes a strings
+  knob's value unsigned, so a range of −2–2 would arrive as 65534–65535,
+  found on hardware with Brachetti):
+
+  | Value | Shows | |
+  |---|---|---|
+  | 0 | `Saved` | reached from `Save?`: saves the pattern shown, overwriting its file or creating it |
+  | 1 | `Save?` | |
+  | 2 | `--` | no action (the default) |
+  | 3 | `Load?` | |
+  | 4 | `Loaded` | reached from `Load?`: loads the pattern shown; an empty one clears both lanes |
+
+  Only the one-click step `Save?` → `Saved` or `Load?` → `Loaded` acts; a
+  jump does not, and a program load never does.  To act again, turn back
+  to `Save?` or `Load?` and on again.
+- No Clear knob: loading an empty number clears (the user guide says so).
+
+**The catch: when files can be touched.**  The drumlogue allows file
+handling only before the sequencer and the synths start (the rule SeqProbe
+was built on: it touched files from `unit_init` at boot only, and never
+tried later).  Under that rule:
+- at boot, with Braquetti in the power-on program, every pattern file can
+  be read into memory, and Load works all session from that copy;
+- Save cannot write a file while the drumlogue runs, and what is only in
+  memory is lost at power-off.
+
+So Save, as designed, needs files written while the drumlogue runs.  That
+was never tried; a probe settles it before Save is built:
+**SeqProbe's write test (temporary file, flush, rename, read back) run
+from a knob while the drumlogue runs**, sequencer stopped then playing,
+listening for any glitch.  The file work would run on the knob's thread,
+never the audio thread.  If it fails, Save falls back to the store
+gesture (the knobs' numbers kept with the drumlogue's program: about 260
+bits, enough for both lanes' families and instruments, not their
+dynamics and occurrences), or to boot only.
+
+### Decided
+
+- `N of M`: the first N bars of every M.
+- Fill: the last bar of every 2, 4, 8 or 16, or `On` (fills now).
+- Flam: the grace note before the beat, scheduled one step ahead.
+- The start pause: the unit's preset, 0–4 bars.
+- Patterns: files with a number and a name; Pattern and Action knobs;
+  loading an empty number clears.
 
 ### Open decisions
 
-1. **Occurrence**: `N of M` as "the first N bars of every M" (so `2 of 4`
-   plays bars 1–2, not 1 and 3, which is `1 of 2`), with the extra values
-   above (`2nd of 2`, `4th of 4`, the `Fill…` values, `First`; for lanes
-   `From 2/5/9`)?
-1b. **Pause**: a lasting shift of the lane by 0–3 steps (as above), or a
-   silence of 0–3 steps at the start of every bar (the lane's last steps
-   then never play)?
-2. **Fill**: fill bars as the last bar of every 2/4/8/16, plus `On` to play
-   fills live by turning the knob?
-3. **Flam**: grace note before the beat (scheduled one step ahead), or a
-   second hit after it (simpler, but the beat lands late)?
-4. **Page 6**: Pause, LaneOcc, Load, Save as above, or two sound knobs
-   per lane instead of Load and Save.  Brachetti has no attack or release
-   as such: its nearest are Decay (`Dkay`, every family) and the mallet's
-   hardness; Tone is a common knob.
-5. **Persistence**: which of "Keeping a pattern" 1–4 to build first.
+1. **Files while the drumlogue runs**: the rule says no.  Probe it
+   (above), or keep files to boot (Load only; Save through the store
+   gesture or not at all)?
+2. **"Slot"**: the page 6 description names a Slot knob and a Pattern
+   knob.  Is the Slot the pattern number (one knob), or something else
+   (then no knob is free)?
+3. **The free knob**: one sound knob (Decay), or two (Decay, Tone) if
+   another knob goes.
+4. **Pattern knob**: the number, or the file's name when it has one.
+5. **The folder**: `Programs/` (proven), or a subfolder of it (tidier, not
+   yet tried).
 
 ## TODO
 
@@ -395,10 +448,10 @@ of them.
 - [x] Sequencer core, host-tested: steps read as turns, the restore guard, the clock, one family per lane, the Policy.
 - [x] The unit: the callbacks, hits to the family engines, the mix, the limiter; one strike per block; one voice per lane; the per-instrument budget and the step limits; the Limit, the CPU meter, the NaN guard.
 - [x] Hardware, first run (findings 11–13) and second run (findings 14–16).
-- [ ] **Two lanes** (this design): View, dynamics with punch, step and lane occurrences, the lane's pause, Fill, bars, ratchets and flam, the limits for ornaments and pauses, page 6 (and its meter build); tests (host, ARM, CPU model of ratchets); README.
+- [ ] **Two lanes** (this design): View, dynamics with punch, step and lane occurrences, Fill, bars, the start pause (presets), ratchets and flam, the limits for ornaments, page 6 (and its meter build); tests (host, ARM, CPU model of ratchets); README.
+- [ ] Probe: writing a file while the drumlogue runs (Open decisions, 1).
+- [ ] Pattern files: read at boot; Pattern and Action; load; save (if the probe allows); the JSON format documented.
 - [ ] Hardware, third run, on the two-lane build with the meter: calibrate the budget (README.md will have the run sheet).
-- [ ] Page 6 for good, and pattern memory (Open decisions 4, 5).
-- [ ] Keeping a pattern across power-off: test the store gesture, or boot files.
 - [ ] Song mode, once a pattern can be kept.
 
 ## Code so far
