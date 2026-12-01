@@ -2,31 +2,35 @@
  * @file unit.cc
  * @brief drumlogue SDK unit interface — Braquetti
  *
- * A three-lane step sequencer playing Brachetti's instruments (PLAN.md has
- * the design and the hardware findings it rests on):
+ * A two-lane step sequencer playing Brachetti's instruments (PLAN.md has the
+ * design and the hardware findings it rests on):
  *
- *   - seq_core.h: the lanes, the knobs that edit them, the clock;
+ *   - seq_core.h: the lanes, their steps (instrument, level, occurrence),
+ *     the knobs that edit them, the clock;
  *   - catalog.h:  Brachetti's family table, i.e. its twelve family engines
  *     (one ring-over pair each), one family per lane;
  *   - limits.h:   what each instrument costs, the CPU budget, the step
  *     limits that refuse a step too heavy for it.
  *
- * Every Multi-part gate is one step.  Its hits (lane, family, instrument)
- * go through a lock-free queue to the audio thread, which at the start of a
- * block sets each family's Program and strikes it, exactly as Brachetti's
- * gate does; every engine call happens there, whatever thread the
- * drumlogue's callbacks come on.  Each family still sounding is rendered and
- * summed, at the level of the lane that struck it last, then a soft
- * limiter.
+ * Every Multi-part gate is one step.  Its hits go through a lock-free queue
+ * to the audio thread, each with its delay in frames after the gate: 0, a
+ * ratchet's repeats (a half or a third of the step later, the step's length
+ * measured between gates), a flam's grace note (20 ms before the next
+ * gate).  The audio thread strikes a hit when it is due, at most one per
+ * audio block: it sets the family's Program, then the lane's Tone, the
+ * lane's Decay (an offset on the instrument's own) and the step's Punch,
+ * then gates it at the step's velocity, as Brachetti's knobs and gate do.
+ * Every engine call happens there, whatever thread the drumlogue's callbacks
+ * come on.  Each family sounding is rendered and summed at its lane's level,
+ * then a soft limiter.  Each family's Poly is 1: one voice per lane.
  *
  * The CPU (limits.h): every live voice counts at its instrument's measured
- * cost, and before a strike that would go over the budget, older voices
- * fade (~10 ms) — never a hit of the same step: the step limits keep what
- * one step strikes within the budget, so fading older voices always makes
- * room.  And a strike is the costliest moment of a voice (a Timpani strike
- * block costs about twice its next ones, test/cpu_blocks.sh), so a block
- * carries at most one strike: the other lanes' hits of the same step follow
- * in the next blocks, 1.3 ms apart.
+ * cost, and before a strike that would go over the budget, the other lane's
+ * older voices fade (~10 ms) — never a hit of the same step, which the step
+ * limits keep within the budget.  A strike is the costliest moment of a
+ * voice (a Timpani strike block costs about twice its next ones), so a block
+ * carries at most one strike.  The CPU meter (page 6) times every block on
+ * the drumlogue itself.
  */
 
 #include <atomic>
@@ -51,15 +55,24 @@ using brachetti::Family;
 using brachetti::kFamilies;
 using brachetti::kNumFamilies;
 
-constexpr size_t   kChunk          = 64;      // frames per family render (stack buffer)
-
-constexpr float    kKnee           = 0.9f;    // the soft limiter starts here
+constexpr size_t   kChunk       = 64;         // frames per family render (stack buffer)
+constexpr float    kKnee        = 0.9f;       // the soft limiter starts here
+constexpr uint32_t kGraceUs     = 20000;      // a flam's grace note, before the beat
+constexpr uint32_t kStepMinUs   = 20000;      // a gate interval outside these is not a step length
+constexpr uint32_t kStepMaxUs   = 2000000;
+constexpr uint32_t kStepInitUs  = 125000;     // 16ths at 120 BPM, before anything is known
+// (The step is measured in audio frames rendered between two gates: on the
+// drumlogue the audio runs in real time, so it is the time to a block; in a
+// test or a CPU trace it does not depend on how fast the host runs.)
+constexpr int      kPending     = 24;         // hits waiting for their time (audio thread)
+constexpr uint8_t  kNoKnob      = 0xFF;
+constexpr int      kPresets     = brq::kPauseMax + 1;
 
 brq::Sequencer<brq::BrachettiCatalog, brq::CpuLimits> s_seq;
 brq::HitQueue s_hits;
 
 uint32_t s_sr = 48000;
-std::atomic<uint32_t> s_frames;               // frames rendered: the clock without clock_gettime
+std::atomic<uint32_t> s_frames;               // frames rendered: the audio thread's clock
 
 uint64_t now_ns() {
     if (&clock_gettime == nullptr) return 0;
@@ -69,12 +82,8 @@ uint64_t now_ns() {
 }
 
 uint64_t now_us() {
-    if (&clock_gettime != nullptr) {
-        timespec ts;
-        if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
-            return uint64_t(ts.tv_sec) * 1000000u + uint64_t(ts.tv_nsec) / 1000u;
-    }
-    return uint64_t(s_frames.load(std::memory_order_relaxed)) * 1000000u / s_sr;
+    const uint64_t ns = now_ns();
+    return ns ? ns / 1000u : uint64_t(s_frames.load(std::memory_order_relaxed)) * 1000000u / s_sr;
 }
 
 // Requests for the audio thread
@@ -84,28 +93,40 @@ std::atomic<bool> s_all_off_req;
 // The families the last gate struck, for its gate-off, and the families
 // released, for the audio thread.  Gate-on and gate-off may come on two
 // threads (PLAN.md, finding 7), so a release does not go through the hit
-// queue (one producer): it is a mask, applied once the queue's strikes are
-// done.
+// queue (one producer): it is a mask, applied once the gate's own hits are
+// struck (a ratchet's last one included).
 std::atomic<uint32_t> s_gate_families;
 std::atomic<uint32_t> s_released;
 
+// The step's length (gate thread): the audio frames between the last two
+// gates, or the tempo's 16th before that (unit_set_tempo: 16.16 BPM).
+uint32_t s_last_gate_frame;
+bool     s_have_gate;
+uint32_t s_step_frames;
+std::atomic<uint32_t> s_tempo;
+std::atomic<bool> s_gate_restart;             // a Stop: the next gate measures no step
+
+// The unit's preset: the start pause, bars.
+uint8_t s_preset;
+static const char* const kPresetNames[kPresets] = {"Pause 0", "Pause 1", "Pause 2", "Pause 3", "Pause 4"};
+
 // The CPU meter (page 6): every block timed with the clock.  Per mille of
-// the block's period, over the last second; the peak and the late blocks
-// since the last Stop.  And the renders that went wrong: a family whose
-// output is not a finite number is reset and silenced for that block, so
-// it never reaches the drumlogue's mix (counted since the unit loaded).
+// the block's period: the last second's mean, the heaviest block since
+// Stop; the blocks called over half a period late, since Stop.  And the
+// renders that went wrong: a family whose output is not a finite number is
+// reset and silenced for that block, so it never reaches the drumlogue's
+// mix (counted since the unit loaded).
 constexpr uint32_t kMeterBlocks = 750;        // a second of 64-frame blocks
 std::atomic<uint64_t> s_last_entry_ns;        // written by the audio thread
-uint64_t s_win_busy_ns, s_win_family_ns[kNumFamilies];
+uint64_t s_win_busy_ns;
 uint32_t s_win_blocks;
-std::atomic<uint32_t> s_cpu_pm;               // the last second's mean
-std::atomic<uint32_t> s_peak_pm;              // the heaviest block since Stop
-std::atomic<uint32_t> s_late;                 // blocks called over half a period late, since Stop
-std::atomic<uint32_t> s_family_pm[kNumFamilies];
-std::atomic<uint32_t> s_bad;                  // family renders reset for a NaN or an infinity
+std::atomic<uint32_t> s_cpu_pm;
+std::atomic<uint32_t> s_peak_pm;
+std::atomic<uint32_t> s_late;
+std::atomic<uint32_t> s_bad;
 
-// Page 6's knobs: the meter, and the Limit (per cent of the CPU budget).
-constexpr uint8_t P_CPU = brq::P_OVERVIEW, P_LATE = P_CPU + 1, P_LANE_CPU = P_CPU + 2, P_LIMIT = P_CPU + 3;
+// Page 6's last two knobs: the meter and the Limit (per cent of the budget).
+constexpr uint8_t P_CPU = brq::P_UNIT1, P_LIMIT = brq::P_UNIT2;
 
 // A NaN or an infinity, by its bits: -ffast-math may fold std::isfinite away.
 inline bool not_finite(float x) {
@@ -114,21 +135,44 @@ inline bool not_finite(float x) {
     return (u & 0x7F800000u) == 0x7F800000u;
 }
 
-// Audio thread: whether this block has struck already.
-bool s_struck_this_block;
+// Hits waiting for their time (audio thread): due at frame `due`.
+struct Pending { brq::Hit hit; uint32_t due; };
+Pending s_pending[kPending];
+int     s_npending;
+uint32_t s_release_wait;                      // families released, waiting for their gate's hits
 
 // Per family (audio thread): its output level now and where it goes; the
 // instrument it was struck with last and the one before (step codes:
-// program + 1), whose ring-over copy may still ring; the blocks since its
-// last strike.
+// program + 1), whose ring-over copy may ring for its fade; the blocks since
+// its last strike; struck since it last fell silent (so rendered); the
+// shipped Decay and Punch of its instrument; its Decay, Punch and Tone
+// knobs, found by name in the family's header (kNoKnob: none).
 float   s_gain[kNumFamilies];
 float   s_gain_target[kNumFamilies];
 uint8_t s_code[kNumFamilies];
 uint8_t s_prev_code[kNumFamilies];
 uint8_t s_age[kNumFamilies];
 constexpr uint8_t kAgeMax = 255;
-// Per family (audio thread): struck since it last fell silent, so rendered.
 bool    s_active[kNumFamilies];
+int32_t s_base_decay[kNumFamilies];
+int32_t s_base_punch[kNumFamilies];
+uint8_t s_knob_decay[kNumFamilies];
+uint8_t s_knob_punch[kNumFamilies];
+uint8_t s_knob_tone[kNumFamilies];
+
+#ifdef BRAQUETTI_HOST_TEST
+// The strikes, for test/unit_test.cc: each hit and the frame it struck at.
+struct Logged { brq::Hit hit; uint32_t frame; };
+constexpr int kLog = 256;
+Logged s_log[kLog];
+int s_nlog;
+#endif
+
+uint8_t find_knob(const unit_header_t* h, const char* name) {
+    for (uint32_t i = 0; h && i < h->num_params && i < 24; ++i)
+        if (std::strncmp(h->params[i].name, name, UNIT_PARAM_NAME_LEN) == 0) return uint8_t(i);
+    return kNoKnob;
+}
 
 int live(int i) { return kFamilies[i].live_voices(kFamilies[i].engine); }
 
@@ -163,17 +207,20 @@ int older_voices(int i) {
     return (s_age[i] < brq::kLanes && n > 0) ? n - 1 : n;
 }
 
-// Before a strike: until it fits the budget, the family whose older voices
-// cost the most fades its oldest (the ~10 ms preset-change fade, which no
-// longer counts as a live voice).  A hit of this step is never faded: the
-// step limits keep the step within the budget, so if only those sound the
-// strike goes ahead.  Within a family, its ring-over keeps two instruments
-// inside its own Poly.
+// Before a strike: until the other families' voices and the strike fit the
+// budget, the family whose older voices cost the most fades its oldest
+// (the ~10 ms preset-change fade, which no longer counts as a live voice).
+// The struck family's own voice is replaced by the strike (Poly 1), so it
+// is not counted.  A hit of this step is never faded: the step limits keep
+// the step within the budget, so if only those sound the strike goes ahead.
 void make_room(int family, int code) {
     const int need = brq::cost(family, code);
-    for (int guard = 0; guard < 24 && load() + need > brq::budget(); ++guard) {
+    for (int guard = 0; guard < 24; ++guard) {
+        const int others = load() - live(family) * voice_cost(family);
+        if (others + need <= brq::budget()) break;
         int victim = -1, most = 0;
         for (int i = 0; i < kNumFamilies; ++i) {
+            if (i == family) continue;
             const int c = older_voices(i) * voice_cost(i);
             if (c > most) { most = c; victim = i; }
         }
@@ -182,26 +229,50 @@ void make_room(int family, int code) {
     }
 }
 
-// One hit, on the audio thread: Program, then the gate, as Brachetti's
-// Program knob and gate do.
+// One hit, on the audio thread: Program, the lane's Tone and Decay, the
+// step's Punch, then the gate at the step's velocity.
 void strike(const brq::Hit& h) {
-    const Family& f = kFamilies[h.family];
+    const int fi = h.family;
+    const Family& f = kFamilies[fi];
     const float target = float(s_seq.level(h.lane)) / float(brq::kLevelMax);
     const uint8_t code = uint8_t(h.program + 1);
-    if (!f.sounding(f.engine) && live(h.family) == 0) {
-        s_gain[h.family] = target;            // nothing to glide from
-        s_prev_code[h.family] = 0;            // nor anything ringing on
+    const bool fresh = !f.sounding(f.engine) && live(fi) == 0;
+    if (fresh) {
+        s_gain[fi] = target;                  // nothing to glide from
+        s_prev_code[fi] = 0;                  // nor anything ringing on
     }
-    s_gain_target[h.family] = target;
-    make_room(h.family, code);
-    if (code != s_code[h.family]) {
-        s_prev_code[h.family] = s_code[h.family];
-        s_code[h.family] = code;
+    s_gain_target[fi] = target;
+    make_room(fi, code);
+    const bool changed = code != s_code[fi];
+    if (changed) {
+        s_prev_code[fi] = s_code[fi];
+        s_code[fi] = code;
     }
-    s_age[h.family] = 0;
-    s_active[h.family] = true;
+    s_age[fi] = 0;
+    s_active[fi] = true;
     f.set(f.engine, f.slot[brc::CommonLayout::k_paramProgram], h.program);
+    // The instrument's shipped Decay and Punch, as its Program just loaded
+    // them: the lane's offsets apply to these, never to their own last
+    // values (an engine need not reload a Program it already plays).
+    if (changed || fresh) {
+        if (s_knob_decay[fi] != kNoKnob) s_base_decay[fi] = f.get(f.engine, s_knob_decay[fi]);
+        if (s_knob_punch[fi] != kNoKnob) s_base_punch[fi] = f.get(f.engine, s_knob_punch[fi]);
+    }
+    if (s_knob_tone[fi] != kNoKnob) f.set(f.engine, s_knob_tone[fi], s_seq.tone(h.lane));
+    if (s_knob_decay[fi] != kNoKnob) {
+        const unit_param_t& p = f.hdr->params[s_knob_decay[fi]];
+        const int span = int(p.max) - int(p.min);
+        const int v = s_base_decay[fi] + s_seq.decay(h.lane) * span / (2 * brq::kDecayMax);
+        f.set(f.engine, s_knob_decay[fi], brq::clampi(v, p.min, p.max));
+    }
+    if (s_knob_punch[fi] != kNoKnob) {
+        const unit_param_t& p = f.hdr->params[s_knob_punch[fi]];
+        f.set(f.engine, s_knob_punch[fi], brq::clampi(s_base_punch[fi] + h.punch, p.min, p.max));
+    }
     f.gate_on(f.engine, h.velocity);
+#ifdef BRAQUETTI_HOST_TEST
+    if (s_nlog < kLog) s_log[s_nlog++] = {h, s_frames.load(std::memory_order_relaxed)};
+#endif
 }
 
 inline float soft_limit(float x) {
@@ -209,6 +280,32 @@ inline float soft_limit(float x) {
     if (a <= kKnee) return x;
     const float y = kKnee + (1.0f - kKnee) * std::tanh((a - kKnee) / (1.0f - kKnee));
     return x < 0.0f ? -y : y;
+}
+
+// The hits due: from the queue into the waiting list, then the earliest
+// due one struck (one per block).  A release waits for its gate's hits.
+void play_hits(uint32_t now) {
+    brq::Hit h;
+    while (s_npending < kPending && s_hits.pop(h)) s_pending[s_npending++] = {h, now + h.delay};
+    int first = -1;
+    for (int i = 0; i < s_npending; ++i)
+        if (int32_t(now - s_pending[i].due) >= 0 && (first < 0 || int32_t(s_pending[first].due - s_pending[i].due) > 0))
+            first = i;
+    if (first >= 0) {
+        strike(s_pending[first].hit);
+        for (int i = first; i + 1 < s_npending; ++i) s_pending[i] = s_pending[i + 1];
+        --s_npending;
+    }
+    s_release_wait |= s_released.exchange(0, std::memory_order_acquire);
+    for (int fi = 0; fi < kNumFamilies && s_release_wait; ++fi) {
+        if (!(s_release_wait & (1u << fi))) continue;
+        bool waiting = false;
+        for (int i = 0; i < s_npending; ++i)
+            if (s_pending[i].hit.family == fi && !s_pending[i].hit.grace) waiting = true;
+        if (waiting) continue;
+        kFamilies[fi].gate_off(kFamilies[fi].engine);
+        s_release_wait &= ~(1u << fi);
+    }
 }
 
 }  // namespace
@@ -222,7 +319,8 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t* desc) {
     if (!UNIT_API_IS_COMPAT(desc->api)) return k_unit_err_api_version;
     if (desc->output_channels != 2) return k_unit_err_geometry;
     s_sr = desc->samplerate ? desc->samplerate : 48000;
-    for (const Family& f : kFamilies) {
+    for (int i = 0; i < kNumFamilies; ++i) {
+        const Family& f = kFamilies[i];
         f.set_header(f.engine, f.hdr);   // the family unit's knob steps, as Brachetti does
         const int8_t err = f.init(f.engine, desc);
         if (err != k_unit_err_none) return err;
@@ -230,22 +328,31 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t* desc) {
         // Brachetti's own Poly 1 does (the Kernel has no Poly: one kettle).
         const uint8_t poly = f.slot[brc::CommonLayout::k_paramPoly];
         if (poly != brachetti::kNone) f.set(f.engine, poly, 1);
-    }
-    for (int i = 0; i < kNumFamilies; ++i) {
+        // The lane's sound knobs: Decay is the family's Dkay (Noise's Rel).
+        s_knob_decay[i] = find_knob(f.hdr, "Dkay");
+        if (s_knob_decay[i] == kNoKnob) s_knob_decay[i] = find_knob(f.hdr, "Rel");
+        s_knob_punch[i] = find_knob(f.hdr, "Punch");
+        s_knob_tone[i] = find_knob(f.hdr, "Tone");
         s_gain[i] = s_gain_target[i] = 1.0f;
         s_code[i] = s_prev_code[i] = 0;
         s_age[i] = kAgeMax;
         s_active[i] = false;
+        s_base_decay[i] = s_base_punch[i] = 0;
     }
     s_seq.init();
+    s_seq.set_pause(s_preset);
     brq::Hit h;
     while (s_hits.pop(h)) {}
+    s_npending = 0;
+    s_release_wait = 0;
     s_gate_families.store(0);
     s_released.store(0);
+    s_have_gate = false;
+    s_step_frames = 0;
+    s_gate_restart.store(false);
     s_last_entry_ns.store(0);
     s_win_busy_ns = 0;
     s_win_blocks = 0;
-    for (int i = 0; i < kNumFamilies; ++i) { s_win_family_ns[i] = 0; s_family_pm[i].store(0); }
     s_cpu_pm.store(0);
     s_peak_pm.store(0);
     s_late.store(0);
@@ -261,9 +368,10 @@ __unit_callback void unit_teardown() { for (const Family& f : kFamilies) f.teard
 __unit_callback void unit_resume()   { for (const Family& f : kFamilies) f.resume(f.engine); }
 __unit_callback void unit_suspend()  { for (const Family& f : kFamilies) f.suspend(f.engine); }
 
-// Stop sends a reset: the next gate is step 1, and the engines are flushed.
+// Stop sends a reset: the next gate is the first, and the engines are flushed.
 __unit_callback void unit_reset() {
     s_seq.reset();
+    s_gate_restart.store(true, std::memory_order_relaxed);
     s_reset_req.store(true, std::memory_order_release);
 }
 
@@ -274,11 +382,13 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
     const uint64_t last = s_last_entry_ns.load(std::memory_order_relaxed);
     if (t0 && last && t0 - last > period_ns + period_ns / 2) s_late.fetch_add(1, std::memory_order_relaxed);
     s_last_entry_ns.store(t0, std::memory_order_relaxed);
-    // A reset flushes the engines, then the queue plays: a gate after the
-    // reset (Play right after Stop) must not be lost with it.
+    // A reset flushes the engines and the hits waiting, then the queue
+    // plays: a gate after the reset (Play right after Stop) is not lost.
     const bool reset = s_reset_req.exchange(false, std::memory_order_acquire);
     if (reset) {
         for (const Family& f : kFamilies) f.reset(f.engine);
+        s_npending = 0;
+        s_release_wait = 0;
         s_peak_pm.store(0, std::memory_order_relaxed);
         s_late.store(0, std::memory_order_relaxed);
     }
@@ -286,20 +396,8 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
         for (const Family& f : kFamilies) f.all_note_off(f.engine);
     for (int i = 0; i < kNumFamilies; ++i)
         if (s_age[i] < kAgeMax) ++s_age[i];
-    // Releases as they come; at most one strike per block (the rest wait,
-    // in order, for the next blocks).
-    brq::Hit h;
-    while (!s_struck_this_block && s_hits.pop(h)) {
-        strike(h);
-        s_struck_this_block = true;
-    }
-    s_struck_this_block = false;
-    // A gate's release, once its strikes are done.
-    if (!s_hits.peek(h)) {
-        const uint32_t released = s_released.exchange(0, std::memory_order_acquire);
-        for (int i = 0; i < kNumFamilies; ++i)
-            if (released & (1u << i)) kFamilies[i].gate_off(kFamilies[i].engine);
-    }
+    const uint32_t now = s_frames.load(std::memory_order_relaxed);
+    play_hits(now);
 
     std::memset(out, 0, sizeof(float) * 2 * frames);
     float tmp[kChunk * 2];
@@ -311,7 +409,6 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
         // skipped then, it would never start.
         if (!s_active[i]) continue;
         if (!f.sounding(f.engine) && live(i) == 0) { s_active[i] = false; continue; }
-        const uint64_t f0 = t0 ? now_ns() : 0;
         for (uint32_t done = 0; done < frames; done += kChunk) {
             const uint32_t n = (frames - done < kChunk) ? frames - done : uint32_t(kChunk);
             f.render(f.engine, tmp, n);
@@ -336,7 +433,6 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
                 s_gain[i] = g1;
             }
         }
-        if (f0) s_win_family_ns[i] += now_ns() - f0;
     }
     for (uint32_t k = 0; k < 2 * frames; ++k) out[k] = soft_limit(out[k]);
     s_frames.fetch_add(frames, std::memory_order_relaxed);
@@ -351,10 +447,6 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
         if (++s_win_blocks >= kMeterBlocks) {
             const uint64_t span = uint64_t(s_win_blocks) * period_ns;
             s_cpu_pm.store(uint32_t(s_win_busy_ns * 1000u / span), std::memory_order_relaxed);
-            for (int i = 0; i < kNumFamilies; ++i) {
-                s_family_pm[i].store(uint32_t(s_win_family_ns[i] * 1000u / span), std::memory_order_relaxed);
-                s_win_family_ns[i] = 0;
-            }
             s_win_busy_ns = 0;
             s_win_blocks = 0;
         }
@@ -362,16 +454,38 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
 }
 
 // ── The sequencer ───────────────────────────────────────────────────────────
-// Each hit strikes at its step's velocity: 127 accented in the Accent
-// layer, else 64.  The gate's own velocity only marks the bar (an accent on
-// the Multi part's step 1).
+// The gate's hits, each with its delay in frames: a ratchet's repeats
+// spread over the step, a flam's grace 20 ms before the next gate.  The
+// step's length is the frames rendered since the last gate when that is one
+// (the Multi part may run 16ths, 8ths, triplets, swing), else the last
+// known, else the tempo's 16th.
 __unit_callback void unit_gate_on(uint8_t velocity) {
-    brq::Hit hits[brq::kLanes];
+    const uint32_t now = s_frames.load(std::memory_order_relaxed);
+    if (s_gate_restart.exchange(false, std::memory_order_relaxed)) s_have_gate = false;   // not since before Stop
+    if (s_have_gate) {
+        const uint32_t d = now - s_last_gate_frame;
+        if (d >= kStepMinUs * s_sr / 1000000u && d <= kStepMaxUs / 1000u * s_sr / 1000u) s_step_frames = d;
+    }
+    s_last_gate_frame = now;
+    s_have_gate = true;
+    uint32_t step_frames = s_step_frames;
+    if (!step_frames) {
+        const uint32_t tempo = s_tempo.load(std::memory_order_relaxed);   // 16.16 BPM
+        const uint32_t step_us = tempo ? uint32_t(uint64_t(15000000) * 65536u / tempo) : kStepInitUs;
+        step_frames = uint32_t(uint64_t(step_us) * s_sr / 1000000u);
+    }
+    const uint32_t grace_frames = kGraceUs * s_sr / 1000000u;
+
+    brq::Hit hits[brq::kMaxHits];
     const int n = s_seq.gate_on(velocity, hits);
     uint32_t families = 0;
     for (int i = 0; i < n; ++i) {
-        s_hits.push(hits[i]);
-        families |= 1u << hits[i].family;
+        brq::Hit& h = hits[i];
+        uint32_t d = h.of > 1 ? step_frames * h.sub / h.of : 0;
+        if (h.grace) d = step_frames > 2 * grace_frames ? step_frames - grace_frames : step_frames / 2;
+        h.delay = uint16_t(d > 65535u ? 65535u : d);
+        s_hits.push(h);
+        if (!h.grace) families |= 1u << h.family;
     }
     s_gate_families.store(families, std::memory_order_relaxed);
 }
@@ -389,12 +503,12 @@ __unit_callback void unit_note_off(uint8_t note) { (void)note; }
 __unit_callback void unit_pitch_bend(uint16_t bend) { (void)bend; }
 __unit_callback void unit_channel_pressure(uint8_t pressure) { (void)pressure; }
 __unit_callback void unit_aftertouch(uint8_t note, uint8_t aftertouch) { (void)note; (void)aftertouch; }
-__unit_callback void unit_set_tempo(uint32_t tempo) { (void)tempo; }
+__unit_callback void unit_set_tempo(uint32_t tempo) { s_tempo.store(tempo, std::memory_order_relaxed); }
 
 // ── The knobs ───────────────────────────────────────────────────────────────
 __unit_callback void unit_set_param_value(uint8_t id, int32_t value) {
 #ifndef BRQ_OVERVIEW
-    if (id == P_LIMIT) {   // absolute, like Lane: 5-10, tens of per cent; the steps checked again
+    if (id == P_LIMIT) {   // absolute: 5-10, tens of per cent; every step checked again
         const int pct = brq::clampi(int(value) * 10, brq::kLimitMin, brq::kLimitMax);
         if (pct != brq::s_limit_pct.load(std::memory_order_relaxed)) {
             brq::s_limit_pct.store(pct, std::memory_order_relaxed);
@@ -405,36 +519,32 @@ __unit_callback void unit_set_param_value(uint8_t id, int32_t value) {
     s_seq.set_param(id, value, now_us());
 }
 __unit_callback int32_t unit_get_param_value(uint8_t id) { return s_seq.get_param(id); }
+
 #ifndef BRQ_OVERVIEW
-// Page 6: the CPU meter, in per cent of an audio block's period, and the
-// Limit.  The panel reads a knob's text when it turns or the page is
+// Page 6's meter and Limit, in per cent of an audio block's period.  The
+// panel reads a knob's text when a knob of its page turns or the page is
 // entered, so a turn reads the meter again.
+static char s_meter_text[2][16];
 static const char* meter_text(uint8_t id, int32_t value) {
-    static char text[brq::kOverviewKnobs][16];
-    char* t = text[id - P_CPU];
+    char* t = s_meter_text[id - P_CPU];
     if (id == P_LIMIT) {
-        snprintf(t, 16, "%d%%", brq::clampi(int(value) * 10, brq::kLimitMin, brq::kLimitMax));
+        snprintf(t, 16, "%d%% L%u", brq::clampi(int(value) * 10, brq::kLimitMin, brq::kLimitMax),
+                 unsigned(s_late.load()) > 99 ? 99u : unsigned(s_late.load()));
         return t;
     }
     const uint64_t now = now_ns();
     if (!now) return "noclk";
     if (now - s_last_entry_ns.load(std::memory_order_relaxed) > 200000000u) return "stalled";   // no render for 0.2 s
+    if (s_bad.load()) { snprintf(t, 16, "NaN %u", unsigned(s_bad.load()) % 1000); return t; }
     const unsigned pct = unsigned(s_cpu_pm.load() + 5) / 10, peak = unsigned(s_peak_pm.load() + 5) / 10;
-    switch (id) {
-    case P_CPU:  snprintf(t, 16, "%u/%u%%", pct > 999 ? 999 : pct, peak > 999 ? 999 : peak); break;
-    case P_LATE: snprintf(t, 16, "L%u N%u", unsigned(s_late.load()) % 1000, unsigned(s_bad.load()) % 1000); break;
-    default: {
-        const int lane = s_seq.selected_lane();
-        snprintf(t, 16, "%c %u%%", char('A' + lane), unsigned(s_family_pm[s_seq.family(lane)].load() + 5) / 10);
-    }
-    }
+    snprintf(t, 16, "%u/%u%%", pct > 999 ? 999 : pct, peak > 999 ? 999 : peak);
     return t;
 }
 #endif
 
 __unit_callback const char* unit_get_param_str_value(uint8_t id, int32_t value) {
 #ifndef BRQ_OVERVIEW
-    if (brq::is_overview(id)) return meter_text(id, value);
+    if (id == P_CPU || id == P_LIMIT) return meter_text(id, value);
 #endif
     return s_seq.param_text(id, value);
 }
@@ -443,16 +553,36 @@ __unit_callback const uint8_t* unit_get_param_bmp_value(uint8_t id, int32_t valu
     return s_seq.param_bitmap(id);
 }
 
-// No presets of its own: a program load still marks the restore (seq_core.h).
-__unit_callback void unit_load_preset(uint8_t idx) { (void)idx; s_seq.preset_loaded(now_us()); }
-__unit_callback uint8_t unit_get_preset_index() { return 0; }
-__unit_callback const char* unit_get_preset_name(uint8_t idx) { (void)idx; return nullptr; }
+// The presets are the start pause: Braquetti waits 0-4 bars after Play.  A
+// preset load also marks the knobs' restore (seq_core.h).
+__unit_callback void unit_load_preset(uint8_t idx) {
+    if (idx < kPresets) {
+        s_preset = idx;
+        s_seq.set_pause(idx);
+    }
+    s_seq.preset_loaded(now_us());
+}
+__unit_callback uint8_t unit_get_preset_index() { return s_preset; }
+__unit_callback const char* unit_get_preset_name(uint8_t idx) { return idx < kPresets ? kPresetNames[idx] : nullptr; }
 
 #ifdef BRAQUETTI_HOST_TEST
 // For test/unit_test.cc: the voices sounding across the unit's families,
-// their cost, the budget.
+// their cost, the budget, the NaN guard, the strikes (frame, hit).
 int braquetti_test_live_voices() { return total_live_voices(); }
 int braquetti_test_load() { return load(); }
 int braquetti_test_budget() { return brq::budget(); }
 int braquetti_test_bad_renders() { return int(s_bad.load()); }
+int braquetti_test_knob(int family, const char* which) {
+    return which[0] == 'd' ? s_knob_decay[family] : which[0] == 'p' ? s_knob_punch[family] : s_knob_tone[family];
+}
+int32_t braquetti_test_engine_knob(int family, int knob) { return kFamilies[family].get(kFamilies[family].engine, uint8_t(knob)); }
+uint32_t braquetti_test_frames() { return s_frames.load(); }
+uint32_t braquetti_test_step_frames() { return s_step_frames; }
+// The strikes logged since the last call: up to max, as (frame, lane, family, program, velocity, punch, grace).
+int braquetti_test_strikes(uint32_t* frame, brq::Hit* hit, int max) {
+    const int n = s_nlog < max ? s_nlog : max;
+    for (int i = 0; i < n; ++i) { frame[i] = s_log[i].frame; hit[i] = s_log[i].hit; }
+    s_nlog = 0;
+    return n;
+}
 #endif

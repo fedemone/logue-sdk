@@ -8,19 +8,19 @@ own sequencer through the Multi-engine part's gates.
 
 This file holds what the hardware showed (SeqProbe, two runs; Braquetti,
 two), the design that follows from it, what is done and what is missing.
-[README.md](README.md) is the user guide of the build as it is: three
-lanes, until the redesign below is built.
+[README.md](README.md) is the user guide of the two-lane build, built and
+host-tested, not yet run on a drumlogue.
 
 ## Where it stands
 
-| Area | Done | Missing |
+| Area | Done (built, host- and ARM-tested) | Missing |
 |---|---|---|
-| Sequencer | 16 steps per lane read as knob turns; the guard against program loads; the clock (one gate per step, the accent on step 1 marks the bar, Stop restarts); one family per lane; a Policy that refuses a step (`!!!`); clearing | Two lanes; the View knob (Lane, Vlane, Occ views); Slots and passes (polyrhythms); occurrences and fills; the start pause (the unit's preset) |
-| Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; per-step accent at velocity 127 | Levels per step with punch (each family's own Punch knob); Decay and Tone per lane; flam and ratchets (hits inside a step) |
-| CPU | Every instrument's cost measured; a budget across lanes; the step limits; one strike per audio block; the Limit knob; a CPU meter timed on the drumlogue; a NaN guard | Stable on the drumlogue: three lanes stopped the audio (findings 14–15).  The limits for ornaments; calibration from a hardware run with the meter |
-| Display | Every text within 8 characters; the overview (four bitmaps, hidden, `-DBRQ_OVERVIEW`) | The overview for two lanes, if it comes back |
+| Sequencer | Two lanes of 16 steps read as knob turns; View (Lane, Vlane, Occ of lanes A and B); Slots and passes (polyrhythms); levels; occurrences (flam, ratchets, N of M, Fill2-16, FillON) and the Fill switch; the start pause (the presets); one family per lane; refused steps and occurrences (`!!!`); the guard against program loads; the clock | — |
+| Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; velocity and Punch per step; Decay and Tone per lane; ratchets and the flam's grace timed from the step measured between trigs | Listening on the drumlogue |
+| CPU | Every instrument's cost measured; a budget across the lanes; the step rules (Timpani alone, four in a row, the pair within the budget, no ornament on a Timpani, across two Slots); one strike per block; the Limit; a CPU meter timed on the drumlogue; a NaN guard | A hardware run that stays up, read on the meter (README.md, "The next hardware test") |
+| Display | Every text within 8 characters; the overview (four bitmaps of both lanes, `-DBRQ_OVERVIEW`) | — |
 | Patterns | FileProbe, the test of files while the drumlogue runs (built, host-tested) | Its hardware run; pattern files (`braquetti_pattern_X.json`): browse by name, load, save, clear by loading an empty one; song mode |
-| Hardware | Loads, plays in time, knobs work (findings 11, 16) | A run that stays up; the calibration run |
+| Hardware | The three-lane build loads, plays in time, its knobs work (findings 11, 16) | The two-lane build on the drumlogue |
 
 ## What the drumlogue does (SeqProbe)
 
@@ -147,20 +147,24 @@ the Limit stay until a hardware run confirms it.
 | Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |
 |---|---|---|---|---|
 | 1–4 | Step 1, 5, 9, 13 | Step 2, 6, 10, 14 | Step 3, 7, 11, 15 | Step 4, 8, 12, 16 |
-| 5 | View | Family | Slots | free (Open decisions, 2) |
-| 6 | Decay | Tone | Pattern | Action |
-| 6 in a meter build (`-DBRQ_METER`, for calibration) | CPU | Lanes | Limit | Clear |
+| 5 | View | Family | Slots | Fill |
+| 6 | Decay | Tone/Lvl | Pattern | Action |
+| 6 until the pattern files (now) | Decay | Tone/Lvl | CPU | Limit |
 
 **The eight other knobs.**  The drumlogue gives a unit 24 knobs and the
-steps take 16.  The other eight: View, Family, Slots, Decay, Tone,
-Pattern, Action, and one free.  The level and the fills moved into the
-steps (the Vlane and Occ views), which freed the two sound knobs; the
-start pause is the unit's preset.  A knob's name is fixed in header.c, so a
-knob cannot change meaning with the View.  The order of knobs on pages 5
-and 6 is easy to change.
+steps take 16.  The other eight: View, Family, Slots, Fill, Decay,
+Tone/Lvl, Pattern, Action.  The level and the fills moved into the steps
+(the Vlane and Occ views), which freed the two sound knobs; the start pause
+is the unit's preset.  No knob was left for the lanes' balance, so the Tone
+knob carries it: in the Vlane views it is the lane's level (`Lvl 80%`),
+elsewhere its Tone.  That works because those knobs are read as turns: one
+knob edits whichever value the view shows, without a jump, and keeps both.
+A knob's name is fixed in header.c, so the knob is labelled `Tone/Lvl`.
+Until the pattern files come, Pattern and Action are the CPU meter and the
+Limit (the next hardware test needs them).
 
 - **View** (absolute) chooses what pages 1–4 show and edit, and the lane
-  that Family, Slots, Decay and Tone belong to:
+  that Family, Slots, Decay and Tone/Lvl belong to:
 
   | View | Each step knob shows and edits |
   |---|---|
@@ -178,10 +182,14 @@ and 6 is easy to change.
   lengths make a polyrhythm (16 against 12: lane B comes back to its step 1
   every 12 gates).  The steps past Slots show `X`, keep what they hold,
   and come back when Slots grows.
-- **Decay** and **Tone**: sound for the whole lane.  Decay offsets the
-  family's own `Dkay` knob from each instrument's shipped value (every
-  strike reloads the instrument, then the lane's offset applies); Tone is
-  the family's common Tone knob.  Both act from the next strike.
+- **Fill** (absolute, both lanes): `Off`, `On`: the steps on `FillON` play
+  while it is on.  The fill button, as a knob.
+- **Decay** and **Tone/Lvl**: sound for the whole lane.  Decay offsets the
+  family's own `Dkay` knob (Noise: `Rel`) from each instrument's shipped
+  value, ±20 steps of 1/40 of its range: Braquetti notes the shipped value
+  when the instrument changes, so repeated hits never stack the offset.
+  Tone is the family's common Tone knob (−1.0 to +3.0); in the Vlane views
+  the knob is the lane's level instead.  Both act from the next strike.
 - **Pattern** and **Action**: pattern files (Keeping a pattern, below).
 - **Page 6 in a meter build**, while the CPU is calibrated: `CPU` (the
   last second's average / the heaviest block since Stop, late blocks:
@@ -228,9 +236,8 @@ an accent on Brachetti.  Punch is each family's own Punch knob (all twelve
 have one; the transient shaper of `brachetti_common/voice_layers.h`), which
 a voice reads at its strike: Braquetti sets it just before that hit, and
 the next strike's Program set restores the shipped value.  So it shapes
-that hit only, never a sound already ringing.  With no level knob per
-lane, the Vlane views are also how two lanes are balanced (Open
-decisions, 3).
+that hit only, never a sound already ringing.  The lanes' balance is the
+lane's level, on the Tone/Lvl knob in the Vlane views.
 
 ### Occurrence (the Occ views)
 
@@ -244,19 +251,19 @@ When the step plays, and how: one value per step, turn right for the next.
 | `1 of 2`, `2 of 3`, `1 of 4`, `2 of 4`, `3 of 4` | the first N passes of every M | |
 | `7 of 8`, `15 of 16` | the same, resting on the last of 8 or 16 | added: the answers to `Fill8`, `Fill16` |
 | `Fill2`, `Fill4`, `Fill8`, `Fill16` | the last pass of every 2, 4, 8, 16 | the fill at the end of a phrase |
-| `FillON` | while the Fill switch is on | fills played live (Open decisions, 2) |
+| `FillON` | while the Fill switch is on | fills played live |
 
 How the list sums up the discussion, checked:
 - **`Always` must be there**: it is every new step's value.
 - **Ratchets were in the request before** (2 and 3) and not in the latest
-  list; kept here (Open decisions, 1).
+  list; kept.
 - **`Fill2` … `Fill16` and `N of M` answer each other**: `3 of 4` rests
   on the fourth pass, which is the one `Fill4` plays; `1 of 2` and `Fill2`
   likewise.  So a groove step at `3 of 4` and a fill step at `Fill4` make
   "three bars of groove, a fill on the fourth" without overlapping.
   `7 of 8` and `15 of 16` are added to answer `Fill8` and `Fill16`.
-- **`FillON` needs something to switch it**: with no Fill knob, nothing
-  would turn it on.  The free knob as a Fill switch (Off / On) does it.
+- **`FillON` needs something to switch it**: the last free knob is the
+  Fill switch (Off / On).
 - Dropped since the last version: `2nd of 2` and `4th of 4` (they are
   `Fill2` and `Fill4`), `No fill` (the `N of M` answers), the fill
   ornaments, `First`.
@@ -267,10 +274,14 @@ exactly (`3 of 4` is 75 % that always rests on the fourth pass).
 
 ### Hits inside a step
 
-- **The step's length** is measured: the time between the last two gates
-  (the Multi part may run 16ths, 8ths, triplets, with swing).  Before two
-  gates have come, it is the tempo's 16th (`unit_set_tempo` reaches the
-  unit: SeqProbe showed `120.0bpm`).
+- **The step's length** is measured: the audio frames rendered between the
+  last two gates (the Multi part may run 16ths, 8ths, triplets, with
+  swing).  On the drumlogue the audio runs in real time, so that is the time
+  to within a block; in a test or a CPU trace it does not depend on how fast
+  the host runs.  A Stop forgets the last gate, so the first gate after
+  Play measures nothing.  Before two gates have come, the step is the
+  tempo's 16th (`unit_set_tempo` reaches the unit: SeqProbe showed
+  `120.0bpm`).
 - **Ratchets**: the gate strikes the first hit; the others are scheduled a
   half or a third of the step later.  A hit carries its delay in frames
   through the hit queue, and the audio thread strikes it when it is due
@@ -420,32 +431,27 @@ and measures any stall of the audio.  Its answers:
 
 - Two lanes, one voice each.
 - View: `Lane A/B` (instruments), `Vlane A/B` (level per step), `Occ A/B`
-  (occurrence per step).  The lane level and the Fill knob gave way to two
-  sound knobs for the whole lane (Decay, Tone).
-- `N of M`: the first N passes of every M.  Fills per step: `Fill2` …
-  `Fill16`, `FillON`.
-- Flam: the grace note before the beat, scheduled one step ahead.
+  (occurrence per step).
+- Levels: `Vel 16` … `Vel 127` in steps of 16, then `Punch 1` … `Punch 3`.
+- Occurrences: `Always`, `Flam`, `Ratch2`, `Ratch3`, `N of M` (the first N
+  passes of every M), `Fill2` … `Fill16`, `FillON`.  The flam's grace before
+  the beat, scheduled one step ahead.
 - Slots: 1–16 steps per lane (polyrhythms); the steps past it show `X`.
+- The Fill switch on page 5 (the last free knob).
+- Decay and Tone per lane; the lanes' balance on the Tone knob in the
+  Vlane views (`Tone/Lvl`).
 - The start pause: the unit's preset, 0–4 bars.
 - Patterns: files `braquetti_pattern_X.json` with a number and a name; the
   Pattern knob shows the name (the number by default); Action loads and
   saves with a confirming click; loading an empty pattern clears; `Stop
-  seq` if files cannot be touched while playing.
+  seq` if files cannot be touched while playing.  Until then, page 6's last
+  two knobs are the CPU meter and the Limit.
 - The folder: `Programs/Braquetti` if FileProbe shows it works.
 
 ### Open decisions
 
-1. **Ratchets** (`Ratch2`, `Ratch3`): asked for before, missing from the
-   latest list.  Kept?
-2. **The free knob**: a Fill switch (Off / On), without which `FillON`
-   cannot work (recommended); or the lane's occurrence (`LaneOcc`, asked
-   for before); or a lane level (below); or Pitch.
-3. **Balance between the lanes**: with no lane level, a lane is quieter
-   only by lower velocities, which also darken it (a physical model's
-   velocity is its excitation).  Is that the intended way, or should the
-   free knob be a lane level?
-4. **Vlane values**: velocity in steps of 16 with three punch levels on
-   top (above), or a finer or a coarser list?
+None for the two-lane build.  Next: what FileProbe and the next hardware
+test answer.
 
 ## TODO
 
@@ -456,7 +462,8 @@ and measures any stall of the audio.  Its answers:
 - [x] Hardware, first run (findings 11–13) and second run (findings 14–16).
 - [x] FileProbe, built and host-tested: writes and reads a file from a knob while the drumlogue runs.
 - [ ] **Hardware: FileProbe's test** ([its README](../file_probe/README.md), "The test").
-- [ ] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay and Tone, the limits for ornaments, page 6 (and its meter build); tests (host, ARM, CPU model of ratchets); README.
+- [x] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay, Tone and the level, the step rules across two Slots, page 6 with the CPU meter and the Limit; tests (host, ARM); the CPU model of ratchets; README.
+- [ ] **Hardware: the two-lane build** (README.md, "The next hardware test").
 - [ ] Pattern files, as FileProbe allows: Pattern (names) and Action; load; save; `Stop seq`; the JSON format in the user guide.
 - [ ] Hardware, third run, on the two-lane build with the meter: calibrate the budget (README.md will have the run sheet).
 - [ ] Song mode, once a pattern can be kept.
@@ -465,18 +472,10 @@ and measures any stall of the audio.  Its answers:
 
 | File | What it holds |
 |---|---|
-| `seq_core.h` | `brq::Sequencer<Catalog, Policy>`: three lanes × 16 steps, each with an instrument, a probability and an accent; the knobs (steps, Family, Level read as turns; Lane and Layer absolute; one family per lane, a step the Policy refuses, clearing, the four overview bitmaps, 8-character texts); the restore guard (a burst of sets, or sets right after a preset load, edits nothing and undoes the turn it started with); the clock (one gate per step, an accent or the first gate after a reset is step 1); `HitQueue`, the lock-free hand-off from gates to the audio thread.  No constructor, no heap, no clock of its own |
-| `limits.h` | `brq::CpuLimits`, the Policy: each instrument's measured cost (`kCost`), the budget and the Limit, the three step limits |
-| `catalog.h` | The lanes' families and instruments, read from Brachetti's family table (`../brachetti/brachetti_synth.h`); including it brings Brachetti's engines in (the pool above; link `../brachetti/family_headers.c`).  The core reads only `kFamilies`, `kMaxPrograms`, `family_name`, `programs`, `program_name`, `default_family`.  Defaults: lane A Kick, B Snare, C Noise |
-| `test/catalog_test.cc` | The catalog with Brachetti's engines compiled in: the 12 families and their counts (114), every name within 8 characters, the core driving Tom to its 32nd instrument and a family change on the real table |
+| `seq_core.h` | `brq::Sequencer<Catalog, Policy>`: two lanes × 16 steps, each with an instrument, a level and an occurrence; Slots, passes, the Fill switch, the start pause; the knobs (steps, Family, Slots, Decay, Tone/Lvl read as turns; View and Fill absolute; one family per lane; a step or an occurrence the Policy refuses; the four overview bitmaps; 8-character texts); the restore guard; the clock (one gate per step, the accent re-aligns the bar, a reset restarts), which returns the hits with their ratchets and the flam's grace; `HitQueue`, the lock-free hand-off from gates to the audio thread.  No constructor, no heap, no clock of its own |
+| `limits.h` | `brq::CpuLimits`, the Policy: each instrument's measured cost (`kCost`), the budget and the Limit, the four step rules, the steps that meet across two Slots |
+| `catalog.h` | The lanes' families and instruments, read from Brachetti's family table (`../brachetti/brachetti_synth.h`); including it brings Brachetti's engines in.  Defaults: lane A Kick, lane B Snare |
 | `unit.cc`, `header.c`, `family_headers.c` | The unit (README.md, "Files") |
-| `test/unit_test.cc` | The whole unit through its callbacks, against Brachetti's engines (README.md, "Tests") |
-| `test/cpu_bench.cpp`, `test/cpu_cycles.sh`, `test/cpu_blocks.sh`, `test/instrument_costs.sh` | The CPU estimate: the average, the heaviest blocks, each instrument's cost |
-| `test/core_test.cc`, `test/run_tests.sh` | Host test, on a small catalog of its own (no engines): defaults, step turns and their ends, turns counted from the panel's number and from the unit's answer, resync, lane switch, family change keeping positions, level, a program load, a burst that starts with a turn (family change undone), the clock (wrap, accent, reset), the overview, the queue, one family per lane, a Policy refusing a step, `limits.h`'s three rules (and that they hold after 400 random edits), and gates on one thread while knobs edit on another.  `./run_tests.sh` runs all three tests (ASan/UBSan); `ARM=1 ./run_tests.sh` the ARM builds under qemu-arm |
+| `test/` | `core_test`, `catalog_test`, `unit_test` (`run_tests.sh`, host and ARM); the CPU model (`cpu_bench.cpp`, `lane_setup.h`, `cpu_cycles.sh`, `cpu_blocks.sh`, `instrument_costs.sh`); the soak (`soak.sh`) |
 
-This is the three-lane build.  The two-lane redesign changes `seq_core.h`
-(two lanes, views, dynamics, occurrences, bars, Fill), `unit.cc` (hits
-inside a step, punch, page 6), `limits.h` (ornaments), `header.c` and the
-tests.
-
-Next: the two-lane build (TODO), then the third hardware run.
+Next: FileProbe's and the two-lane build's hardware runs (TODO).

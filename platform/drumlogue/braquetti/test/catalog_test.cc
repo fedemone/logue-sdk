@@ -51,20 +51,16 @@ int main() {
     CHECK(std::strcmp(Cat::program_name(1, 0), "Djambe") == 0 && std::strcmp(Cat::program_name(1, 31), "UduBass") == 0 &&
           std::strcmp(Cat::program_name(11, 6), "Gopichd") == 0, "names come from the family units");
 
-    // The core over the real catalog: lane A Kick, B Snare, C Noise; lane B to
-    // Tom, step 1 through all 32 instruments.
+    // The core over the real catalog: lane A Kick, B Snare; lane A step 1
+    // Kick2; lane B to Tom, step 1 through all 32 instruments.
     s_seq.init();
     for (int i = 0; i < kNumParams; ++i) s_panel[i] = is_relative(uint8_t(i)) ? kRelInit : 0;
     CHECK(text(P_FAMILY) == "Kick", "lane A: %s", text(P_FAMILY).c_str());
-    s_panel[P_LANE] = 2;
+    turn(P_STEP1, +1);
+    CHECK(text(P_STEP1) == "Kick2", "lane A step 1: %s", text(P_STEP1).c_str());
+    s_panel[P_VIEW] = V_LANE_B;
     s_t += 20000;
-    s_seq.set_param(P_LANE, 2, s_t);
-    CHECK(text(P_FAMILY) == "Noise", "lane C: %s", text(P_FAMILY).c_str());
-    turn(P_STEP1, +3);
-    CHECK(text(P_STEP1) == "HHat-C", "lane C step 1: %s", text(P_STEP1).c_str());
-    s_panel[P_LANE] = 1;
-    s_t += 20000;
-    s_seq.set_param(P_LANE, 1, s_t);
+    s_seq.set_param(P_VIEW, V_LANE_B, s_t);
     CHECK(text(P_FAMILY) == "Snare", "lane B: %s", text(P_FAMILY).c_str());
     turn(P_FAMILY, -2);
     CHECK(text(P_FAMILY) == "Tom", "lane B to Tom: %s", text(P_FAMILY).c_str());
@@ -76,10 +72,10 @@ int main() {
     turn(P_FAMILY, +10);   // Tom -> Cordiera (7 instruments): position kept, on its last
     CHECK(text(P_FAMILY) == "Cordiera" && text(P_STEP1) == "Gopichd", "family change keeps the step: %s %s",
           text(P_FAMILY).c_str(), text(P_STEP1).c_str());
-    Hit hits[kLanes];
+    Hit hits[kMaxHits];
     const int n = s_seq.gate_on(127, hits);
-    CHECK(n == 2 && hits[0].lane == 1 && hits[0].family == 11 && hits[0].program == 6 &&
-          hits[1].lane == 2 && hits[1].family == 7 && hits[1].program == 2, "step 1 strikes Gopichd and HHat-C");
+    CHECK(n == 2 && hits[0].lane == 0 && hits[0].family == 0 && hits[0].program == 0 &&
+          hits[1].lane == 1 && hits[1].family == 11 && hits[1].program == 6, "step 1 strikes Kick2 and Gopichd");
 
     // limits.h: a cost for every instrument, measured (test/instrument_costs.sh).
     CHECK(kCostFamilies == Cat::kFamilies && kCostPrograms == Cat::kMaxPrograms, "the cost table's size");
@@ -95,28 +91,19 @@ int main() {
         }
     CHECK(missing == 0 && extra == 0, "every instrument measured, nothing else (%d missing, %d extra)", missing, extra);
     CHECK(heavies == 1, "one heavy instrument, the Timpani: %d", heavies);
-    // README.md, "When the panel shows !!!": every instrument but the
-    // Timpani, the Gong, Riq, Pandeir and the Cymbal family's costs 600 or
-    // less, so any three of them fit one step.
-    int light_max = 0;
-    for (int f = 0; f < Cat::kFamilies; ++f)
-        for (int p = 0; p < Cat::programs(f); ++p) {
-            const char* n = Cat::program_name(f, p);
-            if (f == 6 || !std::strcmp(n, "Timpni") || !std::strcmp(n, "Riq") || !std::strcmp(n, "Pandeir")) continue;
-            if (cost(f, p + 1) > light_max) light_max = cost(f, p + 1);
-        }
-    CHECK(light_max <= 600 && 3 * 600 <= kCpuBudget, "the others cost at most %d (600)", light_max);
-    // Its examples (Kick2 0/1, AcSnre 3/1, Cymbal 6/1, Gong 6/2, HHat-O 6/3,
-    // Clap 7/1, HHat-C 7/3, Riq 8/6, Pandeir 8/7).
-    auto fits = [](int a, int b, int c) { return a + b + c <= kCpuBudget; };
-    for (int code = 1; code <= 6; ++code)
-        CHECK(code == 2 || fits(cost(6, code), cost(0, 1), cost(3, 1)), "%s with a kick and a snare",
-              Cat::program_name(6, code - 1));
-    CHECK(fits(cost(6, 2), cost(7, 3), cost(7, 1)) && !fits(cost(6, 2), cost(0, 1), cost(3, 1)),
-          "the Gong with a closed hat and a clap, not a kick and a snare");
-    for (int code = 6; code <= 7; ++code)
-        CHECK(fits(cost(8, code), cost(0, 1), cost(7, 1)) && !fits(cost(8, code), cost(0, 1), cost(6, 1)),
-              "%s with a kick and a clap, not a kick and a cymbal", Cat::program_name(8, code - 1));
+    // README.md, "When the panel shows !!!": with two lanes, any two
+    // instruments of two families fit one step together but the Gong with Riq
+    // or Pandeir (the Timpani plays alone, its own rule).  Every pair tried.
+    std::string over;
+    for (int f1 = 0; f1 < Cat::kFamilies; ++f1)
+        for (int f2 = f1 + 1; f2 < Cat::kFamilies; ++f2)
+            for (int p1 = 0; p1 < Cat::programs(f1); ++p1)
+                for (int p2 = 0; p2 < Cat::programs(f2); ++p2) {
+                    if (heavy(f1, p1 + 1) || heavy(f2, p2 + 1)) continue;
+                    if (cost(f1, p1 + 1) + cost(f2, p2 + 1) > kCpuBudget)
+                        over += std::string(Cat::program_name(f1, p1)) + "+" + Cat::program_name(f2, p2) + " ";
+                }
+    CHECK(over == "Gong+Riq Gong+Pandeir ", "the pairs over the budget: %s", over.c_str());
 
     if (s_fail) { std::printf("%d check(s) FAILED\n", s_fail); return 1; }
     std::printf("catalog: all checks passed (%d families, %d instruments)\n", Cat::kFamilies, total);

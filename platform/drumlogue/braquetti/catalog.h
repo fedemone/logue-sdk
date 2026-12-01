@@ -30,8 +30,8 @@ struct BrachettiCatalog {
         return fam.text(fam.engine, fam.slot[brc::CommonLayout::k_paramProgram], p);
     }
 
-    // Lane A Kick, lane B Snare, lane C Noise (its HHat-C): a beat out of the box.
-    static int default_family(int lane) { return lane == 0 ? 0 : lane == 1 ? 3 : 7; }
+    // Lane A Kick, lane B Snare: a beat out of the box.
+    static int default_family(int lane) { return lane == 0 ? 0 : 3; }
 };
 
 }  // namespace brq

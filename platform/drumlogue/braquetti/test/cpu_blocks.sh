@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cpu_blocks.sh <famA> <progA> <famB> <progB> <famC> <progC> [gap] [frames] [settle]
+# cpu_blocks.sh <famA> <progA> <famB> <progB> [gap] [frames] [settle]
 #
 # The heaviest audio blocks of Braquetti playing a pattern: the arguments are
 # cpu_cycles.sh's (a <prog> may be 16 comma-separated step codes).  Where
@@ -10,14 +10,13 @@
 # (the block's render, and the gate callbacks just before it); deterministic,
 # unweighted (cpu_cycles.sh's cycle weights move the totals by a few %).
 #
-#   ./cpu_blocks.sh 2 1,1,1,1,0,0,2,0,0,0,0,0,0,0,0,0 7 0,0,1,1,0,3,3,0,2,0,0,5,0,0,0,0 \
-#                   9 0,1,0,1,0,0,0,0,0,1,1,0,1,0,1,1 6000 96000 0
+#   ./cpu_blocks.sh 2 1,1,1,1,0,0,2,0,0,0,0,0,0,0,0,0 9 0,1,0,1,0,0,0,0,0,1,1,0,1,0,1,1 6000 96000 0
 # Needs: apt-get install g++-arm-linux-gnueabihf qemu-user
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 unit="$(cd "$here/.." && pwd)"
 drum="$(cd "$unit/.." && pwd)"
-gap="${7:-3000}"; frames="${8:-12000}"; settle="${9:-4}"
+gap="${5:-3000}"; frames="${6:-12000}"; settle="${7:-4}"
 w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
 ARCH="-march=armv7-a -mtune=cortex-a7 -marm -mfloat-abi=hard -mfpu=neon-vfpv4"
 OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing \
@@ -32,11 +31,11 @@ arm-linux-gnueabihf-g++ -c $ARCH -O2 -std=gnu++14 -w -I"$drum/common" "$here/cpu
 arm-linux-gnueabihf-g++ -static $ARCH -Wl,--gc-sections "$w/bench.o" "$w/unit.o" "$w/header.o" \
     "$w/family_headers.o" -lm -o "$w/bench"
 entry="$(arm-linux-gnueabihf-nm "$w/bench" | awk '$3 == "unit_render" { printf "%016s", $1 }' | tr ' ' 0)"
-qemu-arm -one-insn-per-tb -d exec,nochain -D /dev/stdout "$w/bench" render "$1" "$2" "$3" "$4" "$5" "$6" \
+qemu-arm -one-insn-per-tb -d exec,nochain -D /dev/stdout "$w/bench" render "$1" "$2" "$3" "$4" \
         "$gap" "$frames" "$settle" |
     awk -v entry="$entry" '/^Trace/ { split($0, f, "["); split(f[2], g, "/");
             if (g[2] == entry) { if (b > 0) print b - 1, n; ++b; n = 0 } ++n }' > "$w/blocks"
-python3 - "$w/blocks" "$gap" "$settle" "$frames" "$1/$2 $3/$4 $5/$6" <<'PY'
+python3 - "$w/blocks" "$gap" "$settle" "$frames" "$1/$2 $3/$4" <<'PY'
 import sys
 rows = [tuple(map(int, l.split())) for l in open(sys.argv[1])]
 gap, settle, frames = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])

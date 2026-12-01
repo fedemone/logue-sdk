@@ -45,7 +45,7 @@ cat > "$w/one.sh" <<'EOF'
 set -euo pipefail
 w="$1"; f="$2"; p="$3"
 entry="$(cat "$w/entry")"
-qemu-arm -one-insn-per-tb -d exec,nochain -D /dev/stdout "$w/bench" render "$f" "$p" -1 0 -1 0 0 2048 0 |
+qemu-arm -one-insn-per-tb -d exec,nochain -D /dev/stdout "$w/bench" render "$f" "$p" -1 0 0 2048 0 |
     awk -v entry="$entry" -v f="$f" -v p="$p" '
         /^Trace/ { split($0, a, "["); split(a[2], g, "/");
                    if (g[2] == entry) { ++b; if (b >= 3 && b <= 26) { sum += n } n = 0 } ++n }

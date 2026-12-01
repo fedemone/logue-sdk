@@ -14,8 +14,9 @@
 using namespace brq;
 
 // A small catalog of its own, so this test needs no engines: Brachetti's
-// first eight families as the family units first shipped them.  The real
-// catalog (Brachetti's family table) is checked by catalog_test.cc.
+// first eight families as the family units first shipped them, with the
+// same indices and first instruments as Brachetti (so limits.h's costs
+// apply).  The real catalog is checked by catalog_test.cc.
 static const char* const kKickNames[]   = {"Kick2", "808Sub", "Kick"};
 static const char* const kTomNames[]    = {"Djambe", "Ac Tom", "DeepBs", "Conga", "Handpn", "Bongo", "RackTom"};
 static const char* const kKernelNames[] = {"Timpni", "Taiko"};
@@ -37,39 +38,79 @@ struct TestCatalog {
     static const char* family_name(int f) { return kTestFamilies[f].name; }
     static int programs(int f) { return kTestFamilies[f].count; }
     static const char* program_name(int f, int p) { return kTestFamilies[f].programs[p]; }
-    static int default_family(int lane) { return lane == 0 ? 0 : lane == 1 ? 3 : 6; }
+    static int default_family(int lane) { return lane == 0 ? 0 : 3; }
 };
 using Seq = Sequencer<TestCatalog>;
 
 // A Policy for the test: refuses Bar's 3rd instrument (Vibrph) on any step,
-// and anything on step 9 of lane C.
+// anything on step 9 of lane B, and a flam on Bar.
 struct TestPolicy {
     template <class S>
-    static bool allows(const S&, int lane, int step, int family, int code) {
-        return !(family == 4 && code == 3) && !(lane == 2 && step == 8);
+    static bool allows(const S&, int lane, int step, int family, int code, int occ) {
+        return !(family == 4 && code == 3) && !(lane == 1 && step == 8) && !(family == 4 && occ == O_FLAM);
     }
 };
 using PolicySeq = Sequencer<TestCatalog, TestPolicy>;
 using LimitSeq = Sequencer<TestCatalog, CpuLimits>;
-constexpr uint8_t P_STEP5 = P_STEP1 + 4;
 
-// limits.h's three rules, over the whole pattern.
-static bool rules_hold(const LimitSeq& s) {
-    for (int st = 0; st < kSteps; ++st) {
+static int s_fail = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { ++s_fail; std::printf("FAIL %s:%d  ", __FILE__, __LINE__); \
+    std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+// A sequencer driven as the panel drives it: knob turns 20 ms apart.
+template <class S>
+struct Panel {
+    S& seq;
+    uint64_t& t;
+    int32_t v[kNumParams];
+    Panel(S& s, uint64_t& clock) : seq(s), t(clock) {
+        for (int i = 0; i < kNumParams; ++i) v[i] = is_relative(uint8_t(i)) ? kRelInit : 0;
+    }
+    void turn(uint8_t id, int clicks) {
+        while (clicks) {
+            const int c = clicks > 16 ? 16 : clicks < -16 ? -16 : clicks;
+            t += 20000;
+            v[id] += c;
+            seq.set_param(id, v[id], t);
+            clicks -= c;
+        }
+    }
+    void set(uint8_t id, int32_t value) { t += 20000; v[id] = value; seq.set_param(id, value, t); }
+    std::string text(uint8_t id) { return seq.param_text(id, v[id]); }
+    std::string steps(int from, int to) {   // texts of steps from..to (1-based), space-separated
+        std::string s;
+        for (int i = from; i <= to; ++i) s += text(uint8_t(P_STEP1 + i - 1)) + (i < to ? " " : "");
+        return s;
+    }
+};
+
+static uint8_t step_id(int s) { return uint8_t(P_STEP1 + s - 1); }   // steps 1-16
+
+// limits.h's rules, over the whole pattern, with the steps that sound
+// together found by playing the gates of one whole cycle.
+static bool rules_hold(LimitSeq& s) {
+    for (int l = 0; l < kLanes; ++l)
+        for (int st = 0; st < s.slots(l); ++st) {
+            const int c = s.step(l, st);
+            if (c && heavy(s.family(l), c) && is_ornament(s.occ(l, st))) return false;
+        }
+    const int cycle = s.slots(0) * s.slots(1) / gcd(s.slots(0), s.slots(1));
+    for (int t = 0; t < cycle; ++t) {
         int sum = 0, hits = 0, heavies = 0;
         for (int l = 0; l < kLanes; ++l) {
-            const int c = s.step(l, st);
+            const int c = s.step(l, t % s.slots(l));
             if (!c) continue;
             ++hits;
             sum += cost(s.family(l), c);
             if (heavy(s.family(l), c)) ++heavies;
         }
-        if (sum > kCpuBudget || (heavies && hits > 1)) return false;
+        if ((hits > 1 && sum > budget()) || (heavies && hits > 1)) return false;
     }
     for (int l = 0; l < kLanes; ++l) {
+        const int n = s.slots(l);
         int run = 0, longest = 0;
-        for (int k = 0; k < 2 * kSteps; ++k) {   // twice round: runs across 16 -> 1
-            run = heavy(s.family(l), s.step(l, k % kSteps)) ? run + 1 : 0;
+        for (int k = 0; k < 3 * n; ++k) {   // round the loop: runs across its end
+            run = heavy(s.family(l), s.step(l, k % n)) ? run + 1 : 0;
             if (run > longest) longest = run;
         }
         if (longest > kHeavyRun) return false;
@@ -77,453 +118,395 @@ static bool rules_hold(const LimitSeq& s) {
     return true;
 }
 
-static int s_fail = 0;
-#define CHECK(cond, ...) do { if (!(cond)) { ++s_fail; std::printf("FAIL %s:%d  ", __FILE__, __LINE__); \
-    std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
-
-static Seq s_seq;          // a global, as in the unit: zero-initialised, then init()
-static uint64_t s_t = 1000000;
-
-// One knob turn as the panel makes it: its own number +/- clicks, 20 ms apart.
-static int32_t s_panel[kNumParams];
-static void turn(uint8_t id, int clicks) {
-    s_t += 20000;
-    s_panel[id] += clicks;
-    s_seq.set_param(id, s_panel[id], s_t);
-}
-static void set_abs(uint8_t id, int32_t v) {
-    s_t += 20000;
-    s_panel[id] = v;
-    s_seq.set_param(id, v, s_t);
-}
-static std::string text(uint8_t id) { return s_seq.param_text(id, s_panel[id]); }
-
-// A program load: preset, then all 24 knobs at once, 100 us apart.
-static void program_load(const int32_t* stored) {
-    s_t += 20000;
-    s_seq.preset_loaded(s_t);
-    for (uint8_t i = 0; i < kNumParams; ++i) {
-        s_t += 100;
-        s_panel[i] = stored[i];
-        s_seq.set_param(i, stored[i], s_t);
-    }
-}
-
 int main() {
-    s_seq.init();
-    for (int i = 0; i < kNumParams; ++i) s_panel[i] = is_relative(uint8_t(i)) ? kRelInit : 0;
+    uint64_t clock = 1000000;
 
     // ── Defaults ────────────────────────────────────────────────────────────
-    CHECK(text(P_LANE) == "Lane A" && text(P_FAMILY) == "Kick" && text(P_LEVEL) == "80%",
-          "lane A: %s %s %s", text(P_LANE).c_str(), text(P_FAMILY).c_str(), text(P_LEVEL).c_str());
-    CHECK(text(P_STEP1) == "---", "empty step: %s", text(P_STEP1).c_str());
-    CHECK(s_seq.family(1) == 3 && s_seq.family(2) == 6, "lanes B, C: snare, cymbal");
+    static Seq seq;   // a global's storage, as in the unit: zero-initialised, then init()
+    seq.init();
+    Panel<Seq> p(seq, clock);
+    CHECK(p.text(P_VIEW) == "Lane A" && p.text(P_FAMILY) == "Kick" && p.text(P_SLOTS) == "16 steps" &&
+          p.text(P_FILL) == "Off" && p.text(P_DECAY) == "Dcy 0" && p.text(P_TONE) == "Tone 0",
+          "defaults: %s %s %s %s %s %s", p.text(P_VIEW).c_str(), p.text(P_FAMILY).c_str(), p.text(P_SLOTS).c_str(),
+          p.text(P_FILL).c_str(), p.text(P_DECAY).c_str(), p.text(P_TONE).c_str());
+    CHECK(p.text(P_STEP1) == "---" && seq.family(1) == 3, "empty steps; lane B Snare");
+    for (int i = 0; i < kNumParams; ++i)
+        CHECK(p.text(uint8_t(i)).size() <= 8, "P%02d text '%s' fits", i, p.text(uint8_t(i)).c_str());
 
-    // ── Steps: one instrument per click, clamped at the family's ends ───────
-    turn(P_STEP1, +1);
-    CHECK(text(P_STEP1) == "Kick2", "one click: %s", text(P_STEP1).c_str());
-    turn(P_STEP1, +1);
-    CHECK(text(P_STEP1) == "808Sub", "two: %s", text(P_STEP1).c_str());
-    turn(P_STEP1, +5);
-    CHECK(text(P_STEP1) == "Kick", "clamped at the last: %s", text(P_STEP1).c_str());
-    turn(P_STEP1, -3);
-    CHECK(text(P_STEP1) == "---", "back to off: %s", text(P_STEP1).c_str());
-    turn(P_STEP1, -2);
-    CHECK(text(P_STEP1) == "---", "clamped at off: %s", text(P_STEP1).c_str());
-    turn(P_STEP1, +1);
-    turn(P_STEP5, +1);
-    turn(P_STEP5 + 4, +1);   // step 9
-    turn(P_STEP5 + 8, +1);   // step 13
-    CHECK(text(P_STEP5) == "Kick2" && s_seq.step(0, 8) == 1 && s_seq.step(0, 12) == 1, "four on the floor");
+    // ── Instruments: one per click, clamped at the family's ends ────────────
+    p.turn(P_STEP1, +1);
+    CHECK(p.text(P_STEP1) == "Kick2", "one click: %s", p.text(P_STEP1).c_str());
+    p.turn(P_STEP1, +5);
+    CHECK(p.text(P_STEP1) == "Kick", "clamped at the last: %s", p.text(P_STEP1).c_str());
+    p.turn(P_STEP1, -5);
+    CHECK(p.text(P_STEP1) == "---", "clamped at off: %s", p.text(P_STEP1).c_str());
+    for (int s : {1, 5, 9, 13}) p.turn(step_id(s), +1);
+    CHECK(p.steps(1, 5) == "Kick2 --- --- --- Kick2", "four on the floor: %s", p.steps(1, 5).c_str());
 
-    // A panel that took the unit's answer (asked, then counts from it).
-    s_t += 20000;
-    const int32_t answer = s_seq.get_param(P_STEP1);
-    CHECK(answer == s_panel[P_STEP1] - kRelSwing || answer == s_panel[P_STEP1] + kRelSwing,
-          "answer sits %d from the panel's number", kRelSwing);
-    s_panel[P_STEP1] = answer;
-    turn(P_STEP1, +1);
-    CHECK(text(P_STEP1) == "808Sub", "counted from the answer: %s", text(P_STEP1).c_str());
-    // …and one that was asked but kept its own number.
-    s_seq.get_param(P_STEP1);
-    turn(P_STEP1, -1);
-    CHECK(text(P_STEP1) == "Kick2", "counted from its own number: %s", text(P_STEP1).c_str());
-    // A jump is a resync, not an edit.
-    set_abs(P_STEP1, s_panel[P_STEP1] + 300);
-    CHECK(text(P_STEP1) == "Kick2", "resync: %s", text(P_STEP1).c_str());
+    // Turns counted from the unit's answer, or from the panel's own number; a jump resyncs.
+    clock += 20000;
+    const int32_t answer = seq.get_param(P_STEP1);
+    CHECK(answer == p.v[P_STEP1] - kRelSwing || answer == p.v[P_STEP1] + kRelSwing, "answer %d away", kRelSwing);
+    p.v[P_STEP1] = answer;
+    p.turn(P_STEP1, +1);
+    CHECK(p.text(P_STEP1) == "808Sub", "counted from the answer: %s", p.text(P_STEP1).c_str());
+    seq.get_param(P_STEP1);
+    p.turn(P_STEP1, -1);
+    CHECK(p.text(P_STEP1) == "Kick2", "counted from its own number: %s", p.text(P_STEP1).c_str());
+    p.set(P_STEP1, p.v[P_STEP1] + 300);
+    CHECK(p.text(P_STEP1) == "Kick2", "resync: %s", p.text(P_STEP1).c_str());
 
-    // ── Lane B, and a family change that keeps positions ────────────────────
-    set_abs(P_LANE, 1);
-    CHECK(text(P_LANE) == "Lane B" && text(P_FAMILY) == "Snare" && text(P_STEP1) == "---",
-          "lane B: %s %s %s", text(P_LANE).c_str(), text(P_FAMILY).c_str(), text(P_STEP1).c_str());
-    turn(P_STEP5, +4);                 // RimShot (program 4 of 4)
-    turn(P_STEP5 + 8, +1);             // step 13: AcSnre
-    CHECK(text(P_STEP5) == "RimShot", "lane B step 5: %s", text(P_STEP5).c_str());
-    turn(P_FAMILY, -1);                // Snare -> Kernel (2 programs)
-    CHECK(text(P_FAMILY) == "Kernel", "family: %s", text(P_FAMILY).c_str());
-    CHECK(text(P_STEP5) == "Taiko", "on, moved to the family's last: %s", text(P_STEP5).c_str());
-    CHECK(s_seq.step(1, 12) == 1 && s_seq.step(1, 0) == 0, "step 13 keeps program 1, step 1 stays off");
-    turn(P_FAMILY, +2);                // Kernel -> Bar (10 programs): programs stay as they are
-    CHECK(text(P_FAMILY) == "Bar" && text(P_STEP5) == "TblrBel", "Bar keeps program 2: %s",
-          text(P_STEP5).c_str());
-    turn(P_FAMILY, +16);               // more than 16 clicks at once would be a resync
-    CHECK(text(P_FAMILY) == "Noise", "family clamps at the last: %s", text(P_FAMILY).c_str());
-    CHECK(text(P_STEP5) == "Shaker", "Noise keeps program 2: %s", text(P_STEP5).c_str());
-    turn(P_FAMILY, -4);                // Noise -> Snare
-    CHECK(text(P_FAMILY) == "Snare" && text(P_STEP5) == "MrchSnr", "back to Snare: %s %s",
-          text(P_FAMILY).c_str(), text(P_STEP5).c_str());
-    CHECK(s_seq.family(0) == 0, "lane A untouched");
+    // ── The views ───────────────────────────────────────────────────────────
+    p.set(P_VIEW, V_LANE_B);
+    CHECK(p.text(P_VIEW) == "Lane B" && p.text(P_FAMILY) == "Snare" && p.text(P_STEP1) == "---", "lane B");
+    p.turn(step_id(5), +1);                       // AcSnre on 5 and 13
+    p.turn(step_id(13), +1);
+    p.set(P_VIEW, V_VLANE_A);                     // lane A's levels
+    CHECK(p.text(P_VIEW) == "Vlane A" && p.steps(1, 2) == "Vel 64 ---", "Vlane A: %s", p.steps(1, 2).c_str());
+    p.turn(step_id(1), +4);
+    CHECK(p.text(step_id(1)) == "Vel 127", "louder: %s", p.text(step_id(1)).c_str());
+    p.turn(step_id(1), +5);
+    CHECK(p.text(step_id(1)) == "Punch 3" && seq.step_level(0, 0) == kLevels - 1, "to the top: %s",
+          p.text(step_id(1)).c_str());
+    p.turn(step_id(2), +1);                       // an empty step has no level
+    CHECK(seq.step_level(0, 1) == kLevelDefault && p.text(step_id(2)) == "---", "empty step untouched");
+    p.turn(step_id(5), -3);                       // step 5 to Vel 16
+    CHECK(p.text(step_id(5)) == "Vel 16", "softer: %s", p.text(step_id(5)).c_str());
+    p.set(P_VIEW, V_OCC_A);                       // lane A's occurrences
+    CHECK(p.text(P_VIEW) == "Occ A" && p.steps(1, 2) == "Always ---", "Occ A: %s", p.steps(1, 2).c_str());
+    std::string all;
+    for (int i = 0; i < kOccs; ++i) { all += p.text(step_id(9)) + ","; p.turn(step_id(9), +1); }
+    CHECK(all == "Always,Flam,Ratch2,Ratch3,1 of 2,2 of 3,1 of 4,2 of 4,3 of 4,7 of 8,15 of 16,Fill2,Fill4,"
+                 "Fill8,Fill16,FillON,", "the occurrences in order: %s", all.c_str());
+    CHECK(p.text(step_id(9)) == "FillON", "clamped at the last: %s", p.text(step_id(9)).c_str());
+    p.set(P_VIEW, V_LANE_A);
+    CHECK(p.steps(1, 1) == "Kick2", "the views edit the same steps");
 
-    // Level, per lane.
-    turn(P_LEVEL, +5);
-    CHECK(text(P_LEVEL) == "85%", "level: %s", text(P_LEVEL).c_str());
-    turn(P_LEVEL, +16);
-    turn(P_LEVEL, +16);
-    CHECK(text(P_LEVEL) == "100%", "level clamps: %s", text(P_LEVEL).c_str());
-    set_abs(P_LANE, 0);
-    CHECK(text(P_LEVEL) == "80%", "lane A's level: %s", text(P_LEVEL).c_str());
+    // Tone/Lvl: Tone in the Lane and Occ views, the lane's level in the Vlane views.
+    p.turn(P_TONE, +5);
+    CHECK(p.text(P_TONE) == "Tone+0.5" && seq.tone(0) == 5, "tone: %s", p.text(P_TONE).c_str());
+    p.set(P_VIEW, V_VLANE_A);
+    CHECK(p.text(P_TONE) == "Lvl 80%", "level in Vlane: %s", p.text(P_TONE).c_str());
+    p.turn(P_TONE, -30);
+    CHECK(p.text(P_TONE) == "Lvl 50%" && seq.level(0) == 50 && seq.tone(0) == 5, "level 50%%, tone kept: %s",
+          p.text(P_TONE).c_str());
+    p.set(P_VIEW, V_OCC_A);
+    CHECK(p.text(P_TONE) == "Tone+0.5", "tone in Occ: %s", p.text(P_TONE).c_str());
+    p.turn(P_TONE, -40);
+    CHECK(seq.tone(0) == kToneMin && p.text(P_TONE) == "Tone-1.0", "tone clamps: %s", p.text(P_TONE).c_str());
+    p.turn(P_TONE, +10);
+    p.turn(P_DECAY, +3);
+    CHECK(p.text(P_DECAY) == "Dcy +3" && seq.decay(0) == 3, "decay: %s", p.text(P_DECAY).c_str());
+    p.turn(P_DECAY, -16);
+    p.turn(P_DECAY, -16);
+    CHECK(seq.decay(0) == -kDecayMax, "decay clamps: %d", seq.decay(0));
+    p.turn(P_DECAY, +kDecayMax);
+    p.set(P_VIEW, V_LANE_B);
+    CHECK(p.text(P_DECAY) == "Dcy 0" && p.text(P_TONE) == "Tone 0", "lane B's own: %s %s", p.text(P_DECAY).c_str(),
+          p.text(P_TONE).c_str());
 
-    // ── A program load edits nothing ────────────────────────────────────────
-    const uint16_t before_b5 = uint16_t(s_seq.step(1, 4));
-    int32_t stored[kNumParams];
-    for (int i = 0; i < kNumParams; ++i) stored[i] = s_panel[i] + (is_relative(uint8_t(i)) ? 7 : 0);
-    stored[P_LANE] = 0;
-    program_load(stored);
-    CHECK(s_seq.step(1, 4) == before_b5 && s_seq.step(0, 0) == 1 && s_seq.family(1) == 3,
-          "the load edited nothing");
-    // A "turn" that turns out to be the start of a burst is undone, family
-    // change included.
-    s_t += 100000;   // past the 50 ms after a preset load that count as restore
-    s_seq.set_param(P_FAMILY, s_panel[P_FAMILY] + 1, s_t);    // a family change on lane A...
-    CHECK(s_seq.family(0) == 1, "...which applied");
-    s_seq.set_param(P_STEP1, 999, s_t + 100);
-    s_seq.set_param(P_LEVEL, 999, s_t + 200);
-    CHECK(s_seq.family(0) == 0 && s_seq.step(0, 0) == 1, "undone when the burst showed");
-    s_panel[P_FAMILY] += 1; s_panel[P_STEP1] = 999; s_panel[P_LEVEL] = 999;
+    // ── Slots ───────────────────────────────────────────────────────────────
+    p.turn(P_SLOTS, -4);                          // lane B: 12 steps
+    CHECK(p.text(P_SLOTS) == "12 steps" && p.steps(12, 14) == "--- X X", "12 slots: %s", p.steps(12, 14).c_str());
+    p.turn(step_id(14), +1);
+    CHECK(seq.step_cursor(1, 13) == 0, "an X step takes no turn");
+    CHECK(seq.step(1, 12) == 1 && p.text(step_id(13)) == "X", "step 13 keeps AcSnre behind its X");
+    p.turn(P_SLOTS, -16);
+    CHECK(p.text(P_SLOTS) == "1 step", "at least one: %s", p.text(P_SLOTS).c_str());
+    p.turn(P_SLOTS, +16);
+    CHECK(p.text(P_SLOTS) == "16 steps" && p.text(step_id(13)) == "AcSnre", "back: %s", p.text(step_id(13)).c_str());
+    p.turn(P_SLOTS, -4);
 
-    // ── Clock ───────────────────────────────────────────────────────────────
-    // Lane A: Kick2 on 1, 5, 9, 13.  Lane B: MrchSnr on 5, AcSnre on 13.
-    Hit hits[kLanes];
-    int n = s_seq.gate_on(64, hits);   // first gate after init: step 1
-    CHECK(s_seq.position() == 0 && n == 1 && hits[0].lane == 0 && hits[0].family == 0 &&
-          hits[0].program == 0 && hits[0].velocity == 64, "step 1: Kick2");
-    for (int i = 0; i < 3; ++i) CHECK(s_seq.gate_on(64, hits) == 0, "steps 2-4 empty");
-    n = s_seq.gate_on(64, hits);
-    CHECK(s_seq.position() == 4 && n == 2 && hits[1].lane == 1 && hits[1].family == 3 && hits[1].program == 1,
-          "step 5: kick and MrchSnr");
-    for (int i = 0; i < 11; ++i) s_seq.gate_on(64, hits);
-    CHECK(s_seq.position() == 15, "step 16");
-    s_seq.gate_on(64, hits);
-    CHECK(s_seq.position() == 0, "wraps to step 1");
-    for (int i = 0; i < 6; ++i) s_seq.gate_on(64, hits);
-    s_seq.gate_on(127, hits);
-    CHECK(s_seq.position() == 0, "an accent is step 1 (realigns a drifted count)");
-    s_seq.gate_on(64, hits);
-    s_seq.reset();
-    s_seq.gate_on(64, hits);
-    CHECK(s_seq.position() == 0, "the first gate after a reset is step 1");
-
-    // ── Overview, the queue ─────────────────────────────────────────────────
-    // Lane A Kick2 on 1, 5, 9, 13; lane B on 5 and 13; lane A selected.
-    // Four knobs, four steps each: a cell of 3x3 pixels per step, lanes at
-    // y 0, 5, 10.
-    const Bitmap* ov1 = reinterpret_cast<const Bitmap*>(s_seq.param_bitmap(P_OVERVIEW));       // steps 1-4
-    const Bitmap* ov2 = reinterpret_cast<const Bitmap*>(s_seq.param_bitmap(P_OVERVIEW + 1));   // steps 5-8
-    CHECK(ov1 && ov2 && ov1 != ov2, "four overview bitmaps");
-    CHECK(ov1->get(0, 0) && ov1->get(2, 2) && !ov1->get(4, 0) && ov1->get(4, 1) && ov1->get(6, 1),
-          "lane A (selected): step 1 filled, step 2 a dash");
-    CHECK(!ov1->get(0, 5) && ov1->get(1, 6) && !ov1->get(0, 6), "lane B step 1: a dot");
-    CHECK(ov2->get(0, 0) && ov2->get(1, 6) && ov2->get(2, 7), "step 5: lanes A and B filled");
-    CHECK(!ov1->get(0, 3) && !ov1->get(0, 4), "nothing between the lanes");
-    CHECK(s_seq.param_bitmap(P_OVERVIEW + 3) != nullptr && s_seq.param_bitmap(P_OVERVIEW + 4) == nullptr &&
-          s_seq.param_bitmap(P_STEP1) == nullptr, "only the four overview knobs are bitmaps");
-
-
-    static HitQueue q;   // static, as in the unit: zero-initialised
-    int pushed = 0;
-    while (q.push({0, 0, 0, 64})) ++pushed;
-    Hit h;
-    int popped = 0;
-    while (q.pop(h)) ++popped;
-    CHECK(pushed == 16 && popped == 16, "queue holds 16: %d %d", pushed, popped);
-
-    // ── One family per lane ─────────────────────────────────────────────────
-    // Lane A Kick, B Snare, C Cymbal: browsing lane B onto Cymbal shows "!!!"
-    // and keeps Snare playing; one click on (Plate is free) switches.
-    set_abs(P_LANE, 1);
-    CHECK(text(P_FAMILY) == "Snare", "lane B: %s", text(P_FAMILY).c_str());
-    turn(P_FAMILY, +3);   // Snare -> Cymbal, lane C's
-    CHECK(text(P_FAMILY) == "!!!" && s_seq.family(1) == 3, "a family in use shows !!!, lane B keeps Snare: %s %d",
-          text(P_FAMILY).c_str(), s_seq.family(1));
-    turn(P_FAMILY, -1);   // -> Plate, free
-    CHECK(text(P_FAMILY) == "Plate" && s_seq.family(1) == 5, "a free family is taken: %s", text(P_FAMILY).c_str());
-    turn(P_FAMILY, -5);   // -> Kick, lane A's
-    CHECK(text(P_FAMILY) == "!!!" && s_seq.family(1) == 5, "Kick in use: %s", text(P_FAMILY).c_str());
-    set_abs(P_LANE, 0);
-    set_abs(P_LANE, 1);   // selecting the lane shows the family it plays again
-    CHECK(text(P_FAMILY) == "Plate", "back on its own family: %s", text(P_FAMILY).c_str());
-    turn(P_FAMILY, -2);   // -> Snare again
-    CHECK(s_seq.family(0) == 0 && s_seq.family(1) == 3 && s_seq.family(2) == 6, "families as before");
+    // ── One family per lane; a family change keeps the steps ───────────────
+    p.turn(P_FAMILY, -3);                         // Snare -> Kick, lane A's
+    CHECK(p.text(P_FAMILY) == "!!!" && seq.family(1) == 3, "Kick in use: %s", p.text(P_FAMILY).c_str());
+    p.set(P_VIEW, V_LANE_A);
+    p.set(P_VIEW, V_LANE_B);                      // back on the family it plays
+    CHECK(p.text(P_FAMILY) == "Snare", "Snare again: %s", p.text(P_FAMILY).c_str());
+    p.turn(P_FAMILY, +3);                         // Snare -> Cymbal
+    CHECK(p.text(P_FAMILY) == "Cymbal" && p.text(step_id(5)) == "Cymbal", "Cymbal keeps program 1: %s",
+          p.text(step_id(5)).c_str());
+    p.turn(P_FAMILY, -3);
     int distinct = 1;
-    for (int i = 0; i < 200; ++i) {   // random browsing never puts two lanes on one family
-        set_abs(P_LANE, i % 3);
-        turn(P_FAMILY, (i * 7) % 11 - 5);
-        if (s_seq.family(0) == s_seq.family(1) || s_seq.family(1) == s_seq.family(2) ||
-            s_seq.family(0) == s_seq.family(2)) distinct = 0;
+    for (int i = 0; i < 200; ++i) {
+        p.set(P_VIEW, uint8_t(i % 2));
+        p.turn(P_FAMILY, (i * 7) % 11 - 5);
+        if (seq.family(0) == seq.family(1)) distinct = 0;
     }
-    CHECK(distinct, "no two lanes ever share a family");
+    CHECK(distinct, "random browsing never shares a family");
+    p.set(P_VIEW, V_LANE_A);
+    while (seq.family(0) != 0) p.turn(P_FAMILY, seq.family(0) > 0 ? -1 : 1);
+    p.set(P_VIEW, V_LANE_B);
+    while (seq.family(1) != 3) p.turn(P_FAMILY, seq.family(1) > 3 ? -1 : 1);
 
-    // ── A Policy refusing a step ────────────────────────────────────────────
-    {
-        static PolicySeq ps;
-        ps.init();
-        int32_t panel[kNumParams];
-        for (int i = 0; i < kNumParams; ++i) panel[i] = is_relative(uint8_t(i)) ? kRelInit : 0;
-        auto pturn = [&](uint8_t id, int clicks) { s_t += 20000; panel[id] += clicks; ps.set_param(id, panel[id], s_t); };
-        auto pset = [&](uint8_t id, int32_t v) { s_t += 20000; panel[id] = v; ps.set_param(id, v, s_t); };
-        auto ptext = [&](uint8_t id) { return std::string(ps.param_text(id, panel[id])); };
-        pset(P_LANE, 1);
-        pturn(P_FAMILY, +1);   // lane B: Snare -> Bar
-        CHECK(ptext(P_FAMILY) == "Bar", "policy seq lane B: %s", ptext(P_FAMILY).c_str());
-        pturn(P_STEP1, +2);
-        CHECK(ptext(P_STEP1) == "TblrBel" && ps.step(1, 0) == 2, "allowed: %s", ptext(P_STEP1).c_str());
-        pturn(P_STEP1, +1);    // Vibrph: refused
-        CHECK(ptext(P_STEP1) == "!!!" && ps.step(1, 0) == 0 && ps.step_cursor(1, 0) == 3 && ps.blocked(1, 0),
-              "refused: shows !!!, plays nothing: %s", ptext(P_STEP1).c_str());
-        Hit hits[kLanes];
-        CHECK(ps.gate_on(64, hits) == 0, "a refused step strikes nothing");
-        pturn(P_STEP1, +1);    // Wodblk: allowed again
-        CHECK(ptext(P_STEP1) == "Wodblk" && ps.step(1, 0) == 4, "next click checked again: %s", ptext(P_STEP1).c_str());
-        pturn(P_STEP1, -1);    // back onto Vibrph
-        CHECK(ptext(P_STEP1) == "!!!", "refused again: %s", ptext(P_STEP1).c_str());
-        pturn(P_FAMILY, +1);   // Bar -> Plate: the step is checked again, Plate's 3rd (BelTre) is allowed
-        CHECK(ptext(P_STEP1) == "BelTre" && ps.step(1, 0) == 3, "a family change unblocks: %s", ptext(P_STEP1).c_str());
-        pset(P_LANE, 2);
-        pturn(P_STEP1 + 8, +1);   // lane C step 9: refused whatever it is
-        CHECK(ptext(P_STEP1 + 8) == "!!!" && ps.step(2, 8) == 0, "lane C step 9 refused: %s", ptext(P_STEP1 + 8).c_str());
-        pturn(P_STEP1 + 8, -1);   // back to off
-        CHECK(ptext(P_STEP1 + 8) == "---" && !ps.blocked(2, 8), "off is never refused: %s", ptext(P_STEP1 + 8).c_str());
+    // ── A program load edits nothing; a turn that starts it is undone ───────
+    const int before_a1 = seq.step(0, 0), before_b5 = seq.step(1, 4);
+    clock += 20000;
+    seq.preset_loaded(clock);
+    for (uint8_t i = 0; i < kNumParams; ++i) {
+        clock += 100;
+        seq.set_param(i, p.v[i] + (is_relative(i) ? 7 : 0), clock);
     }
+    for (int i = 0; i < kNumParams; ++i) p.v[i] += is_relative(uint8_t(i)) ? 7 : 0;
+    CHECK(seq.step(0, 0) == before_a1 && seq.step(1, 4) == before_b5 && seq.slots(1) == 12, "the load edited nothing");
+    clock += 100000;
+    seq.set_param(P_FAMILY, p.v[P_FAMILY] + 1, clock);       // lane B: Snare -> Bar...
+    CHECK(seq.family(1) == 4, "...which applied");
+    seq.set_param(P_STEP1, 999, clock + 100);
+    seq.set_param(P_SLOTS, 999, clock + 200);
+    CHECK(seq.family(1) == 3 && seq.step(1, 4) == before_b5, "undone when the burst showed");
+    p.v[P_FAMILY] += 1; p.v[P_STEP1] = 999; p.v[P_SLOTS] = 999;
 
-    // ── The Layer knob: probability, accent, clearing ───────────────────────
+    // ── The clock: lane A 16 steps, lane B 12 (a polyrhythm) ───────────────
+    // Lane A: Kick2 on 1 (Punch 3), 5 (Vel 16), 9 (FillON), 13.  Lane B: AcSnre on 5.
+    Hit hits[kMaxHits];
+    std::string seen;
+    for (int g = 0; g < 48; ++g) {
+        const int n = seq.gate_on(g % 16 == 0 ? 127 : 64, hits);
+        for (int i = 0; i < n; ++i)
+            if (hits[i].lane == 1) seen += std::to_string(g) + " ";
+    }
+    CHECK(seen == "4 16 28 40 ", "lane B's step 5 every 12 gates: %s", seen.c_str());
+    seq.reset();
+    int n = seq.gate_on(127, hits);
+    CHECK(seq.position(0) == 0 && n == 1 && hits[0].velocity == 127 && hits[0].punch == 100 && hits[0].of == 1,
+          "step 1: Kick2 at Punch 3 (%d hits, vel %d punch %d)", n, hits[0].velocity, hits[0].punch);
+    for (int g = 1; g < 4; ++g) seq.gate_on(64, hits);
+    n = seq.gate_on(64, hits);
+    CHECK(n == 2 && hits[0].lane == 0 && hits[0].velocity == 16 && hits[1].lane == 1 && hits[1].velocity == 64,
+          "step 5: the kick at Vel 16, the snare at Vel 64");
+    for (int g = 5; g < 8; ++g) seq.gate_on(64, hits);
+    CHECK(seq.gate_on(64, hits) == 0, "step 9: FillON, the Fill switch off");
+    p.set(P_FILL, 1);
+    CHECK(p.text(P_FILL) == "On" && seq.fill(), "Fill on");
+    for (int g = 9; g < 24; ++g) seq.gate_on(g % 16 == 0 ? 127 : 64, hits);
+    CHECK(seq.gate_on(64, hits) >= 1 && hits[0].lane == 0, "step 9 of bar 2: FillON plays");
+    p.set(P_FILL, 0);
+
+    // The accent re-aligns a bar that lost a gate.
+    seq.reset();
+    for (int g = 0; g < 15; ++g) seq.gate_on(g == 0 ? 127 : 64, hits);   // step 16 never came
+    n = seq.gate_on(127, hits);
+    CHECK(seq.position(0) == 0 && seq.gate_count() == 16 && n >= 1, "bar 2 starts on its accent: gate %u",
+          unsigned(seq.gate_count()));
+
+    // ── Occurrences, counted in the lane's passes ───────────────────────────
+    // Lane A, 16 steps: step 1 only; each occurrence over 16 bars.
     {
         static Seq q;
         q.init();
-        int32_t panel[kNumParams];
-        for (int i = 0; i < kNumParams; ++i) panel[i] = is_relative(uint8_t(i)) ? kRelInit : 0;
-        uint64_t t = s_t;
-        auto qset = [&](uint8_t id, int32_t v, uint64_t after_us) { t += after_us; panel[id] = v; q.set_param(id, v, t); };
-        auto qturn = [&](uint8_t id, int clicks) { qset(id, panel[id] + clicks, 20000); };
-        auto qtext = [&](uint8_t id) { return std::string(q.param_text(id, panel[id])); };
-        CHECK(qtext(P_LAYER) == "Inst", "layer: %s", qtext(P_LAYER).c_str());
-        qturn(P_STEP1, +1);                       // lane A: Kick2 on step 1, 808Sub on step 2
-        qturn(uint8_t(P_STEP1 + 1), +2);
-
-        qset(P_LAYER, L_PROB, 20000);
-        CHECK(qtext(P_LAYER) == "Prob" && qtext(P_STEP1) == "100%" && qtext(uint8_t(P_STEP1 + 2)) == "---",
-              "Prob layer: %s %s %s", qtext(P_LAYER).c_str(), qtext(P_STEP1).c_str(), qtext(uint8_t(P_STEP1 + 2)).c_str());
-        qturn(P_STEP1, -3);
-        CHECK(qtext(P_STEP1) == "25%" && q.prob(0, 0) == 0, "step 1 at 25%%: %s", qtext(P_STEP1).c_str());
-        qturn(P_STEP1, -1);
-        CHECK(qtext(P_STEP1) == "25%", "no lower: %s", qtext(P_STEP1).c_str());
-        qturn(uint8_t(P_STEP1 + 2), -1);          // an empty step has no probability
-        CHECK(q.prob(0, 2) == kProbAlways, "an empty step keeps 100%%");
-
-        qset(P_LAYER, L_ACCENT, 20000);
-        qturn(uint8_t(P_STEP1 + 1), +1);
-        CHECK(qtext(uint8_t(P_STEP1 + 1)) == "Accent" && qtext(P_STEP1) == "Normal" && q.accent(0, 1),
-              "Accent layer: %s %s", qtext(uint8_t(P_STEP1 + 1)).c_str(), qtext(P_STEP1).c_str());
-        qset(P_LAYER, L_INST, 20000);
-        CHECK(qtext(P_STEP1) == "Kick2" && qtext(uint8_t(P_STEP1 + 1)) == "808Sub", "Inst layer again");
-
-        // Played: step 1 one time in four, step 2 always and accented.
-        Hit hits[kLanes];
-        int step1 = 0, step2 = 0, accented = 0, normal = 0;
-        for (int bar = 0; bar < 4000; ++bar)
-            for (int st = 0; st < kSteps; ++st) {
-                const int n = q.gate_on(st == 0 ? 127 : 64, hits);
-                for (int i = 0; i < n; ++i) {
-                    if (st == 0) { ++step1; if (hits[i].velocity == kVelNormal) ++normal; }
-                    if (st == 1) { ++step2; if (hits[i].velocity == kVelAccent) ++accented; }
-                }
+        Panel<Seq> o(q, clock);
+        o.turn(step_id(1), +1);
+        o.set(P_VIEW, V_OCC_A);
+        struct Case { int occ; const char* bars; };
+        const Case cases[] = {
+            {O_ALWAYS, "1111111111111111"}, {O_1OF2, "1010101010101010"}, {O_2OF3, "1101101101101101"},
+            {O_1OF4, "1000100010001000"},   {O_2OF4, "1100110011001100"}, {O_3OF4, "1110111011101110"},
+            {O_7OF8, "1111111011111110"},   {O_15OF16, "1111111111111110"}, {O_FILL2, "0101010101010101"},
+            {O_FILL4, "0001000100010001"},  {O_FILL8, "0000000100000001"}, {O_FILL16, "0000000000000001"},
+        };
+        for (const Case& c : cases) {
+            o.turn(step_id(1), c.occ - q.occ_cursor(0, 0));
+            q.reset();
+            std::string bars;
+            for (int g = 0; g < 16 * 16; ++g) {
+                const int k = q.gate_on(g % 16 == 0 ? 127 : 64, hits);
+                if (g % 16 == 0) bars += k ? "1" : "0";
             }
-        CHECK(step1 > 900 && step1 < 1100 && normal == step1, "step 1 at 25%%: %d of 4000, at 64", step1);
-        CHECK(step2 == 4000 && accented == 4000, "step 2 every bar, accented: %d %d", step2, accented);
-
-        // Clearing: only a deliberate click (one click right, after a pause).
-        qset(P_LAYER, L_CLEAR, 500000);
-        qset(P_LAYER, L_CLEAR_LANE, 100000);      // too soon after: nothing
-        CHECK(!q.lane_empty(0) && qtext(P_LAYER) == "ClrLane", "a quick click clears nothing: %s", qtext(P_LAYER).c_str());
-        qset(P_LAYER, L_INST, 500000);
-        qset(P_LAYER, L_CLEAR_LANE, 500000);      // a jump: nothing
-        CHECK(!q.lane_empty(0), "a jump clears nothing");
-        qset(P_LAYER, L_CLEAR, 500000);
-        qset(P_LAYER, L_CLEAR_LANE, 500000);      // the deliberate click
-        CHECK(q.lane_empty(0) && q.step(0, 0) == 0 && q.prob(0, 0) == kProbAlways && !q.accent(0, 1) &&
-              qtext(P_LAYER) == "Cleared", "lane A cleared: %s", qtext(P_LAYER).c_str());
-        CHECK(qtext(P_STEP1) == "Kick2" || qtext(P_STEP1) == "---", "steps show instruments on an action");
-
-        // Clear all, and a program load that lands on ClrAll clears nothing.
-        qset(P_LANE, 1, 20000);
-        qturn(P_STEP1, +1);                       // lane B: AcSnre on step 1
-        qset(P_LANE, 2, 20000);
-        qturn(P_STEP1, +1);                       // lane C: Cymbal on step 1
-        t += 500000;
-        q.preset_loaded(t);
-        for (uint8_t i = 0; i < kNumParams; ++i) {
-            t += 100;
-            q.set_param(i, i == P_LAYER ? int32_t(L_CLEAR_ALL) : panel[i], t);
+            CHECK(bars == c.bars, "%s: %s (want %s)", kOccNames[c.occ], bars.c_str(), c.bars);
         }
-        panel[P_LAYER] = L_CLEAR_ALL;
-        CHECK(!q.lane_empty(1) && !q.lane_empty(2), "a program load clears nothing");
-        qset(P_LAYER, L_CLEAR_LANE, 500000);
-        qset(P_LAYER, L_CLEAR_ALL, 500000);       // deliberate: every lane
-        CHECK(q.lane_empty(0) && q.lane_empty(1) && q.lane_empty(2) && qtext(P_LAYER) == "AllClear",
-              "all lanes cleared: %s", qtext(P_LAYER).c_str());
-        CHECK(q.family(1) == 3 && q.level(1) == kLevelInit, "families and levels stay");
-        s_t = t;
+        // Ratchets: the step's hits, a half or a third of the step apart.
+        o.turn(step_id(1), O_RATCH3 - q.occ_cursor(0, 0));
+        q.reset();
+        n = q.gate_on(127, hits);
+        CHECK(n == 3 && hits[0].sub == 0 && hits[1].sub == 1 && hits[2].sub == 2 && hits[2].of == 3 && !hits[1].grace,
+              "Ratch3: three hits (%d)", n);
+        o.turn(step_id(1), -1);
+        q.reset();
+        n = q.gate_on(127, hits);
+        CHECK(n == 2 && hits[1].sub == 1 && hits[1].of == 2, "Ratch2: two hits (%d)", n);
+        // Flam: the gate before sends the grace, at half the velocity; the step strikes plain.
+        o.turn(step_id(1), O_FLAM - q.occ_cursor(0, 0));
+        o.set(P_VIEW, V_VLANE_A);
+        o.turn(step_id(1), +4);                   // Vel 127
+        q.reset();
+        n = q.gate_on(127, hits);
+        CHECK(n == 1 && !hits[0].grace && hits[0].velocity == 127, "flam step: the main hit (%d)", n);
+        for (int g = 1; g < 15; ++g) CHECK(q.gate_on(64, hits) == 0, "nothing on steps 2-15");
+        n = q.gate_on(64, hits);                  // step 16 sends step 1's grace
+        CHECK(n == 1 && hits[0].grace && hits[0].velocity == 63 && hits[0].program == 0,
+              "step 16 sends the grace (%d, vel %d)", n, n ? hits[0].velocity : 0);
+        // The start pause: two bars of silence, then step 1.
+        q.set_pause(2);
+        q.reset();
+        int heard = -1;
+        for (int g = 0; g < 48 && heard < 0; ++g)
+            if (q.gate_on(g % 16 == 0 ? 127 : 64, hits) && !hits[0].grace) heard = g;
+        CHECK(heard == 32, "after Pause 2, step 1 at gate 32 (%d)", heard);
+        q.set_pause(9);
+        CHECK(q.pause() == kPauseMax, "the pause clamps: %d", q.pause());
+    }
+
+    // ── A Policy refusing an instrument or an occurrence ────────────────────
+    {
+        static PolicySeq ps;
+        ps.init();
+        Panel<PolicySeq> o(ps, clock);
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(P_FAMILY, +1);                     // lane B: Snare -> Bar
+        o.turn(step_id(1), +3);                   // Vibrph: refused
+        CHECK(o.text(step_id(1)) == "!!!" && ps.step(1, 0) == 0 && ps.blocked(1, 0), "refused: %s",
+              o.text(step_id(1)).c_str());
+        o.set(P_VIEW, V_VLANE_B);
+        CHECK(o.text(step_id(1)) == "!!!", "refused in every view");
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(step_id(1), -1);                   // TblrBel: allowed
+        CHECK(o.text(step_id(1)) == "TblrBel", "the next click checked again: %s", o.text(step_id(1)).c_str());
+        o.set(P_VIEW, V_OCC_B);
+        o.turn(step_id(1), +1);                   // Flam on Bar: refused, plays plain
+        CHECK(o.text(step_id(1)) == "!!!" && ps.occ(1, 0) == O_ALWAYS && ps.step(1, 0) == 2,
+              "a refused occurrence plays plain: %s", o.text(step_id(1)).c_str());
+        o.turn(step_id(1), +1);                   // Ratch2: allowed
+        CHECK(o.text(step_id(1)) == "Ratch2" && ps.occ(1, 0) == O_RATCH2, "Ratch2: %s", o.text(step_id(1)).c_str());
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(step_id(9), +1);                   // lane B step 9: refused whatever it is
+        CHECK(o.text(step_id(9)) == "!!!", "lane B step 9: %s", o.text(step_id(9)).c_str());
     }
 
     // ── Braquetti's limits (limits.h) ───────────────────────────────────────
-    // This catalog's eight families are Brachetti's first eight, with the
-    // same indices and the same first instruments, so limits.h's costs apply.
     {
         static LimitSeq ls;
         ls.init();
-        int32_t panel[kNumParams];
-        for (int i = 0; i < kNumParams; ++i) panel[i] = is_relative(uint8_t(i)) ? kRelInit : 0;
-        auto lturn = [&](uint8_t id, int clicks) { s_t += 20000; panel[id] += clicks; ls.set_param(id, panel[id], s_t); };
-        auto lset = [&](uint8_t id, int32_t v) { s_t += 20000; panel[id] = v; ls.set_param(id, v, s_t); };
-        auto ltext = [&](uint8_t id) { return std::string(ls.param_text(id, panel[id])); };
-        auto step_id = [](int s) { return uint8_t(P_STEP1 + s - 1); };   // steps 1-16
-        CHECK(heavy(2, 1) && !heavy(2, 2) && !heavy(6, 2), "heavy: the Timpani, not the Taiko nor the Gong");
-
-        // Lane A on Kernel: a Timpani on step 1 plays; nothing joins it there.
-        lset(P_LANE, 0);
-        lturn(P_FAMILY, +2);                  // Kick -> Kernel
-        lturn(step_id(1), +1);
-        CHECK(ltext(step_id(1)) == "Timpni" && ls.step(0, 0) == 1, "a Timpani alone plays: %s", ltext(step_id(1)).c_str());
-        lset(P_LANE, 1);                      // lane B, Snare
-        lturn(step_id(1), +1);
-        CHECK(ltext(step_id(1)) == "!!!" && ls.step(1, 0) == 0, "a snare on the Timpani's step: %s", ltext(step_id(1)).c_str());
-        lturn(step_id(2), +1);                // AcSnre on step 2
-        CHECK(ltext(step_id(2)) == "AcSnre", "step 2: %s", ltext(step_id(2)).c_str());
-        lset(P_LANE, 0);
-        lturn(step_id(2), +1);                // a Timpani where the snare plays
-        CHECK(ltext(step_id(2)) == "!!!" && ls.step(0, 1) == 0, "a Timpani on the snare's step: %s", ltext(step_id(2)).c_str());
-        lturn(step_id(2), +1);                // on to the Taiko: not heavy, joins the snare
-        CHECK(ltext(step_id(2)) == "Taiko" && ls.step(0, 1) == 2, "a Taiko with the snare: %s", ltext(step_id(2)).c_str());
-        Hit hits[kLanes];
-        CHECK(ls.gate_on(127, hits) == 1 && hits[0].lane == 0 && ls.gate_on(64, hits) == 2,
-              "step 1 strikes the Timpani alone, step 2 the Taiko and the snare");
-
-        // Four Timpani in a row, not five; the 16 steps loop (16 -> 1).
-        for (int s = 9; s <= 12; ++s) lturn(step_id(s), +1);
-        CHECK(ls.step(0, 8) == 1 && ls.step(0, 11) == 1, "steps 9-12: four Timpani");
-        lturn(step_id(13), +1);
-        lturn(step_id(8), +1);
-        CHECK(ltext(step_id(13)) == "!!!" && ltext(step_id(8)) == "!!!", "a fifth either side: %s %s",
-              ltext(step_id(13)).c_str(), ltext(step_id(8)).c_str());
-        lturn(step_id(13), +1);               // the Taiko is not counted
-        CHECK(ltext(step_id(13)) == "Taiko", "step 13: %s", ltext(step_id(13)).c_str());
-        lturn(step_id(14), +1);
-        lturn(step_id(15), +1);
-        lturn(step_id(16), +1);               // 14, 15, 16 and step 1: four
-        CHECK(ls.step(0, 15) == 1, "steps 14-16 with step 1: four in a row: %s", ltext(step_id(16)).c_str());
-        lturn(step_id(13), -1);               // step 13 back to a Timpani: 9-16 and 1 would be nine
-        CHECK(ltext(step_id(13)) == "!!!", "joining two runs: %s", ltext(step_id(13)).c_str());
-
-        // Together a step's instruments fit the budget.
-        lturn(step_id(13), -1);               // off
-        lset(P_LANE, 2);                      // lane C, Cymbal: the Gong on step 5
-        lturn(step_id(5), +2);
-        lset(P_LANE, 1);
-        lturn(step_id(5), +1);                // AcSnre with the Gong
-        const bool both = cost(6, 2) + cost(3, 1) <= kCpuBudget;
-        CHECK((ltext(step_id(5)) == "AcSnre") == both, "Gong + AcSnre (%d): %s", cost(6, 2) + cost(3, 1),
-              ltext(step_id(5)).c_str());
-        lset(P_LANE, 0);
-        lturn(step_id(5), +2);                // and a Taiko: over the budget
-        CHECK(cost(6, 2) + cost(3, 1) + cost(2, 2) > kCpuBudget && ltext(step_id(5)) == "!!!",
-              "Gong + AcSnre + Taiko (%d): %s", cost(6, 2) + cost(3, 1) + cost(2, 2), ltext(step_id(5)).c_str());
-        lset(P_LANE, 2);
-        lturn(step_id(6), +3);                // HHat-O, AcSnre and a Taiko on step 6
-        lset(P_LANE, 1);
-        lturn(step_id(6), +1);
-        lset(P_LANE, 0);
-        lturn(step_id(6), +2);
-        CHECK(ls.step(0, 5) == 2 && ls.step(1, 5) == 1 && ls.step(2, 5) == 3,
-              "HHat-O + AcSnre + Taiko (%d) fit", cost(6, 3) + cost(3, 1) + cost(2, 2));
-
+        Panel<LimitSeq> o(ls, clock);
+        CHECK(heavy(2, 1) && !heavy(2, 2) && !heavy(6, 2), "heavy: the Timpani only");
+        o.turn(P_FAMILY, +2);                     // lane A: Kick -> Kernel
+        o.turn(step_id(1), +1);                   // a Timpani alone: plays
+        CHECK(o.text(step_id(1)) == "Timpni", "a Timpani alone: %s", o.text(step_id(1)).c_str());
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(step_id(1), +1);                   // a snare on its step
+        CHECK(o.text(step_id(1)) == "!!!", "a snare with the Timpani: %s", o.text(step_id(1)).c_str());
+        o.turn(step_id(2), +1);
+        o.set(P_VIEW, V_LANE_A);
+        o.turn(step_id(2), +1);                   // a Timpani where the snare plays
+        CHECK(o.text(step_id(2)) == "!!!", "a Timpani with the snare: %s", o.text(step_id(2)).c_str());
+        o.turn(step_id(2), +1);                   // the Taiko: not heavy
+        CHECK(o.text(step_id(2)) == "Taiko", "a Taiko with the snare: %s", o.text(step_id(2)).c_str());
+        for (int s = 9; s <= 12; ++s) o.turn(step_id(s), +1);
+        o.turn(step_id(13), +1);
+        CHECK(ls.step(0, 11) == 1 && o.text(step_id(13)) == "!!!", "four Timpani in a row, not five");
+        o.turn(step_id(13), -1);
+        // No flam or ratchet on the Timpani.
+        o.set(P_VIEW, V_OCC_A);
+        o.turn(step_id(1), +1);
+        CHECK(o.text(step_id(1)) == "!!!" && ls.occ(0, 0) == O_ALWAYS, "no flam on the Timpani: %s",
+              o.text(step_id(1)).c_str());
+        o.turn(step_id(1), +1);
+        CHECK(o.text(step_id(1)) == "!!!", "no ratchet either");
+        o.turn(step_id(1), +2);                   // 1 of 2: fine
+        CHECK(o.text(step_id(1)) == "1 of 2", "1 of 2 on the Timpani: %s", o.text(step_id(1)).c_str());
+        o.set(P_VIEW, V_OCC_A);
+        o.turn(step_id(2), +2);                   // the Taiko ratchets
+        o.set(P_VIEW, V_LANE_A);
+        o.turn(step_id(2), -1);                   // the Taiko -> a Timpani with a ratchet: refused
+        CHECK(o.text(step_id(2)) == "!!!", "a ratchet step to a Timpani: %s", o.text(step_id(2)).c_str());
+        o.turn(step_id(2), +1);
+        // Slots move what sounds together: lane B at 12 steps, its step 6
+        // meets lane A's steps 2, 6, 10, 14 (≡ 2 mod 4); A plays a Timpani on 10.
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(P_SLOTS, -4);
+        o.turn(step_id(6), +1);
+        CHECK(o.text(step_id(6)) == "!!!", "lane B step 6 meets lane A's Timpani on 10: %s", o.text(step_id(6)).c_str());
+        o.turn(step_id(6), -1);
+        o.turn(step_id(7), +1);                   // step 7 meets 3, 7, 11, 15: A's Timpani on 11
+        o.turn(step_id(8), +1);                   // 8 meets 4, 8, 12, 16: A's Timpani on 12
+        o.turn(step_id(5), +1);                   // 5 meets 1, 5, 9, 13: Timpani on 1 and 9
+        CHECK(o.steps(5, 8) == "!!! --- !!! !!!", "the Timpani's coincidences: %s", o.steps(5, 8).c_str());
         CHECK(rules_hold(ls), "the rules hold on the whole pattern");
-
-        // The Limit knob scales rule 1's budget; one instrument alone always plays.
-        s_limit_pct.store(kLimitMin);
-        CHECK(budget() == kCpuBudget / 2, "Limit 50%%: budget %d", budget());
-        lset(P_LANE, 2);
-        lturn(step_id(7), +3);                // HHat-O alone on step 7: plays
-        lset(P_LANE, 1);
-        lturn(step_id(7), +1);                // AcSnre with it: over 900
-        CHECK(ls.step(2, 6) == 3 && (ls.step(1, 6) == 1) == (cost(6, 3) + cost(3, 1) <= budget()),
-              "at 50%%: HHat-O alone plays, AcSnre with it (%d) %s", cost(6, 3) + cost(3, 1), ltext(step_id(7)).c_str());
-        lturn(step_id(7), -1);
-        lset(P_LANE, 2);
-        lturn(step_id(7), -3);
-        lset(P_LANE, 0);
-        s_limit_pct.store(kLimitMax);
-        // A Limit change checks every step again: lowered, steps are refused
-        // until the pattern fits; raised, they come back.
-        const int before[3] = {ls.step(0, 5), ls.step(1, 5), ls.step(2, 5)};   // step 6: Taiko, AcSnre, HHat-O
+        // The budget, at Limit 50 %: a Gong and a snare do not fit 900.
+        o.set(P_VIEW, V_LANE_A);
+        o.turn(P_FAMILY, +4);                     // Kernel -> Cymbal: step 1 Cymbal ...
+        o.turn(step_id(3), +2);                   // a Gong on 3
         s_limit_pct.store(kLimitMin);
         ls.recheck_all();
-        CHECK(rules_hold(ls) && ls.step(0, 5) == 2 && ls.step(1, 5) == 0 && ls.blocked(1, 5),
-              "Limit 50%%: lane A's Taiko keeps step 6, lane B's snare refused");
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(step_id(3), +1);                   // with a snare (lane B step 3 meets A's 3)
+        CHECK((ls.step(1, 2) != 0) == (cost(6, 2) + cost(3, 1) <= budget()) && ls.step(1, 2) == 0,
+              "Gong and AcSnre at 50%% (%d against %d)", cost(6, 2) + cost(3, 1), budget());
         s_limit_pct.store(kLimitMax);
         ls.recheck_all();
-        CHECK(ls.step(0, 5) == before[0] && ls.step(1, 5) == before[1] && ls.step(2, 5) == before[2],
-              "Limit 100%%: step 6 as before");
-
-        // A family change checks the lane's steps again, in order: lane A to
-        // Kick plays Kick2 where a fifth Timpani was refused (step 8).
-        lturn(P_FAMILY, -2);                  // Kernel -> Kick
-        CHECK(ls.family(0) == 0 && ls.step(0, 7) == 1, "step 8 plays Kick2: %d", ls.step(0, 7));
-        CHECK(rules_hold(ls), "the rules hold after Kernel -> Kick");
-        lturn(P_FAMILY, +2);                  // and back
-        CHECK(ls.step(0, 0) == 1 && ls.step(0, 1) == 2, "Kernel again: step 1 Timpni, step 2 Taiko: %d %d",
-              ls.step(0, 0), ls.step(0, 1));
-        CHECK(rules_hold(ls), "the rules hold after Kick -> Kernel");
-
-        // Any edit keeps them: random turns, lanes and families.
+        CHECK(ls.step(1, 2) == 1, "at 100%%: fits (%d)", ls.step(1, 2));
+        CHECK(rules_hold(ls), "the rules hold after the Limit's re-check");
+        // Any edit keeps them: random turns of steps, views, families, Slots.
         uint32_t rnd = 12345;
-        auto next = [&](int n) { rnd = rnd * 1103515245u + 12345u; return int((rnd >> 16) % uint32_t(n)); };
+        auto next = [&](int k) { rnd = rnd * 1103515245u + 12345u; return int((rnd >> 16) % uint32_t(k)); };
         int broken = 0;
-        for (int i = 0; i < 400; ++i) {
-            lset(P_LANE, next(kLanes));
-            if (next(8) == 0) lturn(P_FAMILY, next(5) - 2);
-            else lturn(step_id(1 + next(kSteps)), next(7) - 3);
+        for (int i = 0; i < 600; ++i) {
+            o.set(P_VIEW, uint8_t(next(kViews)));
+            const int what = next(12);
+            if (what == 0) o.turn(P_FAMILY, next(5) - 2);
+            else if (what == 1) o.turn(P_SLOTS, next(7) - 3);
+            else o.turn(step_id(1 + next(kSteps)), next(7) - 3);
             if (!rules_hold(ls)) ++broken;
         }
-        CHECK(broken == 0, "400 random edits: the rules always hold (%d broken)", broken);
+        CHECK(broken == 0, "600 random edits: the rules always hold (%d broken)", broken);
+    }
+
+    // ── The overview (BRQ_OVERVIEW builds) ──────────────────────────────────
+    {
+        static Seq q;
+        q.init();
+        Panel<Seq> o(q, clock);
+        o.turn(step_id(1), +1);
+        o.set(P_VIEW, V_LANE_B);
+        o.turn(P_SLOTS, -14);                     // lane B: 2 steps
+        const uint8_t* b = q.param_bitmap(P_OVERVIEW);
+        // Pixel x of row y is bit x & 7 of byte y * 2 + x / 8.  Lane A (rows 0-2): step 1 filled
+        // (0,0), step 2 a dot (5,1).  Lane B (rows 5-7, in view): steps 1 and 2 dashes on row 6
+        // (x 0-2, 4-6); step 3, past its two Slots, blank (x 8-10).
+        CHECK(b && (b[0] & 1) && (b[2] & 0x20) && (b[12] & 0x77) == 0x77 && !(b[10] & 0x77),
+              "the overview draws both lanes");
+        CHECK(!(b[11] & 0x07) && !(b[13] & 0x07) && !(b[15] & 0x07), "a step past Slots is blank");
+        CHECK(q.param_bitmap(P_STEP1) == nullptr, "only the overview knobs draw");
+    }
+
+    // ── The queue ───────────────────────────────────────────────────────────
+    {
+        static HitQueue q;   // static, as in the unit: zero-initialised
+        int pushed = 0;
+        Hit h = {};
+        while (q.push(h)) ++pushed;
+        int popped = 0;
+        while (q.pop(h)) ++popped;
+        CHECK(pushed == 32 && popped == 32, "queue holds 32: %d %d", pushed, popped);
     }
 
     // ── Gates on one thread, knobs on another ───────────────────────────────
-    std::atomic<bool> run{true};
-    std::atomic<int> bad{0};
-    std::thread gates([&] {
-        Hit hh[kLanes];
-        while (run.load()) {
-            const int k = s_seq.gate_on(64, hh);
-            for (int i = 0; i < k; ++i)
-                if (hh[i].program >= TestCatalog::programs(hh[i].family)) ++bad;
+    {
+        static Seq q;
+        q.init();
+        Panel<Seq> o(q, clock);
+        std::atomic<bool> run{true};
+        std::atomic<int> bad{0};
+        std::thread gates([&] {
+            Hit hh[kMaxHits];
+            int g = 0;
+            while (run.load()) {
+                const int k = q.gate_on(g++ % 16 == 0 ? 127 : 64, hh);
+                if (k > kMaxHits) ++bad;
+                for (int i = 0; i < k; ++i)
+                    if (hh[i].program >= TestCatalog::programs(hh[i].family) || hh[i].lane >= kLanes) ++bad;
+            }
+        });
+        for (int i = 0; i < 3000; ++i) {
+            o.set(P_VIEW, uint8_t(i % kViews));
+            o.turn(step_id(1 + i % 16), (i % 3) - 1);
+            if (i % 50 == 0) o.turn(P_FAMILY, (i % 100) ? 1 : -1);
+            if (i % 70 == 0) o.turn(P_SLOTS, (i % 140) ? -3 : 3);
         }
-    });
-    for (int i = 0; i < 2000; ++i) {
-        turn(uint8_t(P_STEP1 + i % 16), (i % 3) - 1);
-        if (i % 50 == 0) turn(P_FAMILY, (i % 100) ? 1 : -1);
+        run = false;
+        gates.join();
+        CHECK(bad.load() == 0, "no hit out of its family while editing (%d)", bad.load());
     }
-    run = false;
-    gates.join();
-    CHECK(bad.load() == 0, "no hit out of its family while editing (%d)", bad.load());
 
     if (s_fail) { std::printf("%d check(s) FAILED\n", s_fail); return 1; }
     std::printf("all checks passed\n");

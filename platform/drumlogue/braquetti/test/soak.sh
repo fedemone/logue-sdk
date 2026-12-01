@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# soak.sh <famA> <codesA> <famB> <codesB> <famC> <codesC> <gap> <seconds>
+# soak.sh <famA> <specA> <famB> <specB> <gap> <seconds>
 #
 # Braquetti playing a pattern for minutes of audio (soak.cc says what it
 # reports), built as the drumlogue builds it: on the host with -ffast-math,
 # or with ARM=1 for ARM with the SDK's flags, run under qemu-arm.  The
-# second hardware test's pattern 2, three minutes:
+# second hardware test's pattern 2 on two lanes (Bar, Cordiera), three minutes,
+# then a kick ratcheting in threes:
 #
-#   ./soak.sh 4 1,1,1,1,0,0,2,0,0,0,0,0,0,0,0,0 11 0,0,0,0,1,0,2,4,5,1,1,3,0,0,0,0 \
-#             3 1,0,1,3,3,2,1,7,4,2,8,2,3,2,3,2 6000 180
+#   ./soak.sh 4 1,1,1,1,0,0,2,0,0,0,0,0,0,0,0,0 11 0,0,0,0,1,0,2,4,5,1,1,3,0,0,0,0 6000 180
+#   ./soak.sh 0 1:3,0,1,0,1:3,0,1,0,1:3,0,1,0,1:3,0,1,0 3 0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0 6000 60
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 unit="$(cd "$here/.." && pwd)"
