@@ -125,7 +125,7 @@ NeonLabirinto has **13 parameters** across 4 pages.
 
 ## Building for drumlogue
 
-Place `NeonAdvancedLabirinto.h`, `unit.cc`, and `header.c` in your SDK project. Ensure `float_math.h` is available. Compile with `-O3 -mcpu=cortex-a7 -mfpu=neon-vfpv4` (or appropriate for drumlogue's ARM processor).
+Place `NeonAdvancedLabirinto.h`, `constants.h` (every constant the engine uses, the routing-mode enum among them: look there before writing a number into the code), `unit.cc`, and `header.c` in your SDK project. Ensure `float_math.h` is available. Compile with `-O3 -mcpu=cortex-a7 -mfpu=neon-vfpv4` (or appropriate for drumlogue's ARM processor).
 
 ## CPU
 

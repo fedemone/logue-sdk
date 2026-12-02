@@ -32,11 +32,11 @@
 #include <cstring>
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       kSampleRate
+//   constants.h      kSampleRate
 //   master_stage.h   tanh_knee
 //   noise.h          xorshift32
 //   small_filters.h  one_pole_lp
-#include "../../brachetti_common/dsp_math.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/master_stage.h"
 #include "../../brachetti_common/noise.h"
 #include "../../brachetti_common/small_filters.h"

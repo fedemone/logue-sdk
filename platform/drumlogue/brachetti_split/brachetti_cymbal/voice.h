@@ -26,12 +26,13 @@
 #endif
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, env_mul, kInvSampleRate, kLn0001, kSampleRate,
-//                    phase_inc
+//   constants.h      kInvSampleRate, kLn0001, kSampleRate
+//   dsp_math.h       clampf, env_mul, phase_inc
 //   float_math.h     fasterpowf, fastexpf, fastsinf
 //   noise.h          PinkFilter, lcg_unit
 //   small_filters.h  one_pole_coeff_fast, one_pole_hp, one_pole_lp
 //   voice_layers.h   Punch
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/float_math.h"
 #include "../../brachetti_common/noise.h"

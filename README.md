@@ -52,6 +52,7 @@ when you need what is in it.  The KORG SDK's own documents (one README per
 platform, `docker/`, `tools/`) are listed under [Repository Structure](#repository-structure).
 
 - **This README** — the fork, the disclaimer, installing units on the drumlogue.
+- [`CODING_GUIDE.md`](CODING_GUIDE.md) — the rules every unit's code follows: no magic numbers (`constants.h`), fast approximations only where an error is tolerated, multiplication by precomputed inverses, hot-path structure, verification — and the plan for bringing the whole code base in line.
 - [`platform/drumlogue/README.md`](platform/drumlogue/README.md) ([日本語](platform/drumlogue/README_ja.md)) — the drumlogue SDK: the Docker build environment, listing and building units, the project layout.
   - **Synth units**
     - **Brachetti** — physical-modelling percussion: [`Brachetti`](platform/drumlogue/brachetti/README.md), all twelve families in one unit (12 presets, one per family; 117 instruments on Program), and the twelve single-family units in `brachetti_split` it is built from ([below](#brachetti-documents)).

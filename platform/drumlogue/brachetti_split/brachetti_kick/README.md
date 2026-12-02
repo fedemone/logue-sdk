@@ -17,7 +17,7 @@ This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick)
 | Engine | membrane modal bank + boom oscillator + thump layer (`ENGINE_MEMBRANE`, kick block) |
 | Presets | 4 (3 from the original, 1 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 20904 · .rodata 1244 · .data.rel.ro 96 · .data 4800 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 21064 · .rodata 1244 · .data.rel.ro 96 · .data 4800 · .bss 292 |
 
 ## Presets
 

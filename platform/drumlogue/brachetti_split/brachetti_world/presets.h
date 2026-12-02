@@ -165,15 +165,6 @@ static const Voicing kVoicing[kNumPresets] = {
     /* k_Rainstick   */{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.8f, 3676.95526f, 350.0f, 594.603558f, 2378.41423f, 0.0581862429f, 4268.78892f, 3.0f, 6500.0f, 2.5f, 0.8f, 0.3f},
 };
 
-// The human touch (brc::HumanTouch), always on: every strike varies its
-// velocity by up to ±6 % (louder and brighter together, as a harder hand
-// is), its level by up to ±0.6 dB and where it lands by up to ±0.05 of
-// HitPos's travel (the modal bank's balance; the triangular draws make the
-// extremes rare).  Zero-mean, so the trims below still hold.
-constexpr float kTouchVel    = 0.06f;
-constexpr float kTouchGainDb = 0.6f;
-constexpr float kTouchHit    = 0.05f;
-
 // Output trim: gain-stages each preset into the master limiter, calibrated as
 // every Brachetti unit's (the body peak over [10 ms, 1 s] at velocity 127 on
 // the root, on a body target of 1.5, clamped to <= 1):

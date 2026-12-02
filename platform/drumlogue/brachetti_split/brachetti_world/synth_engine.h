@@ -21,13 +21,15 @@
 #include "../../common/runtime.h"
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kLn0001, kSampleRate, knob_exp2, phase_inc
+//   constants.h      kLn0001, kSampleRate
+//   dsp_math.h       clampf, knob_exp2, phase_inc
 //   knobs.h          name_at
 //   master_stage.h   MasterStage, tone_tilt
 //   modal_bank.h     ModalPresetConfig, kMaxModes, nudge_hit_pos
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kNumVoices
 //   voice_layers.h   HumanTouch, punch_amount
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -35,6 +37,7 @@
 #include "../../brachetti_common/modal_synth.h"
 #include "../../brachetti_common/voice_base.h"
 #include "../../brachetti_common/voice_layers.h"
+#include "constants.h"
 #include "presets.h"
 #include "voice.h"
 
@@ -78,7 +81,7 @@ public:
         // again): no roll fusion.
         VoiceState& v = allocate_voice(note, 0.0f);
         // The human touch: this strike a little harder or softer, louder or
-        // quieter, nearer the rim or the centre (presets.h, kTouch*).
+        // quieter, nearer the rim or the centre (constants.h, kTouch*).
         const brc::HumanTouch::Strike h = m_touch.roll(kTouchVel, kTouchGainDb, kTouchHit);
         v.start(note, strike_velocity(velocity) * h.vel);
         shape_exciter(v);

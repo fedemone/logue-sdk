@@ -33,7 +33,7 @@
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
-//   voice_layers.h   punch_amount
+//   voice_layers.h   Contact, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -41,6 +41,7 @@
 #include "../../brachetti_common/modal_synth.h"
 #include "../../brachetti_common/voice_base.h"
 #include "../../brachetti_common/voice_layers.h"
+#include "constants.h"
 #include "presets.h"
 #include "voice.h"
 
@@ -83,8 +84,8 @@ public:
         // A preset with a beater contact of its own (Boom): a harder strike
         // touches the head for less time, so it is brighter.
         if (voicing().contact_ms > 0.0f) {
-            const float hard = brc::clampf(v.current_velocity, 0.0f, 1.0f);
-            v.contact.trigger(voicing().contact_gain, voicing().contact_ms * (1.3f - 0.3f * hard),
+            v.contact.trigger(voicing().contact_gain,
+                              brc::Contact::contact_ms_at(voicing().contact_ms, v.current_velocity),
                               voicing().thud, voicing().knock, voicing().knock_hz,
                               voicing().knock_ms, voicing().grain);
         }
@@ -168,18 +169,17 @@ private:
         if (m_preset_idx == k_KickDrum) {
             // Kick: 90 → 55 Hz down the boom's own envelope, or down the pitch
             // envelope once Dive / DiveTm have moved (shape_dive).
-            if (v.own_dive) v.boom.set_freq((55.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
-            else            v.boom.set_freq((55.0f + (35.0f * v.boom.env)) * v.boom.tune);
+            if (v.own_dive) v.boom.set_freq((kKickDrumBaseFreqHz + v.pitch.amount * v.pitch.env) * v.boom.tune);
+            else            v.boom.set_freq((kKickDrumBaseFreqHz + (kKickDrumSweepHz * v.boom.env)) * v.boom.tune);
         } else if (m_preset_idx == k_Kick2) {
             // Kick2's boom is fixed; it dives only when Dive is turned up.
-            if (v.own_dive) v.boom.set_freq((58.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
-        } else if (m_preset_idx == k_808Sub) {
-            // 808Sub: the pitch envelope (τ ≈ 21 ms) dives 160 → 45 Hz in
-            // ~100 ms, independently of the boom's level.
-            v.boom.set_freq((45.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
-        } else if (m_preset_idx == k_Boom) {
-            // Boom: the same sweep from 125 Hz to a 35 Hz floor, τ ≈ 69 ms.
-            v.boom.set_freq((35.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
+            if (v.own_dive) v.boom.set_freq((kKick2BaseFreqHz + v.pitch.amount * v.pitch.env) * v.boom.tune);
+        } else if (dives_808()) {
+            // 808Sub and Boom: the pitch envelope dives the boom to its bottom
+            // frequency, independently of the boom's level — 808Sub 160 → 45 Hz
+            // in ~100 ms (τ ≈ 21 ms), Boom 125 → 35 Hz (τ ≈ 69 ms).
+            const float bottom_frequency_in_hz = (m_preset_idx == k_Boom) ? kBoomBaseFreqHz : kSub808BaseFreqHz;
+            v.boom.set_freq((bottom_frequency_in_hz + v.pitch.amount * v.pitch.env) * v.boom.tune);
         }
     }
 

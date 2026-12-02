@@ -357,9 +357,9 @@ inline const char* format_mode_count(char* buf, size_t size, int shipped,
 // turn of the HitPos knob; a family's human touch (HumanTouch, voice_layers.h)
 // nudges each strike with it.  Linear into a clamp (see strike_modal).
 inline void nudge_hit_pos(ModalBank& b, float offset) {
-    b.env[0] *= clampf(1.0f - offset * kHitPosFeed[0], 0.08f, 2.4f);
+    b.env[0] *= clampf(1.0f - offset * kHitPosFeed[0], kHitPosFundMin, kHitPosFundMax);
     for (int i = 1; i < kMaxModes; ++i)
-        b.env[i] *= clampf(1.0f + offset * kHitPosFeed[i], 0.05f, 9.0f);
+        b.env[i] *= clampf(1.0f + offset * kHitPosFeed[i], kHitPosModeMin, kHitPosModeMax);
 }
 
 // ── At the strike: Dkay, Rel, MlltStif, MlltRes, HitPos ─────────────────────

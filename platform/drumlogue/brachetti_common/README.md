@@ -30,7 +30,8 @@ every helper, what it does and which units use it.
 
 | File | What it holds |
 |---|---|
-| `dsp_math.h` | constants and small math: clamps, anchored 2^x, envelope steps, phase increments |
+| `constants.h` | every number the library's code uses that is not a preset's own value: the sample rate, decays, the contact layer's and the human touch's constants (look here before writing a number; see the repository's CODING_GUIDE.md) |
+| `dsp_math.h` | small math: clamps, anchored 2^x, envelope steps, phase increments (it includes `constants.h`) |
 | `common_knobs.h` | the COMMON knobs: pages 1-2, the same slots, names and meaning on all twelve units |
 | `knobs.h` | what a knob means: raw value → DSP value, anchors, the knobs the host owns, Velocity, the played note, display strings |
 | `master_stage.h` | the output side: Tone tilt, limiters, bus helpers, `MasterControls`, `MasterStage` |
@@ -54,7 +55,16 @@ modal units reach those through `ModalSynth`).  Every unit file opens with a
 **From brachetti_common** block listing the helpers it uses — see
 [Using and adding helpers](#using-and-adding-helpers).
 
-### `dsp_math.h` — constants and small math
+### `constants.h` — the constants
+
+Every number the library's code uses that is not one preset's own value
+lives here, named for what it is and with its unit; a family's own constants
+are in its `constants.h`.  Look here before writing a number into code
+(the repository's `CODING_GUIDE.md` has the rule).  The ones below are the
+platform's and the decays'; the file lists the rest (the hit-position
+clamps, the contact layer's, the human touch's).
+
+### `dsp_math.h` — small math (and, through `constants.h`, the constants)
 
 | Helper | What it does | Used by |
 |---|---|---|
@@ -243,6 +253,11 @@ preset, like any sound-design knob.  Each `.h` file opens with its `From brachet
 block (see [Using and adding helpers](#using-and-adding-helpers)).
 
 ## Rules
+
+The repository's [`CODING_GUIDE.md`](../../../CODING_GUIDE.md) applies here
+too: no magic numbers (`constants.h`, this library's and each family's),
+fast approximations only where an error is tolerated, multiplication by
+precomputed inverses.  The rules below are this library's own.
 
 - **Every preset split from the original renders bit-identically to it** at the knob values
   it ships with (BrcWorld and the presets added after the split have no

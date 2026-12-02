@@ -17,7 +17,7 @@ were voiced after the [Pelle e Legno](../../pelle_legno/) samples.
 | Engine | modal bank + friction voice, wire, buzz, jingles, particles |
 | Presets | 9 |
 | Knobs | 24 (the modal units' layout) |
-| ARM size (cross-built, `arm_size.sh`) | .text 23580 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42432 |
+| ARM size (cross-built, `arm_size.sh`) | .text 23604 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42432 |
 
 **See also [BrcCordiera](../brachetti_cordiera/README.md)**: this unit's berimbau wire made stiff (the berimbau samples' upper partials run sharp; this unit's wire is harmonic), tuned through its loss filter (here it plays 8 cents flat at the root, flatter higher up) and able to bend, for instruments of its own — a marranzano, a spring drum, a gopichand.
 
@@ -170,7 +170,8 @@ been measured on ARM (`arm_cpu.sh` needs qemu).
 
 | File | What it holds |
 |---|---|
-| `presets.h` | the presets, their modal banks and each one's layer settings, the human touch's ranges (`kTouch*`) and output trim |
+| `presets.h` | the presets, their modal banks and each one's layer settings and output trim |
+| `constants.h` | the family's constants: the human touch's ranges (`kTouch*`) |
 | `voice.h` | one voice: the exciter, the modal bank and the five layers |
 | `synth_engine.h` | the strike (the human touch, then each layer set up from the table) and the per-sample voice; the wires' delay lines |
 

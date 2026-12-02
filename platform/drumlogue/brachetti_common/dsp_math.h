@@ -1,11 +1,11 @@
 #pragma once
 // Brachetti common library — constants and small math helpers every unit uses.
 //
-// Provides:
-//   kSampleRate, kInvSampleRate, kLn0001, kSilence   constants
+// Provides (the constants are constants.h's, which this file includes):
 //   clampf            clamp to [lo, hi] (fmaxf(lo, fminf(hi, x)))
 //   or_default        a table value, or its fallback when it is left unset
 //   knob_exp2         2^x for anchored knob curves, exactly 1 at 0
+//   exp2_near0        2^x for small |x| (jitter, small offsets): fast and unbiased
 //   env_mul           per-sample multiplier of a geometric envelope (exact expf)
 //   phase_inc         radians per sample of an oscillator at a frequency
 //   wrap_phase        keep a phase inside one turn
@@ -19,14 +19,10 @@
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cmath>
 #include <cstdint>
+#include "constants.h"
 #include "float_math.h"
 
 namespace brc {
-
-constexpr float kSampleRate    = 48000.0f;   // the drumlogue runs at 48 kHz only
-constexpr float kInvSampleRate = 1.0f / 48000.0f;
-constexpr float kLn0001        = -6.907755279f;   // ln(0.001): a T60 is a -60 dB decay
-constexpr float kSilence       = 1e-5f;           // below this a layer counts as finished
 
 inline float clampf(float x, float lo, float hi) { return fmaxf(lo, fminf(hi, x)); }
 
@@ -45,6 +41,18 @@ inline float or_default(float value, float unset, float fallback) {
 // fastercosfullf shifts low mode frequencies).
 inline float knob_exp2(float x) {
     return (x == 0.0f) ? 1.0f : fasterpow2f(x);
+}
+
+// 2^x for small |x| (|x| <= 0.25): the series of e^(x ln 2) to its cubic
+// term, three multiply-adds, relative error under 4e-5 there and exactly 1 at
+// 0.  For a random or small offset (the human touch's level), where
+// float_math.h's fast versions are biased: measured, fasterpow2f is 2.7-3.0 %
+// LOW for |x| <= 0.05 (about -0.25 dB, so every offset through it comes out
+// quieter) and fastpow2f is up to 30 % HIGH for positive fractions
+// (+6.7 % at 0.1, +29.7 % at 0.5).
+inline float exp2_near0(float x) {
+    const float y = x * kLn2;
+    return 1.0f + y * (1.0f + y * (0.5f + y * kInv6));
 }
 
 // Per-sample multiplier of a geometric envelope with time constant tau_sec.

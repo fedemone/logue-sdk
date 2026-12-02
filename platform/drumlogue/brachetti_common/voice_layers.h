@@ -344,33 +344,46 @@ struct Contact {
     // amp: the pulse's peak; contact_ms: how long beater and head touch;
     // thud / knock / grain: the three parts' levels (× amp); knock_hz and
     // knock_ms: the knock's pitch and T60.  Exact math: once per strike.
+    //
+    // Exact cosf / sinf / expf where they set a coefficient that rings (the
+    // pulse oscillator, the knock's pole: a fast approximation there detunes
+    // or destabilises them); the fast versions where only a tone or a level
+    // is approximate (the grain's cutoff and its normalisation).  One division
+    // per strike: 1 / len, reused.
     void trigger(float amp_, float contact_ms, float thud_, float knock_, float knock_hz,
                  float knock_ms, float grain_) {
-        const float pi = 3.14159265f;
-        len = (uint32_t)fmaxf(2.0f, contact_ms * 0.001f * kSampleRate);
-        const float w = pi / (float)len;
+        len = (uint32_t)fmaxf(kContactMinSamples, contact_ms * kMsToSec * kSampleRate);
+        const float inv_len = 1.0f / (float)len;
+        const float w = kPi * inv_len;
         k  = 2.0f * cosf(w);
         s1 = 0.0f;
         s2 = -sinf(w);
         amp  = amp_;
         thud = thud_;
         dc   = 0.0f;
-        dc_a = 1.0f - expf(-phase_inc(40.0f));
+        dc_a = kContactDcCoef;
         knock = {0.0f, 0.0f, 0.0f, 0.0f};
         knock_in = 0.0f;
-        uint32_t tail = (uint32_t)(0.020f * kSampleRate);   // the DC blocker settles (5 τ)
+        uint32_t tail = (uint32_t)(kContactDcTailSec * kSampleRate);
         if (knock_ > 0.0f && knock_hz > 0.0f && knock_ms > 0.0f) {
-            const float hz = fminf(knock_hz, 0.45f * kSampleRate);
-            knock.tune(hz, expf(kLn0001 / (knock_ms * 0.001f * kSampleRate)));
-            knock_in = knock_ * sinf(phase_inc(hz)) * pi / (2.0f * (float)len);
-            const uint32_t ring = (uint32_t)(1.2f * knock_ms * 0.001f * kSampleRate);
+            const float hz = fminf(knock_hz, kNyquistGuard * kSampleRate);
+            knock.tune(hz, expf(kLn0001 / (knock_ms * kMsToSec * kSampleRate)));
+            knock_in = knock_ * sinf(phase_inc(hz)) * (0.5f * kPi) * inv_len;
+            const uint32_t ring = (uint32_t)(kContactRingTail * knock_ms * kMsToSec * kSampleRate);
             if (ring > tail) tail = ring;
         }
         grain_lp = 0.0f;
-        grain_a  = 1.0f - expf(-phase_inc(fminf(4000.0f / fmaxf(contact_ms, 0.05f), 0.45f * kSampleRate)));
-        grain    = grain_ * sqrtf((2.0f - grain_a) / grain_a) * 1.7320508f;   // the low-passed noise back to unit RMS
+        grain_a  = one_pole_coeff_fast(kContactGrainHzMs / fmaxf(contact_ms, kContactMinMs));
+        grain    = grain_ * fasterSqrt((2.0f - grain_a) / grain_a) * kSqrt3;   // the low-passed noise back to unit RMS
         n   = 0;
         end = len + tail;
+    }
+
+    // How long a strike of velocity 0..1 touches the head, from the contact
+    // time of the hardest one: a softer strike is a longer one (×(1 +
+    // kContactSoftStretch) at the softest), so it is darker by itself.
+    static float contact_ms_at(float hardest_ms, float velocity) {
+        return hardest_ms * (1.0f + kContactSoftStretch * (1.0f - clampf(velocity, 0.0f, 1.0f)));
     }
 
     force_inline bool active() const { return end > 0; }
@@ -407,7 +420,7 @@ struct Contact {
 // returns to 0 from a non-zero seed): a zero default keeps a unit's synth
 // object in .bss, where a non-zero one would move all of it into .data.
 struct HumanTouch {
-    uint32_t state = 0;
+    uint32_t state = 0;   // 0 = not seeded yet (see above)
 
     struct Strike {
         float vel;    // × the strike velocity
@@ -417,18 +430,21 @@ struct HumanTouch {
 
     // A uniform number in [-1, 1).
     float uniform() {
-        if (state == 0) state = 0x2545F491u;
-        return (float)(xorshift32(state) >> 8) * (2.0f / 16777216.0f) - 1.0f;
+        if (state == 0) state = kHumanTouchSeed;
+        return (float)(xorshift32(state) >> 8) * kInvHalfU24 - 1.0f;
     }
     // Triangular in (-1, 1): most draws near 0.
     float triangular() { return 0.5f * (uniform() + uniform()); }
 
     // One strike: velocity within ±vel_range (a fraction), level within
-    // ±gain_db, hit position within ±hit_range.
+    // ±gain_db, hit position within ±hit_range.  The level's 2^x is
+    // exp2_near0 (dsp_math.h): fast, and unlike the fast library versions not
+    // biased, so the level stays zero-mean (gain_db up to 1.5 dB keeps it
+    // inside its |x| <= 0.25).
     Strike roll(float vel_range, float gain_db, float hit_range) {
         Strike s;
         s.vel  = 1.0f + vel_range * triangular();
-        s.gain = exp2f(gain_db * (1.0f / 6.0206f) * triangular());
+        s.gain = exp2_near0(gain_db * kInvDbPerDoubling * triangular());
         s.hit  = hit_range * triangular();
         return s;
     }

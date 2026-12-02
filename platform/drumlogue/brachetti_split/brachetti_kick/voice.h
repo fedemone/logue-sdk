@@ -5,11 +5,13 @@
 // body, a metallic chirp and the onset ramp.
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       kSilence, wrap_phase
+//   constants.h      kSilence
+//   dsp_math.h       wrap_phase
 //   float_math.h     fastersinfullf
 //   modal_bank.h     ModalBank
 //   voice_base.h     VoiceBase
 //   voice_layers.h   Boom, Contact, MetalChirp, Onset, PitchEnv, Transient
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/float_math.h"
 #include "../../brachetti_common/modal_bank.h"
