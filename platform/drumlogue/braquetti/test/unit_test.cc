@@ -13,11 +13,18 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "unit.h"
 #include "../catalog.h"
 #include "../limits.h"   // kCpuBudget (the unit has its own Limit)
 #include "../seq_core.h"
+#include "../test_patterns.h"
+
+#ifndef BRQ_DIR
+#define BRQ_DIR ".."                     // the braquetti folder (run_tests.sh passes it)
+#endif
 
 int braquetti_test_live_voices();   // unit.cc, BRAQUETTI_HOST_TEST
 int braquetti_test_load();
@@ -28,6 +35,7 @@ int32_t braquetti_test_engine_knob(int family, int knob);
 int braquetti_test_strikes(uint32_t* frame, brq::Hit* hit, int max);
 uint32_t braquetti_test_frames();
 uint32_t braquetti_test_step_frames();
+void braquetti_test_read_patterns(const char* dir);
 
 using namespace brq;
 
@@ -153,6 +161,50 @@ static std::vector<Strike> strikes() {
 
 static void view(int v) { set_abs(P_VIEW, v); }
 
+// The lanes as the panel shows them: every view's family, Slots and steps.
+static std::string panel_pattern() {
+    std::string s;
+    for (int v = 0; v < kViews; ++v) {
+        view(v);
+        s += text(P_VIEW) + " " + text(P_FAMILY) + " " + text(P_SLOTS) + " " + text(P_DECAY) + " " + text(P_TONE) + ":";
+        for (int i = 0; i < kSteps; ++i) s += " " + text(uint8_t(P_STEP1 + i));
+        s += "\n";
+    }
+    s += "Fill " + text(P_FILL) + "\n";
+    view(V_LANE_A);
+    return s;
+}
+static std::string steps_text(int from, int to) {   // the view's steps from..to (1-based)
+    std::string s;
+    for (int i = from; i <= to; ++i) s += text(uint8_t(P_STEP1 + i - 1)) + (i < to ? " " : "");
+    return s;
+}
+static void load_preset(int idx) {
+    unit_load_preset(uint8_t(idx));
+    sleep_ms(60);                        // past the preset load's knob guard
+}
+static std::string slurp(const std::string& path) {
+    std::string t;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char b[4096];
+        size_t n;
+        while ((n = std::fread(b, 1, sizeof(b), f)) > 0) t.append(b, n);
+        std::fclose(f);
+    }
+    return t;
+}
+static void spit(const std::string& path, const std::string& text) {
+    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+    }
+}
+static std::string replaced(std::string t, const std::string& what, const std::string& with) {
+    const size_t at = t.find(what);
+    if (at != std::string::npos) t.replace(at, what.size(), with);
+    return t;
+}
+
 int main() {
     std::memset(&s_desc, 0, sizeof(s_desc));
     s_desc.target = unit_header.target;
@@ -166,7 +218,7 @@ int main() {
     for (int i = 0; i < kNumParams; ++i) s_panel[i] = unit_header.params[i].init;
 
     // ── The panel ───────────────────────────────────────────────────────────
-    CHECK(std::strcmp(unit_header.name, "Braquetti") == 0 && unit_header.num_presets == 5, "name, presets");
+    CHECK(std::strcmp(unit_header.name, "Braquetti") == 0 && unit_header.num_presets == 17, "name, presets");
     for (int i = 0; i < 5; ++i)
         CHECK(unit_get_preset_name(uint8_t(i)) && unit_get_preset_name(uint8_t(i)) == "Pause " + std::to_string(i),
               "preset %d: %s", i, unit_get_preset_name(uint8_t(i)));
@@ -428,6 +480,119 @@ int main() {
     CHECK(text(P_STEP1) == "!!!", "no ratchet on the Timpani: %s", text(P_STEP1).c_str());
     turn(P_STEP1, -2);
     busy("Timpni, Cymbal", 1);
+
+    // ── The pattern presets: the built-in tests, the files ──────────────────
+    {
+        const char* const tests[] = {"T-BarCrd", "T-Timpni", "T-Ratch3", "T-Poly"};
+        for (int i = 0; i < 4; ++i)
+            CHECK(unit_get_preset_name(uint8_t(5 + i)) && std::string(unit_get_preset_name(uint8_t(5 + i))) == tests[i],
+                  "preset %d: %s", 5 + i, unit_get_preset_name(uint8_t(5 + i)));
+        for (int x = 0; x < 8; ++x)             // the drumlogue's folder is not on this host
+            CHECK(unit_get_preset_name(uint8_t(9 + x)) &&
+                  std::string(unit_get_preset_name(uint8_t(9 + x))) == "Empty " + std::to_string(x),
+                  "preset %d: %s", 9 + x, unit_get_preset_name(uint8_t(9 + x)));
+        CHECK(unit_get_preset_name(17) == nullptr, "17 presets");
+
+        // Each built-in pattern loads whole: the step limits refuse nothing of it.
+        for (int i = 0; i < 4; ++i) {
+            load_preset(5 + i);
+            const std::string p = panel_pattern();
+            CHECK(p.find("!!!") == std::string::npos && unit_get_preset_index() == 5 + i, "%s: nothing refused:\n%s",
+                  tests[i], p.c_str());
+        }
+        // T-Poly, as the panel shows it, and its first gate.
+        CHECK(text(P_FAMILY) == "Kick" && steps_text(1, 5) == "Kick2 --- --- --- Kick2" && text(P_FILL) == "Off",
+              "T-Poly lane A: %s %s", text(P_FAMILY).c_str(), steps_text(1, 5).c_str());
+        view(V_LANE_B);
+        CHECK(text(P_FAMILY) == "Noise" && text(P_SLOTS) == "12 steps" && steps_text(11, 14) == "HHat-C Clap X X",
+              "T-Poly lane B: %s %s %s", text(P_FAMILY).c_str(), text(P_SLOTS).c_str(), steps_text(11, 14).c_str());
+        view(V_OCC_A);
+        CHECK(steps_text(9, 16) == "3 of 4 --- Fill4 --- Flam --- --- Ratch2", "T-Poly Occ A: %s",
+              steps_text(9, 16).c_str());
+        view(V_VLANE_B);
+        CHECK(steps_text(1, 4) == "Vel 96 Vel 48 Vel 80 Vel 112" && text(P_TONE) == "Lvl 80%", "T-Poly Vlane B: %s %s",
+              steps_text(1, 4).c_str(), text(P_TONE).c_str());
+        view(V_LANE_A);
+        unit_reset();
+        render(1);
+        strikes();
+        unit_gate_on(127);
+        render(4);
+        std::vector<Strike> st = strikes();
+        CHECK(st.size() == 2 && st[0].hit.lane == 0 && st[0].hit.velocity == 127 && st[1].hit.lane == 1 &&
+              st[1].hit.velocity == 96 && st[1].hit.program == 2, "T-Poly's first gate: Kick2 127, HHat-C 96 (%zu)",
+              st.size());
+        unit_gate_off();
+        // T-Ratch3: three hits on each lane in one step.
+        load_preset(7);
+        unit_reset();
+        render(1);
+        strikes();
+        unit_gate_on(127);
+        render(94);
+        st = strikes();
+        CHECK(st.size() == 6, "T-Ratch3: 6 hits in the step (%zu)", st.size());
+        unit_gate_off();
+        render(200);
+
+        // The files: the folder's Braquetti subfolder first, then the folder.
+        char tmpl[] = "/tmp/brq_patterns_XXXXXX";
+        const std::string dir = mkdtemp(tmpl) ? tmpl : "";
+        const std::string sub = dir + "/Braquetti";
+        mkdir(sub.c_str(), 0755);
+        const std::string repo = BRQ_DIR "/patterns/braquetti_pattern_";
+        std::string text_of[4];
+        for (int i = 0; i < 4; ++i) {
+            text_of[i] = slurp(repo + std::to_string(i) + ".json");
+            CHECK(text_of[i] == kTestPatternText[i], "patterns/braquetti_pattern_%d.json is test_patterns.h's text", i);
+        }
+        spit(sub + "/braquetti_pattern_0.json", text_of[0]);
+        spit(dir + "/braquetti_pattern_1.json", text_of[1]);
+        spit(sub + "/braquetti_pattern_2.json",
+             replaced(replaced(text_of[0], "\"number\": 0", "\"number\": 2"), "\"TblrBel\"", "\"Tubular\""));
+        spit(dir + "/braquetti_pattern_3.json", replaced(text_of[3], "\"number\": 3", "\"number\": 5"));
+        const std::string four = replaced(text_of[1], "\"number\": 1", "\"number\": 4");
+        spit(sub + "/braquetti_pattern_4.json", replaced(four, "\"name\": \"Timpni\"", "\"name\": \"Sub\""));
+        spit(dir + "/braquetti_pattern_4.json", replaced(four, "\"name\": \"Timpni\"", "\"name\": \"Root\""));
+        spit(sub + "/braquetti_pattern_5.json", std::string(9000, ' ') + text_of[0]);
+        spit(sub + "/braquetti_pattern_6.json", "{");
+        braquetti_test_read_patterns(dir.c_str());
+        const char* const files[] = {"BarCrd", "Timpni", "Bad2 ins", "Bad3 num", "Sub", "Bad5 big", "Bad6 jsn", "Empty 7"};
+        for (int x = 0; x < 8; ++x)
+            CHECK(unit_get_preset_name(uint8_t(9 + x)) && std::string(unit_get_preset_name(uint8_t(9 + x))) == files[x],
+                  "file preset %d: %s (want %s)", x, unit_get_preset_name(uint8_t(9 + x)), files[x]);
+        // A file plays what the built-in test of the same text plays.
+        load_preset(5);
+        const std::string builtin = panel_pattern();
+        load_preset(9);
+        CHECK(panel_pattern() == builtin, "braquetti_pattern_0.json is T-BarCrd:\n%s", panel_pattern().c_str());
+        load_preset(10);
+        load_preset(6);
+        const std::string timpani = panel_pattern();
+        load_preset(10);
+        CHECK(panel_pattern() == timpani, "braquetti_pattern_1.json (in the folder above) is T-Timpni");
+        // A bad file changes nothing; a Pause keeps the lanes; an empty one clears the steps.
+        load_preset(11);
+        CHECK(panel_pattern() == timpani && unit_get_preset_index() == 11, "a bad file changes nothing");
+        load_preset(1);
+        CHECK(panel_pattern() == timpani && unit_get_preset_index() == 1, "Pause 1 keeps the lanes");
+        load_preset(16);
+        view(V_LANE_A);
+        const std::string a = steps_text(1, 16);
+        view(V_LANE_B);
+        const std::string b = steps_text(1, 16);
+        CHECK(a.find_first_not_of("- ") == std::string::npos && b.find_first_not_of("- ") == std::string::npos &&
+              text(P_FAMILY) == "Cymbal", "Empty 7 clears the steps, the families stay: %s | %s", a.c_str(), b.c_str());
+        view(V_LANE_A);
+        load_preset(0);
+        for (const char* f : {"/braquetti_pattern_0.json", "/braquetti_pattern_2.json", "/braquetti_pattern_4.json",
+                              "/braquetti_pattern_5.json", "/braquetti_pattern_6.json"})
+            unlink((sub + f).c_str());
+        for (const char* f : {"/braquetti_pattern_1.json", "/braquetti_pattern_3.json", "/braquetti_pattern_4.json"})
+            unlink((dir + f).c_str());
+        rmdir(sub.c_str());
+        rmdir(dir.c_str());
+    }
 
     // ── Gates, knobs and audio on three threads ─────────────────────────────
     std::atomic<bool> run{true};

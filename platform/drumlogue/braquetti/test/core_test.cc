@@ -10,6 +10,7 @@
 
 #include "../seq_core.h"
 #include "../limits.h"
+#include "../pattern_file.h"
 
 using namespace brq;
 
@@ -85,6 +86,29 @@ struct Panel {
 };
 
 static uint8_t step_id(int s) { return uint8_t(P_STEP1 + s - 1); }   // steps 1-16
+
+using File = PatternFile<TestCatalog>;
+
+// A pattern file's text with one piece replaced (what -> with), read as
+// braquetti_pattern_2.json.
+static const std::string kPatternText =
+    "{ \"format\": \"braquetti-pattern\", \"version\": 1, \"number\": 2, \"name\": \"Test\", \"fill\": \"On\",\n"
+    "  \"comment\": {\"any\": [1, -2.5, true, null, {\"x\": \"y\"}]},\n"
+    "  \"lanes\": [\n"
+    "    { \"family\": \"kick\", \"slots\": 12, \"volume\": 70, \"decay\": -3, \"tone\": 5,\n"
+    "      \"inst\": [\"Kick2\", \"---\", \"808SUB\"], \"level\": [\"Vel 127\", \"Vel 16\", \"Punch 2\"],\n"
+    "      \"occur\": [\"Flam\", \"Always\", \"2 of 3\"] },\n"
+    "    { \"family\": \"Bar\", \"inst\": [\"Marmba\", \"Vibrph\", \"TblrBel\"], \"occur\": [\"Flam\"] }\n"
+    "  ]\n}\n";
+static PatternError read_with(const char* what, const char* with, Pattern& p, char* name, int& number, int expect = 2) {
+    std::string t = kPatternText;
+    if (what) {
+        const size_t at = t.find(what);
+        if (at == std::string::npos) { std::printf("test text has no %s\n", what); return kPatternErrors; }
+        t.replace(at, std::strlen(what), with);
+    }
+    return File::read(t.data(), t.size(), expect, p, name, number);
+}
 
 // limits.h's rules, over the whole pattern, with the steps that sound
 // together found by playing the gates of one whole cycle.
@@ -467,6 +491,118 @@ int main() {
               "the overview draws both lanes");
         CHECK(!(b[11] & 0x07) && !(b[13] & 0x07) && !(b[15] & 0x07), "a step past Slots is blank");
         CHECK(q.param_bitmap(P_STEP1) == nullptr, "only the overview knobs draw");
+    }
+
+    // ── Patterns: the file reader, load_pattern, to_pattern, the writer ─────
+    {
+        Pattern p;
+        char name[kPatternNameLen];
+        int number = -9;
+        PatternError e = read_with(nullptr, nullptr, p, name, number);
+        CHECK(e == PE_NONE && number == 2 && std::string(name) == "Test" && p.fill, "reads: %s %d %s",
+              kPatternErrorCodes[e < kPatternErrors ? e : 0], number, name);
+        const LanePattern& a = p.lane[0];
+        const LanePattern& b = p.lane[1];
+        CHECK(a.family == 0 && a.slots == 12 && a.level == 70 && a.decay == -3 && a.tone == 5, "lane A's settings");
+        CHECK(a.code[0] == 1 && a.code[1] == 0 && a.code[2] == 2 && a.code[3] == 0, "lane A's instruments, by name in any case");
+        CHECK(a.vel[0] == 7 && a.vel[1] == 0 && a.vel[2] == 9 && a.vel[3] == kLevelDefault, "lane A's levels");
+        CHECK(a.occ[0] == O_FLAM && a.occ[2] == O_2OF3 && a.occ[3] == O_ALWAYS, "lane A's occurrences");
+        CHECK(b.family == 4 && b.slots == 16 && b.level == kLevelInit && b.decay == 0 && b.tone == 0 &&
+              b.code[0] == 1 && b.code[1] == 3 && b.code[2] == 2 && b.occ[0] == O_FLAM && b.vel[0] == kLevelDefault,
+              "lane B: defaults where the file says nothing");
+
+        // Loaded: the Policy has the last word (TestPolicy: no Vibrph, no flam on Bar).
+        static PolicySeq ps;
+        ps.init();
+        uint64_t t = 0;
+        Panel<PolicySeq> o(ps, t);
+        CHECK(ps.load_pattern(p), "load_pattern");
+        CHECK(ps.family(0) == 0 && ps.family(1) == 4 && ps.slots(0) == 12 && ps.level(0) == 70 && ps.decay(0) == -3 &&
+              ps.tone(0) == 5 && ps.fill(), "the lanes take the pattern's settings");
+        CHECK(o.steps(1, 4) == "Kick2 --- 808Sub ---" && o.text(P_SLOTS) == "12 steps" && o.text(P_FAMILY) == "Kick",
+              "lane A: %s, %s", o.steps(1, 4).c_str(), o.text(P_SLOTS).c_str());
+        o.set(P_VIEW, V_LANE_B);
+        CHECK(o.steps(1, 3) == "Marmba !!! TblrBel" && o.text(P_FAMILY) == "Bar", "lane B, Vibrph refused: %s",
+              o.steps(1, 3).c_str());
+        o.set(P_VIEW, V_OCC_B);
+        CHECK(o.text(step_id(1)) == "!!!" && ps.occ(1, 0) == O_ALWAYS, "a flam on Bar refused: %s", o.text(step_id(1)).c_str());
+        o.set(P_VIEW, V_VLANE_A);
+        CHECK(o.steps(1, 3) == "Vel 127 --- Punch 2" && o.text(P_TONE) == "Lvl 70%", "lane A's levels: %s, %s",
+              o.steps(1, 3).c_str(), o.text(P_TONE).c_str());
+
+        // What the knobs point at goes back out, refused or not: the file
+        // the writer makes reads back to the same pattern, and writes the same text.
+        Pattern q;
+        ps.to_pattern(q);
+        CHECK(std::memcmp(&q.lane[0], &p.lane[0], sizeof(LanePattern)) == 0 &&
+              std::memcmp(&q.lane[1], &p.lane[1], sizeof(LanePattern)) == 0 && q.fill == p.fill,
+              "to_pattern gives the pattern back");
+        char out[kPatternFileMax], again[kPatternFileMax];
+        const size_t n = File::write(q, "Test", 2, out, sizeof(out));
+        Pattern r;
+        e = File::read(out, n, 2, r, name, number);
+        const size_t n2 = File::write(r, name, number, again, sizeof(again));
+        CHECK(n > 0 && e == PE_NONE && n2 == n && std::memcmp(out, again, n) == 0 &&
+              std::memcmp(&r.lane[0], &p.lane[0], sizeof(LanePattern)) == 0, "write, read, write: the same (%zu, %zu)", n, n2);
+        CHECK(File::write(q, "Test", 2, out, 100) == 0, "the writer refuses a buffer too small");
+
+        // A name with quotes survives; no name: the number.
+        File::write(q, "a\"b", 2, out, sizeof(out));
+        e = File::read(out, std::strlen(out), 2, r, name, number);
+        CHECK(e == PE_NONE && std::string(name) == "a\"b", "a name with a quote: %s", name);
+        e = read_with("\"number\": 2, \"name\": \"Test\", ", "", p, name, number, 5);
+        CHECK(e == PE_NONE && number == 5 && std::string(name) == "5", "no number or name: %d %s", number, name);
+
+        // What the reader refuses, with the reason.
+        struct Bad { const char* what; const char* with; PatternError want; };
+        const Bad bad[] = {
+            {"{ \"format\"", "[ \"format\"", PE_SYNTAX},
+            {"]\n}\n", "]\n}\n}", PE_SYNTAX},                              // something after the end
+            {"\"Punch 2\"]", "\"Punch 2\"", PE_SYNTAX},                   // an array not closed
+            {"braquetti-pattern", "drum-pattern", PE_FORMAT},
+            {"\"version\": 1", "\"version\": 2", PE_FORMAT},
+            {",\n    { \"family\": \"Bar\", \"inst\": [\"Marmba\", \"Vibrph\", \"TblrBel\"], \"occur\": [\"Flam\"] }", "", PE_LANES},
+            {"\"occur\": [\"Flam\"] }", "\"occur\": [\"Flam\"] }, {\"family\": \"Tom\"}", PE_LANES},
+            {"\"family\": \"Bar\"", "\"family\": \"Lute\"", PE_FAMILY},
+            {"\"family\": \"Bar\", ", "", PE_FAMILY},                    // no family
+            {"\"808SUB\"", "\"Gong\"", PE_INSTRUMENT},                   // not a Kick
+            {"\"Punch 2\"", "\"Vel 100\"", PE_LEVEL},
+            {"\"2 of 3\"", "\"Sometimes\"", PE_OCCURRENCE},
+            {"\"slots\": 12", "\"slots\": 17", PE_VALUE},
+            {"\"slots\": 12", "\"slots\": 0", PE_VALUE},
+            {"\"volume\": 70", "\"volume\": 101", PE_VALUE},
+            {"\"decay\": -3", "\"decay\": -21", PE_VALUE},
+            {"\"tone\": 5", "\"tone\": 31", PE_VALUE},
+            {"\"fill\": \"On\"", "\"fill\": \"Maybe\"", PE_VALUE},
+            {"[\"Flam\"]", "[\"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", "
+                           "\"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\", \"Flam\"]", PE_VALUE},
+            {"\"family\": \"Bar\", \"inst\": [\"Marmba\", \"Vibrph\", \"TblrBel\"], \"occur\": [\"Flam\"]", "\"family\": \"KICK\"",
+             PE_SAME_FAMILY},
+            {"\"number\": 2", "\"number\": 3", PE_NUMBER},
+        };
+        for (const Bad& x : bad) {
+            e = read_with(x.what, x.with, p, name, number);
+            CHECK(e == x.want, "%s -> %s: %s (want %s)", x.what, x.with, kPatternErrorCodes[e < kPatternErrors ? e : 0],
+                  kPatternErrorCodes[x.want]);
+        }
+        CHECK(File::read("", 0, 0, p, name, number) == PE_SYNTAX, "an empty file");
+        // A file cut anywhere is refused, never read past its end.
+        int cut_ok = 0;
+        for (size_t k = 0; k < kPatternText.size() - 2; ++k)
+            if (File::read(kPatternText.data(), k, 2, p, name, number) == PE_NONE) ++cut_ok;
+        CHECK(cut_ok == 0, "a cut file reads as a pattern %d times", cut_ok);
+
+        // load_pattern checks what it is given; refused, nothing changes.
+        e = read_with(nullptr, nullptr, p, name, number);
+        Pattern same = p;
+        same.lane[1].family = 0;
+        CHECK(!ps.load_pattern(same), "load_pattern: one family on both lanes");
+        Pattern wrong = p;
+        wrong.lane[0].code[5] = 4;                                        // Kick has 3
+        CHECK(!ps.load_pattern(wrong), "load_pattern: an instrument the family does not have");
+        wrong = p;
+        wrong.lane[1].slots = 0;
+        CHECK(!ps.load_pattern(wrong) && ps.slots(1) == 16 && ps.slots(0) == 12, "load_pattern: Slots 0, nothing changed");
     }
 
     // ── The queue ───────────────────────────────────────────────────────────

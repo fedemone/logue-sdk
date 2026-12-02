@@ -24,6 +24,11 @@
  * come on.  Each family sounding is rendered and summed at its lane's level,
  * then a soft limiter.  Each family's Poly is 1: one voice per lane.
  *
+ * The presets: Pause 0-4 (the start pause), four built-in test patterns
+ * (test_patterns.h), and eight pattern files, braquetti_pattern_0.json …
+ * _7.json in the drumlogue's Programs/Braquetti (or Programs) folder, read
+ * when the unit loads (pattern_file.h reads them).
+ *
  * The CPU (limits.h): every live voice counts at its instrument's measured
  * cost, and before a strike that would go over the budget, the other lane's
  * older voices fade (~10 ms) — never a hit of the same step, which the step
@@ -34,16 +39,27 @@
  */
 
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "unit.h"
 #include "catalog.h"
 #include "limits.h"
 #include "seq_core.h"
+#include "pattern_file.h"
+#include "test_patterns.h"
+
+// The Programs folder seen over USB (FileProbe writes there too).  Pattern
+// files are read from its Braquetti folder, else from it.
+#ifndef BRQ_PATTERNS_DIR
+#define BRQ_PATTERNS_DIR "/var/lib/drumlogued/userfs/Programs"
+#endif
 
 // Optional: a weak undefined symbol resolves to null instead of failing the
 // load; without it the clock falls back to the audio frame count.
@@ -66,7 +82,18 @@ constexpr uint32_t kStepInitUs  = 125000;     // 16ths at 120 BPM, before anythi
 // test or a CPU trace it does not depend on how fast the host runs.)
 constexpr int      kPending     = 24;         // hits waiting for their time (audio thread)
 constexpr uint8_t  kNoKnob      = 0xFF;
-constexpr int      kPresets     = brq::kPauseMax + 1;
+
+// The presets (header.c's num_presets):
+//   0-4    Pause 0-4: the start pause, bars; the lanes stay as they are
+//   5-8    the built-in test patterns: T-BarCrd, T-Timpni, T-Ratch3, T-Poly
+//   9-16   the pattern files braquetti_pattern_0.json … _7.json, by their
+//          names; "Empty X" (no file) clears the lanes, "Bad X ..." (a file
+//          the reader refuses, with its reason) changes nothing
+// A pattern preset replaces both lanes and the Fill switch; the pause stays.
+constexpr int kPausePresets   = brq::kPauseMax + 1;
+constexpr int kFilePresets    = 8;
+constexpr int kPatternPresets = brq::kTestPatterns + kFilePresets;
+constexpr int kPresets        = kPausePresets + kPatternPresets;
 
 brq::Sequencer<brq::BrachettiCatalog, brq::CpuLimits> s_seq;
 brq::HitQueue s_hits;
@@ -106,9 +133,22 @@ uint32_t s_step_frames;
 std::atomic<uint32_t> s_tempo;
 std::atomic<bool> s_gate_restart;             // a Stop: the next gate measures no step
 
-// The unit's preset: the start pause, bars.
+// The preset last loaded.
 uint8_t s_preset;
-static const char* const kPresetNames[kPresets] = {"Pause 0", "Pause 1", "Pause 2", "Pause 3", "Pause 4"};
+static const char* const kPauseNames[kPausePresets] = {"Pause 0", "Pause 1", "Pause 2", "Pause 3", "Pause 4"};
+
+// The pattern presets, read at unit_init (the files only then: the
+// drumlogue's own file handling happens before anything plays).
+enum : uint8_t { PS_EMPTY = 0, PS_OK, PS_BAD };
+struct PatternPreset {
+    brq::Pattern pattern;
+    uint8_t state;
+    char name[brq::kTextLen];
+};
+using PatternFile = brq::PatternFile<brq::BrachettiCatalog>;
+PatternPreset s_pattern_presets[kPatternPresets];
+char s_file_text[brq::kPatternFileMax];
+const char* s_patterns_dir = BRQ_PATTERNS_DIR;
 
 // The CPU meter (page 6): every block timed with the clock.  Per mille of
 // the block's period: the last second's mean, the heaviest block since
@@ -308,6 +348,62 @@ void play_hits(uint32_t now) {
     }
 }
 
+// ── The pattern presets ─────────────────────────────────────────────────────
+// A file's text into s_file_text: its length (kPatternFileMax: too long), or
+// -errno.
+long read_text(const char* path) {
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -errno;
+    size_t n = 0;
+    while (n < sizeof(s_file_text)) {
+        const ssize_t got = read(fd, s_file_text + n, sizeof(s_file_text) - n);
+        if (got < 0 && errno == EINTR) continue;
+        if (got < 0) { const int e = errno; close(fd); return -e; }
+        if (got == 0) break;
+        n += size_t(got);
+    }
+    close(fd);
+    return long(n);
+}
+
+void preset_bad(PatternPreset& pp, int number, brq::PatternError e) {
+    pp.state = PS_BAD;
+    snprintf(pp.name, sizeof(pp.name), "Bad%d %.3s", number % 10, brq::kPatternErrorCodes[e]);
+}
+
+void preset_from_text(PatternPreset& pp, const char* text, size_t n, int number, bool test) {
+    char name[brq::kPatternNameLen];
+    int got;
+    const brq::PatternError e = PatternFile::read(text, n, number, pp.pattern, name, got);
+    if (e != brq::PE_NONE) { preset_bad(pp, number, e); return; }
+    pp.state = PS_OK;
+    snprintf(pp.name, sizeof(pp.name), "%s%.13s", test ? "T-" : "", name);
+}
+
+void read_pattern_presets() {
+    for (int i = 0; i < brq::kTestPatterns; ++i)
+        preset_from_text(s_pattern_presets[i], brq::kTestPatternText[i], std::strlen(brq::kTestPatternText[i]), i, true);
+    for (int x = 0; x < kFilePresets; ++x) {
+        PatternPreset& pp = s_pattern_presets[brq::kTestPatterns + x];
+        char path[256];
+        long n = -ENOENT;
+        for (int sub = 1; sub >= 0 && (n == -ENOENT || n == -ENOTDIR); --sub) {   // Programs/Braquetti first
+            snprintf(path, sizeof(path), "%.200s%s/braquetti_pattern_%d.json", s_patterns_dir, sub ? "/Braquetti" : "", x);
+            n = read_text(path);
+        }
+        if (n == -ENOENT || n == -ENOTDIR) {
+            pp.state = PS_EMPTY;
+            snprintf(pp.name, sizeof(pp.name), "Empty %d", x);
+        } else if (n < 0) {
+            preset_bad(pp, x, brq::PE_READ);
+        } else if (size_t(n) >= sizeof(s_file_text)) {
+            preset_bad(pp, x, brq::PE_SIZE);
+        } else {
+            preset_from_text(pp, s_file_text, size_t(n), x, false);
+        }
+    }
+}
+
 }  // namespace
 
 // ============================================================================
@@ -340,7 +436,8 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t* desc) {
         s_base_decay[i] = s_base_punch[i] = 0;
     }
     s_seq.init();
-    s_seq.set_pause(s_preset);
+    s_seq.set_pause(s_preset < kPausePresets ? s_preset : 0);
+    read_pattern_presets();
     brq::Hit h;
     while (s_hits.pop(h)) {}
     s_npending = 0;
@@ -553,17 +650,25 @@ __unit_callback const uint8_t* unit_get_param_bmp_value(uint8_t id, int32_t valu
     return s_seq.param_bitmap(id);
 }
 
-// The presets are the start pause: Braquetti waits 0-4 bars after Play.  A
-// preset load also marks the knobs' restore (seq_core.h).
+// The presets (kPresets above): a Pause sets the start pause (Braquetti
+// waits 0-4 bars after Play), a pattern replaces the lanes.  A preset load
+// also marks the knobs' restore (seq_core.h): the panel sets every knob next.
 __unit_callback void unit_load_preset(uint8_t idx) {
-    if (idx < kPresets) {
-        s_preset = idx;
+    if (idx < kPausePresets) {
         s_seq.set_pause(idx);
+    } else if (idx < kPresets) {
+        const PatternPreset& pp = s_pattern_presets[idx - kPausePresets];
+        if (pp.state == PS_OK) s_seq.load_pattern(pp.pattern);
+        else if (pp.state == PS_EMPTY) for (int l = 0; l < brq::kLanes; ++l) s_seq.clear_lane(l);
     }
+    if (idx < kPresets) s_preset = idx;
     s_seq.preset_loaded(now_us());
 }
 __unit_callback uint8_t unit_get_preset_index() { return s_preset; }
-__unit_callback const char* unit_get_preset_name(uint8_t idx) { return idx < kPresets ? kPresetNames[idx] : nullptr; }
+__unit_callback const char* unit_get_preset_name(uint8_t idx) {
+    if (idx < kPausePresets) return kPauseNames[idx];
+    return idx < kPresets ? s_pattern_presets[idx - kPausePresets].name : nullptr;
+}
 
 #ifdef BRAQUETTI_HOST_TEST
 // For test/unit_test.cc: the voices sounding across the unit's families,
@@ -578,6 +683,11 @@ int braquetti_test_knob(int family, const char* which) {
 int32_t braquetti_test_engine_knob(int family, int knob) { return kFamilies[family].get(kFamilies[family].engine, uint8_t(knob)); }
 uint32_t braquetti_test_frames() { return s_frames.load(); }
 uint32_t braquetti_test_step_frames() { return s_step_frames; }
+// The pattern files from another folder, read again now.
+void braquetti_test_read_patterns(const char* dir) {
+    s_patterns_dir = dir;
+    read_pattern_presets();
+}
 // The strikes logged since the last call: up to max, as (frame, lane, family, program, velocity, punch, grace).
 int braquetti_test_strikes(uint32_t* frame, brq::Hit* hit, int max) {
     const int n = s_nlog < max ? s_nlog : max;

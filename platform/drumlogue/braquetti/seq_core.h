@@ -222,6 +222,24 @@ struct Bitmap {
 static const char kBlocked[] = "!!!";
 static const char kNoSlot[]  = "X";
 
+// A whole pattern, as a file or a preset holds it (pattern_file.h reads it):
+// per lane its family (a Catalog index), Slots, level, Decay, Tone and its
+// 16 steps; the Fill switch.
+struct LanePattern {
+    int8_t  family;
+    uint8_t slots;                 // 1-16
+    uint8_t level;                 // the lane's level, per cent
+    int8_t  decay;                 // -kDecayMax..kDecayMax
+    int8_t  tone;                  // kToneMin..kToneMax
+    uint8_t code[kSteps];          // program + 1, 0 = off
+    uint8_t vel[kSteps];           // the step's level, 0-10
+    uint8_t occ[kSteps];           // its occurrence, 0-15
+};
+struct Pattern {
+    LanePattern lane[kLanes];
+    bool fill;
+};
+
 // A Policy decides whether a lane may play an instrument (code: program + 1)
 // with an occurrence on a step, given what the lanes hold now:
 //   template <class Seq> static bool allows(const Seq&, int lane, int step, int family, int code, int occ);
@@ -458,6 +476,62 @@ public:
             for (int s = 0; s < kSteps; ++s) m_steps[l][s].store(0, std::memory_order_relaxed);
         for (int l = 0; l < kLanes; ++l)
             for (int s = 0; s < kSteps; ++s) check_inst(l, s);
+    }
+
+    // A pattern in place of the lanes (a preset or a file).  Both lanes must
+    // be on two families, each step within its family.  Every step is then
+    // checked against the Policy: an instrument refused plays nothing, an
+    // occurrence refused (a flam on a Timpani) plays plain.  false: nothing
+    // changed.
+    bool load_pattern(const Pattern& p) {
+        if (p.lane[0].family == p.lane[1].family) return false;
+        for (int l = 0; l < kLanes; ++l) {
+            const LanePattern& lp = p.lane[l];
+            if (lp.family < 0 || lp.family >= Catalog::kFamilies || lp.slots < 1 || lp.slots > kSteps) return false;
+            for (int s = 0; s < kSteps; ++s)
+                if (lp.code[s] > Catalog::programs(lp.family) || lp.vel[s] >= kLevels || lp.occ[s] >= kOccs) return false;
+        }
+        for (int l = 0; l < kLanes; ++l)              // silent while it changes: a gate plays nothing
+            for (int s = 0; s < kSteps; ++s) m_steps[l][s].store(0, std::memory_order_relaxed);
+        for (int l = 0; l < kLanes; ++l) {
+            const LanePattern& lp = p.lane[l];
+            m_family[l].store(uint8_t(lp.family), std::memory_order_relaxed);
+            m_family_cursor[l] = uint8_t(lp.family);
+            m_slots[l].store(lp.slots, std::memory_order_relaxed);
+            m_level[l].store(uint8_t(clampi(lp.level, 0, kLevelMax)), std::memory_order_relaxed);
+            m_decay[l].store(int8_t(clampi(lp.decay, -kDecayMax, kDecayMax)), std::memory_order_relaxed);
+            m_tone[l].store(int8_t(clampi(lp.tone, kToneMin, kToneMax)), std::memory_order_relaxed);
+            for (int s = 0; s < kSteps; ++s) {
+                m_cursor[l][s] = lp.code[s];
+                m_vel[l][s].store(lp.vel[s], std::memory_order_relaxed);
+                m_occ_cursor[l][s] = lp.occ[s];
+                m_occ[l][s].store(O_ALWAYS, std::memory_order_relaxed);
+            }
+        }
+        m_fill.store(p.fill, std::memory_order_relaxed);
+        recheck_all();                                // the instruments, played plain
+        for (int l = 0; l < kLanes; ++l)
+            for (int s = 0; s < kSteps; ++s) check_occ(l, s);   // then their occurrences
+        m_snapshot_taken = false;                     // a turn before it is not undone into it
+        return true;
+    }
+
+    // The lanes as a pattern (what a save would write).
+    void to_pattern(Pattern& p) const {
+        for (int l = 0; l < kLanes; ++l) {
+            LanePattern& lp = p.lane[l];
+            lp.family = int8_t(family(l));
+            lp.slots = uint8_t(slots(l));
+            lp.level = uint8_t(level(l));
+            lp.decay = int8_t(decay(l));
+            lp.tone = int8_t(tone(l));
+            for (int s = 0; s < kSteps; ++s) {
+                lp.code[s] = m_cursor[l][s];
+                lp.vel[s] = uint8_t(step_level(l, s));
+                lp.occ[s] = m_occ_cursor[l][s];
+            }
+        }
+        p.fill = fill();
     }
 
     // Every step of the lane off, at the default level, always; its family,

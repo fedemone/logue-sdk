@@ -19,7 +19,7 @@ host-tested, not yet run on a drumlogue.
 | Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; velocity and Punch per step; Decay and Tone per lane; ratchets and the flam's grace timed from the step measured between trigs | Listening on the drumlogue |
 | CPU | Every instrument's cost measured; a budget across the lanes; the step rules (Timpani alone, four in a row, the pair within the budget, no ornament on a Timpani, across two Slots); one strike per block; the Limit; a CPU meter timed on the drumlogue; a NaN guard | A hardware run that stays up, read on the meter (README.md, "The next hardware test") |
 | Display | Every text within 8 characters; the overview (four bitmaps of both lanes, `-DBRQ_OVERVIEW`) | — |
-| Patterns | FileProbe, the test of files while the drumlogue runs (built, host-tested) | Its hardware run; pattern files (`braquetti_pattern_X.json`): browse by name, load, save, clear by loading an empty one; song mode |
+| Patterns | FileProbe, the test of files while the drumlogue runs (built, host-tested); pattern files read when the unit loads, as presets 9–16 (`pattern_file.h`: the format, a reader with reasons, a writer); four built-in test patterns as presets 5–8, the same text as `patterns/*.json` | FileProbe's hardware run; the Pattern and Action knobs (browse by name, load, save, `Stop seq`); song mode |
 | Hardware | The three-lane build loads, plays in time, its knobs work (findings 11, 16) | The two-lane build on the drumlogue |
 
 ## What the drumlogue does (SeqProbe)
@@ -198,8 +198,9 @@ Limit (the next hardware test needs them).
 
 ### The start pause (the unit's preset)
 
-Braquetti's presets (the drumlogue's preset menu for the unit) are its
-start pause, and nothing else: no knob is spent on it.
+Braquetti's presets 0–4 (the drumlogue's preset menu for the unit) are its
+start pause: no knob is spent on it.  (Presets 5–16 are patterns: below,
+"Patterns as presets".)
 
 | Preset | After Play, Braquetti starts |
 |---|---|
@@ -359,15 +360,16 @@ editor:
   "format": "braquetti-pattern", "version": 1,
   "number": 3,
   "name": "3",
+  "fill": "Off",
   "lanes": [
-    { "family": "Kick", "slots": 16, "decay": 0, "tone": 0,
+    { "family": "Kick", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
       "inst":  ["Kick2", "---", "---", "---", "Kick2", "---", "---", "---",
                 "Kick2", "---", "---", "---", "Kick2", "---", "---", "808Sub"],
       "level": ["Vel 127", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
                 "Vel 96", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 32"],
       "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
                 "Always", "Always", "Always", "Always", "Always", "Always", "Always", "3 of 4"] },
-    { "family": "Snare", "slots": 12, "decay": 0, "tone": 0, "inst": [ … ], "level": [ … ], "occur": [ … ] }
+    { "family": "Snare", "slots": 12, "volume": 80, "decay": 0, "tone": 0, "inst": [ … ], "level": [ … ], "occur": [ … ] }
   ]
 }
 ```
@@ -411,6 +413,28 @@ editor:
 **The folder**: `Programs/Braquetti/` (made on the first save), if
 FileProbe shows a subfolder works; else straight in `Programs/`, where
 files are known to work.
+
+**Patterns as presets (built, until the Pattern knob).**  For the hardware
+test, so no pattern is set step by step:
+- presets 5–8, `T-BarCrd`, `T-Timpni`, `T-Ratch3`, `T-Poly`: four test
+  patterns built in, as pattern-file text (`test_patterns.h`) read by the
+  same reader; the same text is in `patterns/braquetti_pattern_0.json` …
+  `_3.json` (`test/make_test_patterns.cc` writes both; the tests check
+  they match);
+- presets 9–16: `braquetti_pattern_0.json` … `_7.json`, read in
+  `unit_init` from `Programs/Braquetti`, else `Programs`, and shown by their
+  `name`.  No file: `Empty X`, which clears the steps of both lanes.  A
+  file the reader refuses: `Bad X` and a three-letter reason (README.md,
+  "When a file shows Bad"); loading it changes nothing;
+- a pattern preset replaces both lanes and the Fill switch; the start
+  pause stays.  A program keeps the preset loaded last, so it can bring a
+  pattern file back with it.
+
+The files are read whenever `unit_init` runs, at boot or when the unit is
+chosen later: a read of eight small files on the knob thread, which
+FileProbe's Read runs check while the drumlogue runs.  If those show a
+stall, the reading moves to boot only (finding 9).  The file format above
+gained `fill` and `volume`; a key left out takes its default.
 
 **When files can be touched: FileProbe decides.**  The rule so far: the
 drumlogue allows file handling only before the sequencer and the synths
@@ -464,7 +488,8 @@ test answer.
 - [ ] **Hardware: FileProbe's test** ([its README](../file_probe/README.md), "The test").
 - [x] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay, Tone and the level, the step rules across two Slots, page 6 with the CPU meter and the Limit; tests (host, ARM); the CPU model of ratchets; README.
 - [ ] **Hardware: the two-lane build** (README.md, "The next hardware test").
-- [ ] Pattern files, as FileProbe allows: Pattern (names) and Action; load; save; `Stop seq`; the JSON format in the user guide.
+- [x] Pattern files read when the unit loads, as presets 9–16; four test patterns as presets 5–8 and as files; the format, the reader (reasons for a refusal) and the writer (`pattern_file.h`), host-tested; the format in the user guide.
+- [ ] Pattern files, as FileProbe allows: the Pattern (names) and Action knobs; load; save; `Stop seq`.
 - [ ] Hardware, third run, on the two-lane build with the meter: calibrate the budget (README.md will have the run sheet).
 - [ ] Song mode, once a pattern can be kept.
 
@@ -475,6 +500,8 @@ test answer.
 | `seq_core.h` | `brq::Sequencer<Catalog, Policy>`: two lanes × 16 steps, each with an instrument, a level and an occurrence; Slots, passes, the Fill switch, the start pause; the knobs (steps, Family, Slots, Decay, Tone/Lvl read as turns; View and Fill absolute; one family per lane; a step or an occurrence the Policy refuses; the four overview bitmaps; 8-character texts); the restore guard; the clock (one gate per step, the accent re-aligns the bar, a reset restarts), which returns the hits with their ratchets and the flam's grace; `HitQueue`, the lock-free hand-off from gates to the audio thread.  No constructor, no heap, no clock of its own |
 | `limits.h` | `brq::CpuLimits`, the Policy: each instrument's measured cost (`kCost`), the budget and the Limit, the four step rules, the steps that meet across two Slots |
 | `catalog.h` | The lanes' families and instruments, read from Brachetti's family table (`../brachetti/brachetti_synth.h`); including it brings Brachetti's engines in.  Defaults: lane A Kick, lane B Snare |
+| `pattern_file.h` | `brq::PatternFile<Catalog>`: reads `braquetti_pattern_X.json` into a `Pattern` by names (no heap, no exceptions; a refusal with its reason) and writes one |
+| `test_patterns.h`, `patterns/` | The four test patterns, as built-in text and as files (`test/make_test_patterns.cc` writes both) |
 | `unit.cc`, `header.c`, `family_headers.c` | The unit (README.md, "Files") |
 | `test/` | `core_test`, `catalog_test`, `unit_test` (`run_tests.sh`, host and ARM); the CPU model (`cpu_bench.cpp`, `lane_setup.h`, `cpu_cycles.sh`, `cpu_blocks.sh`, `instrument_costs.sh`); the soak (`soak.sh`) |
 

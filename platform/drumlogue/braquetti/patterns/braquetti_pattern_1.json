@@ -1,0 +1,22 @@
+{
+  "format": "braquetti-pattern", "version": 1,
+  "number": 1,
+  "name": "Timpni",
+  "fill": "Off",
+  "lanes": [
+    { "family": "Kernel", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["Timpni", "Timpni", "Timpni", "Timpni", "Taiko", "Taiko", "Taiko", "Taiko",
+                "---", "---", "---", "---", "---", "---", "---", "---"],
+      "level": ["Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
+                "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64"],
+      "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                "Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always"] },
+    { "family": "Cymbal", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["---", "---", "---", "---", "Cymbal", "---", "---", "---",
+                "Gong", "---", "---", "Ride", "Ride", "---", "---", "Ride"],
+      "level": ["Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
+                "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64"],
+      "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                "Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always"] }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "format": "braquetti-pattern", "version": 1,
+  "number": 0,
+  "name": "BarCrd",
+  "fill": "Off",
+  "lanes": [
+    { "family": "Bar", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["Marmba", "Marmba", "Marmba", "Marmba", "---", "---", "TblrBel", "---",
+                "---", "---", "---", "---", "---", "---", "---", "---"],
+      "level": ["Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
+                "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64"],
+      "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                "Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always"] },
+    { "family": "Cordiera", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["---", "---", "---", "---", "Tabor", "---", "Daf", "TomBuzz",
+                "Marranz", "Tabor", "Tabor", "MbiraBz", "---", "---", "---", "---"],
+      "level": ["Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
+                "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64"],
+      "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                "Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always"] }
+  ]
+}

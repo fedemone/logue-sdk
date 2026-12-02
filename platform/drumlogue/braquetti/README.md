@@ -14,7 +14,8 @@ their 114 instruments are there, playing exactly as in Brachetti.
 played in time and its knobs worked.  In a second test, two of its patterns
 stopped the audio ([PLAN.md](PLAN.md), findings 14–15).  This build has two
 lanes and one voice per lane: Brachetti's own envelope of two voices.  It
-also has a CPU meter on page 6, to check that on the drumlogue
+also has a CPU meter on page 6, to check that on the drumlogue, and the
+test's patterns built in as presets
 ([the next hardware test](#the-next-hardware-test)).  It has not run on a
 drumlogue yet.
 
@@ -22,9 +23,9 @@ drumlogue yet.
 |---|---|
 | Unit name on the drumlogue | `Braquetti` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42725174` ('BrQt') |
-| Presets | 5: `Pause 0` … `Pause 4`, the start pause |
+| Presets | 17: `Pause 0` … `Pause 4` (the start pause), four test patterns, eight pattern files |
 | Knobs | 24 (pages 1–6) |
-| ARM size (SDK Makefile) | .text 162,436 · .rodata 63,336 · .data.rel.ro 2,724 · .data 46,688 · .bss 355,344: Brachetti's, plus 8.6 KB of code and 3 KB of data |
+| ARM size (SDK Makefile) | .text 168,028 · .rodata 69,168 · .data.rel.ro 2,796 · .data 46,688 · .bss 365,024: Brachetti's, plus 14.2 KB of code and 18.7 KB of data (8 KB of it the file buffer, 5.5 KB the test patterns' text) |
 
 ## Setting it up
 
@@ -134,13 +135,27 @@ triplets and swing alike).
 
 Decay, Tone and Punch act from the lane's next hit.
 
-### The start pause (the presets)
+### The presets: the start pause, test patterns, pattern files
 
-Braquetti's presets, in the drumlogue's preset menu for the unit, are its
-start pause: after Play, `Pause 1` … `Pause 4` keep Braquetti silent for 1
-to 4 bars (of 16 trigs), then both lanes start.  `Pause 0` starts at once.
-A drumlogue program keeps its preset, so a program can hold "Braquetti
-enters at bar 3".
+Braquetti has 17 presets, in the drumlogue's preset menu for the unit:
+
+| Preset | Shows | Loading it |
+|---|---|---|
+| 0–4 | `Pause 0` … `Pause 4` | sets the start pause: after Play, Braquetti stays silent for 0–4 bars (of 16 trigs), then both lanes start.  The lanes stay as they are |
+| 5–8 | `T-BarCrd`, `T-Timpni`, `T-Ratch3`, `T-Poly` | loads a built-in test pattern ([the next hardware test](#the-next-hardware-test)) |
+| 9–16 | the name in `braquetti_pattern_0.json` … `_7.json` | loads that [pattern file](#pattern-files).  `Empty 4`: there is no file 4, and loading it clears the steps of both lanes.  `Bad4 ins`: Braquetti could not read file 4 (the [reason](#when-a-file-shows-bad)), and loading it changes nothing |
+
+A pattern preset replaces both lanes (families, Slots, Decay, Tone, level,
+every step) and the Fill switch, and leaves the start pause alone.  A Pause
+preset changes only the pause.  So: load a pattern, then a pause.  A step
+the limits refuse loads as `!!!`, exactly as if you had chosen it with the
+knob ([below](#when-the-panel-shows-)).
+
+A drumlogue program keeps the preset loaded last and loads it again with
+the program: a program can hold a pattern file, or a start pause.
+
+Turning knobs after loading a pattern edits the lanes as usual; the preset
+itself does not change (nothing is saved yet).
 
 ### How the knobs behave
 
@@ -208,13 +223,95 @@ from step 1; changing Slots or the Limit checks every step again.
   hit).
 - MIDI notes and pitch bend are not used: the lanes play the trigs.
 
+## Pattern files
+
+A pattern file holds one pattern: both lanes, every step, the Fill switch.
+Braquetti reads up to eight of them, `braquetti_pattern_0.json` …
+`braquetti_pattern_7.json`, as presets 9–16.
+
+- **Where**: in `Programs/Braquetti/` on the drumlogue (make the folder over
+  USB); a file not there is looked for in `Programs/`.
+- **When**: when Braquetti loads, at power-on or when you choose it for the
+  Multi part.  After copying or editing files, restart the drumlogue.
+- **How to make one**: with a text editor.  The repository's
+  [`patterns/`](patterns) folder has the four test patterns as files (the
+  same text as the `T-` presets): copy one and change it.
+
+`patterns/braquetti_pattern_3.json`, the `Poly` test:
+
+```json
+{
+  "format": "braquetti-pattern", "version": 1,
+  "number": 3,
+  "name": "Poly",
+  "fill": "Off",
+  "lanes": [
+    { "family": "Kick", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["Kick2", "---", "---", "---", "Kick2", "---", "---", "---",
+                "Kick2", "---", "Kick2", "---", "Kick2", "---", "---", "Kick2"],
+      "level": ["Vel 127", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
+                "Vel 64", "Vel 64", "Vel 80", "Vel 64", "Vel 96", "Vel 64", "Vel 64", "Vel 48"],
+      "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                "3 of 4", "Always", "Fill4", "Always", "Flam", "Always", "Always", "Ratch2"] },
+    { "family": "Noise", "slots": 12, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["HHat-C", "HHat-C", "HHat-C", "Clap", "HHat-C", "HHat-C", "Shaker", "HHat-C",
+                "HHat-C", "HHat-C", "HHat-C", "Clap", "---", "---", "---", "---"],
+      "level": ["Vel 96", "Vel 48", "Vel 80", "Vel 112", "Vel 48", "Vel 80", "Vel 64", "Vel 48",
+                "Vel 96", "Vel 48", "Vel 80", "Vel 96", "Vel 64", "Vel 64", "Vel 64", "Vel 64"],
+      "occur": ["Always", "Always", "Always", "Fill4", "Always", "Always", "FillON", "Always",
+                "Always", "Always", "Always", "3 of 4", "Always", "Always", "Always", "Always"] }
+  ]
+}
+```
+
+| Key | What | If left out |
+|---|---|---|
+| `format`, `version` | `"braquetti-pattern"`, `1` | these |
+| `number` | the X of the file's name | X |
+| `name` | what the preset shows (8 characters fit) | the number |
+| `fill` | the Fill switch: `"Off"` or `"On"` | `"Off"` |
+| `lanes` | exactly two, lane A then lane B, on two different families | required |
+| `family` | a family, as the Family knob shows it (`Kick`, `Tom`, `Kernel`, `Snare`, `Bar`, `Plate`, `Cymbal`, `Noise`, `World`, `Lippa`, `Pizzico`, `Cordiera`) | required |
+| `slots` | 1–16 | 16 |
+| `volume` | the lane's level, 0–100 (`Lvl` in the Vlane views) | 80 |
+| `decay` | −20 … 20 (`Dcy`) | 0 |
+| `tone` | −10 … 30, in tenths (`Tone+0.5` is 5) | 0 |
+| `inst` | the 16 steps' instruments, as the step knobs show them; `"---"` is off | all off |
+| `level` | the 16 steps' levels: `"Vel 16"` … `"Vel 127"`, `"Punch 1"` … `"Punch 3"` | `"Vel 64"` |
+| `occur` | the 16 steps' occurrences: `"Always"`, `"Flam"` … `"FillON"` (the table above) | `"Always"` |
+
+Names match without regard to case.  A list shorter than 16 leaves the rest
+at the default.  Steps past the lane's Slots are kept, as on the panel.
+Other keys are ignored, so a `"comment": "..."` is fine.
+
+### When a file shows `Bad`
+
+The preset shows `Bad`, the file's number and why, and loading it changes
+nothing.  Fix the file on a computer and restart.
+
+| Shows | The file |
+|---|---|
+| `Bad3 jsn` | is not JSON, or not shaped as above (a missing comma, quote or bracket) |
+| `Bad3 fmt` | has another `format` or `version` |
+| `Bad3 lan` | does not have exactly two lanes |
+| `Bad3 fam` | names a family that does not exist, or none |
+| `Bad3 ins` | names an instrument the lane's family does not have |
+| `Bad3 lvl` | names a level that is not one |
+| `Bad3 occ` | names an occurrence that is not one |
+| `Bad3 val` | has `slots`, `volume`, `decay`, `tone` or `fill` out of range, or more than 16 steps |
+| `Bad3 dup` | has both lanes on one family |
+| `Bad3 num` | has a `number` that is not the 3 of its name |
+| `Bad3 big` | is over 8 KB |
+| `Bad3 rd` | is there but could not be read |
+
 ## What it does not do yet
 
-- **Patterns are not kept** across a reload or power-off.  The plan:
-  pattern files `braquetti_pattern_X.json`, browsed by name and loaded or
-  saved from page 6.  Whether the drumlogue lets a unit write files while it
-  runs is being tested with [FileProbe](../file_probe/README.md)
-  ([PLAN.md](PLAN.md), "Keeping a pattern").
+- **Saving patterns.**  Pattern files are read (presets 9–16), not
+  written yet.  The Pattern and Action knobs (page 6: browse by name, load,
+  save) come once [FileProbe](../file_probe/README.md) has shown whether a
+  unit can write files while the drumlogue runs ([PLAN.md](PLAN.md),
+  "Keeping a pattern").  Until then, edits made with the knobs are lost at
+  power-off; write a pattern you want to keep as a file.
 - **No song mode.**  It depends on keeping patterns.
 
 ## The CPU meter (page 6)
@@ -236,20 +333,64 @@ are refused until the pattern fits, and come back when it is raised.
 ## The next hardware test
 
 Two lanes, one voice each, should keep within what Brachetti runs.  This
-test checks it and calibrates the budget.  Use the same pattern on the
-drumlogue's own parts for every run, and run each with them muted, then
-playing.
+test checks it, calibrates the budget, and checks the pattern files.  The
+patterns come as presets: no step to set by hand.
 
-| Run | Braquetti plays | Note |
-|---|---|---|
-| 1 | nothing | CPU idle |
-| 2 | the second test's pattern 2 on two lanes: lane A Bar (Marmba 1–4, TblrBel 7), lane B Cordiera (Tabor 5, Daf 7, TomBuzz 8, Marranz 9, Tabor 10, 11, MbiraBz 12) | it stopped fastest with three lanes |
-| 3 | the second test's pattern 1 on two lanes: lane A Kernel (Timpni 1–4, Taiko 5–8), lane B Cymbal (Cymbal 5, Gong 9, Ride 12, 13, 16) | the Timpani |
-| 4 | both lanes `Ratch3` on every step (a kick, a snare) | the densest strikes |
-| 5 | lane A on 16 Slots, lane B on 12; `Flam`, `Fill4` and `3 of 4` steps; Fill switched on and off | the new features |
+**Copy** (over USB, in one go):
 
-Per run, note CPU (`average/peak`), Limit's `L`, any click, and whether and
-when the audio stopped.  If it stops, read CPU and Limit straight away.
+| File (from this repository) | To, on the drumlogue |
+|---|---|
+| `braquetti.drmlgunit` (the build's product) | `Units/Synths/` |
+| `file_probe.drmlgunit` ([FileProbe](../file_probe/README.md)) | `Units/Synths/` |
+| `patterns/braquetti_pattern_0.json` … `_3.json` | `Programs/Braquetti/` (make the folder) |
+
+Then restart the drumlogue.
+
+**First, FileProbe**: its seven runs ([its README](../file_probe/README.md#the-test)).
+They decide how Braquetti's Load and Save will work.  Its Result counts the
+folder's entries: in `Prg/Braq` the four pattern files count too.
+
+**Then Braquetti**: select it on the Multi part with the sequencer stopped,
+and set the Multi part up ([above](#setting-it-up): a trig on all 16
+steps, an accent on step 1).  The preset menu should show `T-BarCrd` …
+`T-Poly`, then `BarCrd`, `Timpni`, `Ratch3`, `Poly` (the files) and
+`Empty 4` … `Empty 7`.  If presets 9–12 show `Empty 0` … `Empty 3`,
+Braquetti did not find the files: note it, check the folder's name, and run
+the rest on the `T-` presets.
+
+Use the same pattern on the drumlogue's own parts for every run, and run
+each with them muted, then playing.
+
+| Run | Load | Braquetti plays | Note |
+|---|---|---|---|
+| 1 | nothing (after selecting Braquetti) | nothing | CPU idle |
+| 2 | `T-BarCrd` | lane A Bar (Marmba 1–4, TblrBel 7), lane B Cordiera (Tabor 5, Daf 7, TomBuzz 8, Marranz 9, Tabor 10, 11, MbiraBz 12) | the second test's pattern 2, which stopped fastest with three lanes |
+| 3 | `T-Timpni` | lane A Kernel (Timpni 1–4, Taiko 5–8), lane B Cymbal (Cymbal 5, Gong 9, Ride 12, 13, 16) | the second test's pattern 1: the Timpani |
+| 4 | `T-Ratch3` | Kick2 and AcSnre, `Ratch3` on every step | the densest strikes: six a step |
+| 5 | `T-Poly` | lane A Kick on 16 steps, lane B Noise on 12 (below) | the new features; switch Fill (page 5) on and off |
+| 6 | `BarCrd`, `Timpni`, `Ratch3`, `Poly` | the same as runs 2–5, read from the files | each sounds and shows exactly as its `T-` preset |
+| 7 | `Empty 4` | nothing | the steps of both lanes clear; the families stay |
+| 8 | `T-Poly`, then `Pause 2`, then Play | two bars of silence, then the pattern | the start pause after a pattern |
+| 9 | save a program with Braquetti and `Poly`; make it the power-on program; restart | `Poly` at power-on | the files read at boot too; the program brings its pattern back |
+
+What `T-Poly` should do: lane A, the kick: step 1 loud (Vel 127); 5; 9 in
+three bars of four (`3 of 4`); 11 only every fourth bar (`Fill4`); 13 with a
+flam (a soft grace just before); 16 a ratchet of two.  Lane B, the hats,
+loops every 12 trigs, so it drifts against the kick and meets it again
+every three bars: closed hats at three levels, a clap on its step 4 every
+fourth pass (`Fill4`), a clap on its step 12 three passes in four, a shaker
+on its step 7 only while Fill is `On`.
+
+Per run, note CPU (`average/peak`: turn the CPU knob to read it again),
+Limit's `L`, any click, and whether and when the audio stopped.  If it
+stops, read CPU and Limit straight away.
+
+**Files to check afterwards.**  Braquetti writes nothing.  FileProbe writes
+`Programs/braquetti_probe.json`, `Programs/Braquetti/braquetti_probe.json`
+and, when it is in the power-on program,
+`Programs/Braquetti/braquetti_probe_boot.json`.  Look at them over USB
+(FileProbe's run 7), send what they hold if anything looks odd, then delete
+them; keep the pattern files.
 
 ## CPU (the model)
 
@@ -325,6 +466,9 @@ Tone/Lvl, CPU and Limit.
 |---|---|
 | `unit.cc` | The drumlogue callbacks: gates to hits (ratchets, the flam's grace, the step's length), hits to Brachetti's engines on the audio thread (one strike per block; Program, Tone, Decay, Punch), one voice per lane, the mix, the CPU budget, the NaN guard, the limiter, the CPU meter, the presets |
 | `header.c` | The knobs and presets |
+| `pattern_file.h` | Pattern files: the reader (by names, with the reason for a refusal) and the writer |
+| `test_patterns.h` | The four built-in test patterns, as text: generated, the same as `patterns/` |
+| `patterns/` | The test patterns as files, `braquetti_pattern_0.json` … `_3.json`, for the drumlogue's `Programs/Braquetti` |
 | `seq_core.h` | The sequencer: two lanes, their steps (instrument, level, occurrence), Slots and passes, the views, one family per lane, refused steps, the overview, the guard against program loads, the clock and the start pause |
 | `limits.h` | What each instrument costs, the budget and the Limit, the step rules |
 | `catalog.h` | The families and instruments, read from Brachetti's family table (which brings Brachetti's engines in) |
@@ -333,6 +477,7 @@ Tone/Lvl, CPU and Limit.
 | `overview.png` | What the overview drew in the three-lane build |
 | `PLAN.md` | The hardware findings, the design, what is done and what is missing |
 | `test/run_tests.sh` | The host tests (below) |
+| `test/make_test_patterns.cc` | The test patterns, by names: writes `patterns/` and `test_patterns.h` (run it on this folder after changing one; the tests check they match) |
 | `test/lane_setup.h`, `test/cpu_bench.cpp` | Braquetti set up and playing a pattern through its knobs, for the scripts below |
 | `test/cpu_cycles.sh`, `test/cpu_blocks.sh` | The CPU model: the average, the heaviest blocks |
 | `test/instrument_costs.sh` | Every instrument's cost: `limits.h`'s table (re-run it when Brachetti's instruments or `unit.cc`'s strike change) |
@@ -359,10 +504,17 @@ ARM=1 test/run_tests.sh    # ARM build (the SDK's flags), under qemu-arm
     ratchets' hits; the flam's grace sent by the step before, at half the
     velocity; the start pause;
   - a Policy refusing an instrument or an occurrence;
+  - pattern files: one read by names in any case, with defaults and
+    unknown keys; loaded, with what the Policy refuses shown `!!!`; the
+    lanes written back, read again, written again to the same text; every
+    reason a file is refused (21 broken files), a file cut anywhere, and
+    `load_pattern` refusing a pattern it cannot hold;
   - `limits.h`'s rules (Timpani alone, four in a row, the budget at a
     Limit, no ornament on a Timpani, steps that meet across two Slots), and
     that they hold on the whole pattern after 600 random edits;
   - the overview; the queue; gates and knobs on two threads.
+- `make_test_patterns`: the test patterns written again must be
+  `patterns/` and `test_patterns.h`, byte for byte.
 - `catalog_test`: the catalog against Brachetti's engines: 12 families, 114
   instruments, every name within 8 characters, Tom's 32nd instrument; a
   cost in `limits.h` for every instrument, the Timpani the only heavy one,
@@ -382,6 +534,13 @@ ARM=1 test/run_tests.sh    # ARM build (the SDK's flags), under qemu-arm
   - the step measured between trigs; `Ratch3`'s hits a third of a step
     apart; the flam's grace 20 ms before the next trig, then the step;
   - the start pause (preset 2: the first hit 32 trigs in);
+  - the pattern presets: the four tests load with nothing refused; `T-Poly`
+    as the panel shows it, and its first trig; `T-Ratch3`'s six hits in a
+    step; the files from a folder (its `Braquetti` subfolder first), each
+    `patterns/` file the same text as its `T-` preset and loading the same;
+    a bad instrument, a wrong number, a file too big, broken JSON, a
+    missing file; a bad file changing nothing, a Pause keeping the lanes,
+    `Empty` clearing them;
   - the CPU load within its budget after every strike, both lanes on every
     step, at Limit 100 % and 50 % (where a step is refused and comes back);
     the Timpani under the rules;

@@ -20,9 +20,9 @@ const __unit_header unit_header_t unit_header = {
     .api = UNIT_API_VERSION,
     .dev_id = 0x46654465U,                                 // 'FeDe'
     .unit_id = 0x42725174U,                                // 'BrQt' (Braquetti)
-    .version = 0x00020000U,
+    .version = 0x00020100U,
     .name = "Braquetti",
-    .num_presets = 5,                                      // the start pause: Pause 0 ... Pause 4
+    .num_presets = 17,                                     // Pause 0-4, 4 test patterns, 8 pattern files (unit.cc)
     .num_params = 24,
     .params = {
         // Format: min, max, center, default, type, frac_digits, frac_type, <reserved>, name
