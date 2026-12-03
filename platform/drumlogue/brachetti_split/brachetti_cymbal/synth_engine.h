@@ -26,7 +26,8 @@
 
 // From brachetti_common (its README.md indexes every helper):
 //   common_knobs.h   CommonKnobs, common_knob_text, is_common_knob
-//   dsp_math.h       clampf, env_mul, kSampleRate, knob_exp2
+//   constants.h      kSampleRate
+//   dsp_math.h       clampf, env_mul, knob_exp2
 //   knobs.h          Anchors, format_int, format_percent, is_host_knob,
 //                    kKnobTextSize, knob::clamp_int, knob::decay,
 //                    knob::hit_pos, knob::inharm, knob::mallet_res,
@@ -38,6 +39,7 @@
 //                    live_voices
 //   voice_layers.h   punch_amount
 #include "../../brachetti_common/common_knobs.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"

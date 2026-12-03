@@ -16,7 +16,8 @@
 //
 // Provides: ModalPresetConfig (a preset's calibrated bank), ModalShape,
 // ModalKnobs, ModalBank (the oscillators, NEON path), shape_modal,
-// strike_modal, format_mode_count (Partls' display), kMaxModes, kModelRatios.
+// strike_modal, nudge_hit_pos (a strike moved toward the rim or the centre),
+// format_mode_count (Partls' display), kMaxModes, kModelRatios, kHitPosFeed.
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cstddef>
 #include <cstdint>
@@ -350,6 +351,17 @@ inline const char* format_mode_count(char* buf, size_t size, int shipped,
     return buf;
 }
 
+// A strike `offset` away from where it would land, in HitPos units (0 = the
+// centre .. 0.98 = the rim; negative toward the centre): toward the rim feeds
+// the upper modes and starves the fundamental.  strike_modal applies it for a
+// turn of the HitPos knob; a family's human touch (HumanTouch, voice_layers.h)
+// nudges each strike with it.  Linear into a clamp (see strike_modal).
+inline void nudge_hit_pos(ModalBank& b, float offset) {
+    b.env[0] *= clampf(1.0f - offset * kHitPosFeed[0], kHitPosFundMin, kHitPosFundMax);
+    for (int i = 1; i < kMaxModes; ++i)
+        b.env[i] *= clampf(1.0f + offset * kHitPosFeed[i], kHitPosModeMin, kHitPosModeMax);
+}
+
 // ── At the strike: Dkay, Rel, MlltStif, MlltRes, HitPos ─────────────────────
 // mallet_stiffness is the exciter's, already shaped by velocity and strike
 // position (Exciter::shape_strike).
@@ -381,11 +393,7 @@ inline void strike_modal(ModalBank& b, const ModalKnobs& k, const Anchors& a,
     // a clamp, so the far negative corner saturates on presets that ship
     // HitPos high; reshaping them means re-deriving the coefficients by ear.
     const float hit_off = knob::hit_pos(k.hit_pos) - a.hit_pos;
-    if (off_anchor(hit_off)) {
-        b.env[0] *= clampf(1.0f - hit_off * kHitPosFeed[0], 0.08f, 2.4f);
-        for (int i = 1; i < kMaxModes; ++i)
-            b.env[i] *= clampf(1.0f + hit_off * kHitPosFeed[i], 0.05f, 9.0f);
-    }
+    if (off_anchor(hit_off)) nudge_hit_pos(b, hit_off);
 }
 
 }  // namespace brc

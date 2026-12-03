@@ -1,11 +1,11 @@
 #pragma once
 // Brachetti common library — constants and small math helpers every unit uses.
 //
-// Provides:
-//   kSampleRate, kInvSampleRate, kLn0001, kSilence   constants
+// Provides (the constants are constants.h's, which this file includes):
 //   clampf            clamp to [lo, hi] (fmaxf(lo, fminf(hi, x)))
 //   or_default        a table value, or its fallback when it is left unset
-//   knob_exp2         2^x for anchored knob curves, exactly 1 at 0
+//   knob_exp2         2^x for anchored knob curves (fastpow2f: unbiased), exactly 1 at 0
+//   exp2_near0        2^x for small |x| (jitter, small offsets): fast and unbiased
 //   env_mul           per-sample multiplier of a geometric envelope (exact expf)
 //   phase_inc         radians per sample of an oscillator at a frequency
 //   wrap_phase        keep a phase inside one turn
@@ -19,14 +19,10 @@
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cmath>
 #include <cstdint>
+#include "constants.h"
 #include "float_math.h"
 
 namespace brc {
-
-constexpr float kSampleRate    = 48000.0f;   // the drumlogue runs at 48 kHz only
-constexpr float kInvSampleRate = 1.0f / 48000.0f;
-constexpr float kLn0001        = -6.907755279f;   // ln(0.001): a T60 is a -60 dB decay
-constexpr float kSilence       = 1e-5f;           // below this a layer counts as finished
 
 inline float clampf(float x, float lo, float hi) { return fmaxf(lo, fminf(hi, x)); }
 
@@ -36,15 +32,37 @@ inline float or_default(float value, float unset, float fallback) {
     return (value < unset) ? fallback : value;
 }
 
-// 2^x for the REFERENCE-ANCHORED knob curves.  fasterpow2f is precise enough
-// for a knob's response (±0.3 %), EXCEPT at the anchor: fasterpow2f(0) ≈
-// 0.9614, not 1.0, and every anchored mapping evaluates at exactly 0 for the
-// shipped preset, where the factor must be exactly 1.  So the anchor is
-// guarded.  Never use this for tuning or decay coefficients: those need exact
+// 2^x for the REFERENCE-ANCHORED knob curves: fastpow2f, Mineiro's rational
+// approximation (measured over [-10, 10], host and ARM: worst relative error
+// under 0.007 %, mean -0.002 %: no bias), guarded at the anchor, where every
+// anchored mapping evaluates at exactly 0 for the shipped preset and the
+// factor must be exactly 1 (fastpow2f(0) is 1.00002).  Called per strike and
+// per knob move, never per sample, so its one division costs nothing that
+// matters.
+//
+// It used fasterpow2f, a single linear term whose error swings between
+// -3.9 % at integer x and +2 % between them, and sits 2.7-3.0 % LOW just off
+// zero: a knob turned one step off its anchor dropped ~0.25 dB before
+// following its curve.  The shipped presets are untouched by the change (the
+// anchor is exact either way); every knob position off an anchor moved by up
+// to those 3.9 %.
+//
+// Never use this for tuning or decay coefficients: those need exact
 // expf / cosf / exp2f (fasterexpf is badly wrong for |x| < 0.001;
 // fastercosfullf shifts low mode frequencies).
 inline float knob_exp2(float x) {
-    return (x == 0.0f) ? 1.0f : fasterpow2f(x);
+    return (x == 0.0f) ? 1.0f : fastpow2f(x);
+}
+
+// 2^x for small |x| (|x| <= 0.25): the series of e^(x ln 2) to its cubic
+// term, three multiply-adds, relative error under 4e-5 there and exactly 1 at
+// 0.  For a random or small offset (the human touch's level): cheaper than
+// fastpow2f (no division) and as unbiased, where fasterpow2f is 2.7-3.0 %
+// LOW for |x| <= 0.05 (about -0.25 dB, so every offset through it would come
+// out quieter).
+inline float exp2_near0(float x) {
+    const float y = x * kLn2;
+    return 1.0f + y * (1.0f + y * (0.5f + y * kInv6));
 }
 
 // Per-sample multiplier of a geometric envelope with time constant tau_sec.

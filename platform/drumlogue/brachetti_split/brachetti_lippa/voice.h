@@ -35,12 +35,14 @@
 // README.md, "The loop drum", has all of it.
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kSilence
+//   constants.h      kSilence
+//   dsp_math.h       clampf
 //   modal_bank.h     ModalBank
 //   noise.h          FastNoise, crackle
 //   small_filters.h  Resonator2, one_pole_hp, one_pole_lp
 //   voice_base.h     VoiceBase
 //   voice_layers.h   Onset
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/modal_bank.h"
 #include "../../brachetti_common/noise.h"

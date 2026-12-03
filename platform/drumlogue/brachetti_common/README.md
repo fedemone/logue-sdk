@@ -30,7 +30,8 @@ every helper, what it does and which units use it.
 
 | File | What it holds |
 |---|---|
-| `dsp_math.h` | constants and small math: clamps, anchored 2^x, envelope steps, phase increments |
+| `constants.h` | every number the library's code uses that is not a preset's own value: the sample rate, decays, the contact layer's and the human touch's constants (look here before writing a number; see the repository's CODING_GUIDE.md) |
+| `dsp_math.h` | small math: clamps, anchored 2^x, envelope steps, phase increments (it includes `constants.h`) |
 | `common_knobs.h` | the COMMON knobs: pages 1-2, the same slots, names and meaning on all twelve units |
 | `knobs.h` | what a knob means: raw value → DSP value, anchors, the knobs the host owns, Velocity, the played note, display strings |
 | `master_stage.h` | the output side: Tone tilt, limiters, bus helpers, `MasterControls`, `MasterStage` |
@@ -54,7 +55,16 @@ modal units reach those through `ModalSynth`).  Every unit file opens with a
 **From brachetti_common** block listing the helpers it uses — see
 [Using and adding helpers](#using-and-adding-helpers).
 
-### `dsp_math.h` — constants and small math
+### `constants.h` — the constants
+
+Every number the library's code uses that is not one preset's own value
+lives here, named for what it is and with its unit; a family's own constants
+are in its `constants.h`.  Look here before writing a number into code
+(the repository's `CODING_GUIDE.md` has the rule).  The ones below are the
+platform's and the decays'; the file lists the rest (the hit-position
+clamps, the contact layer's, the human touch's).
+
+### `dsp_math.h` — small math (and, through `constants.h`, the constants)
 
 | Helper | What it does | Used by |
 |---|---|---|
@@ -63,7 +73,7 @@ modal units reach those through `ModalSynth`).  Every unit file opens with a
 | `kSilence` | 1e-5: below this a layer counts as finished | kick, plate, world, lippa, pizzico, cordiera; library |
 | `clampf(x, lo, hi)` | clamp, as `fmaxf(lo, fminf(hi, x))` | kick, tom, kernel, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `or_default(value, unset, fallback)` | a voicing-table value, or the fallback when the table leaves it unset (below `unset`) | snare, plate, lippa, pizzico, cordiera |
-| `knob_exp2(x)` | 2^x for anchored knob curves: `fasterpow2f`, but exactly 1.0 at 0 | all twelve; library |
+| `knob_exp2(x)` | 2^x for anchored knob curves: `fastpow2f` (under 0.007 %, unbiased), but exactly 1.0 at 0 | all twelve; library |
 | `env_mul(tau, sr)` | per-sample multiplier of a geometric envelope with time constant tau (exact `expf`) | cymbal; library |
 | `phase_inc(hz)` | radians per sample of an oscillator at hz | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `wrap_phase(phase)` | keep a phase inside one turn | kick; library |
@@ -145,10 +155,13 @@ unit.
 | `set_all_exciters(voices, setter, value)` | `voice_base.h` | one knob into every voice's exciter | noise; library |
 | `kNumVoices`, `kRollFuseSec`, `kPresetFadeTauSec`, `kSquelch*` | `voice_base.h` | the voice count, roll window, fade and squelch constants | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `MetalChirp`, `Onset`, `PitchEnv`, `Boom`, `Transient`, `NoiseGate`, `GlideCurve` | `voice_layers.h` | shared voice layers (the table in the file says which family uses which); `GlideCurve` is a held, then S-shaped bend | kick, tom, snare, bar, plate, noise, world, lippa, pizzico, cordiera |
+| `Contact` | `voice_layers.h` | a physical strike: a half-sine force pulse lasting the contact time (a felt beater 3-6 ms, a stick 0.5-1.5 ms; longer = darker by itself), sounded as its thud, a short knock it rings and a little grain only while the two touch — the alternative to the exciter's sub-millisecond mallet tick, which is heard as a digital click where nothing masks it | kick (Boom) |
+| `HumanTouch` | `voice_layers.h` | per-strike jitter, as a player's: `roll()` draws a velocity factor, a level factor (dB) and a hit-position offset, triangular in the family's ranges; one generator per engine (not per voice: alike seeds repeat), never reset, zero state seeds itself (keeps a synth object in `.bss`) | world |
 | `Punch`, `punch_amount` | `voice_layers.h` | the Punch knob's transient shaper: a gain curve from the strike — up, the attack passes and the body drops after it (never a boost: the master limiter would take it back); down, a softened attack; off at 0 (every voice has one in `VoiceBase`) | all twelve |
 | `model_name`, `model_noise_band_mix`, the Model enum | `models.h` | the Model knob | noise, lippa, pizzico; library |
 | `ModalPresetConfig`, `ModalBank` | `modal_bank.h` | a preset's calibrated bank; the bank itself (NEON path) | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
 | `shape_modal`, `strike_modal`, `ModalShape`, `ModalKnobs`, `format_mode_count` | `modal_bank.h` | the knobs on the bank, before and at the strike; Partls' display | library (`ModalSynth`) |
+| `nudge_hit_pos(bank, offset)` | `modal_bank.h` | a strike moved toward the rim (+) or the centre (−), in HitPos units: HitPos's own mapping, which `strike_modal` now calls (the same arithmetic, so no unit moved) | world (the human touch); library |
 | `ModalLayout`, `kModalHostKnobs`, `kFamilyKnob`, `ModalSynth` | `modal_synth.h` | the 24-knob layout (the common pages, then the standard dedicated set) and the engine of the eight modal units | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
 
 | `KnobStep`, `knob_step`, `header_to_engine`, `engine_to_header` | `knob_steps.h` | Cutoff and NzFltFrq: 1-200 on the panel (0.1 kHz), the engine's /10 value behind it | every unit through `RingOver`; equiv_driver |
@@ -241,6 +254,11 @@ block (see [Using and adding helpers](#using-and-adding-helpers)).
 
 ## Rules
 
+The repository's [`CODING_GUIDE.md`](../../../CODING_GUIDE.md) applies here
+too: no magic numbers (`constants.h`, this library's and each family's),
+fast approximations only where an error is tolerated, multiplication by
+precomputed inverses.  The rules below are this library's own.
+
 - **Every preset split from the original renders bit-identically to it** at the knob values
   it ships with (BrcWorld and the presets added after the split have no
   counterpart there) (the [equivalence check](../tools/brachetti_equiv/README.md)).
@@ -272,7 +290,7 @@ block (see [Using and adding helpers](#using-and-adding-helpers)).
 - **REFERENCE ANCHORS.**  A preset captures its shipped knob values through
   the same `knob::` functions the live mappings read, and every mapping is a
   function of the delta from them, exact at delta 0 (`knob_exp2(0)` is exactly
-  1.0; `fasterpow2f(0)` is not).  (The original clamped the HitPos anchor to
+  1.0; `fastpow2f(0)` is 1.00002).  (The original clamped the HitPos anchor to
   0..1 while the knob is bipolar; every shipped row is >= 0, so the two agree.)
 - **Exact math for coefficients.**  Tuning and decay coefficients use exact
   `expf` / `cosf` / `exp2f`: the `faster*` approximations in `float_math.h`

@@ -3,7 +3,7 @@
 > **Disclaimer:** Brachetti is an unofficial, independently developed unit, not affiliated with or supported by KORG. Provided "as is" with no guarantee of correct operation; the developer(s) and distributor(s) accept no liability for any damage, defect, or problem resulting from its use. See the [repository disclaimer](../../../README.md#disclaimer) for full terms.
 
 Physical-modelling percussion: the twelve Brachetti instrument families —
-114 instruments — in **one** drumlogue synth unit.  The drumlogue holds only
+117 instruments — in **one** drumlogue synth unit.  The drumlogue holds only
 so many units, so this is the one to install for the whole set; the twelve
 single-family units it is built from stay available in
 [`brachetti_split`](../brachetti_split/) for anyone who wants just one family.
@@ -24,17 +24,17 @@ single-family units it is built from stay available in
 | Unit name on the drumlogue | `Brachetti` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x4272416C` ('BrAl') — a new id, so it installs next to the twelve family units and to the original 40-preset `Brachetti` ('Reso') |
 | Presets | 12, one per family |
-| Instruments | 114, on `Program` |
+| Instruments | 117, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 153,476 · .rodata 62,120 · .data.rel.ro 2,544 · .data 46,688 · .bss 353,536 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 153,464 · .rodata 62,404 · .data.rel.ro 2,692 · .data 46,688 · .bss 353,536 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
 | # | Preset (family) | Single-family unit | Instruments on `Program` |
 |---|---|---|---|
-| 0 | Kick | [`BrcKick`](../brachetti_split/brachetti_kick/README.md) | Kick2, 808Sub, Kick |
+| 0 | Kick | [`BrcKick`](../brachetti_split/brachetti_kick/README.md) | Kick2, 808Sub, Kick, Boom |
 | 1 | Tom | [`BrcTom`](../brachetti_split/brachetti_tom/README.md) | Djambe, Ac Tom, DeepBs, Conga, Handpn, Bongo, RackTom, DjmTone, DjmSlap, DjmBass, CngOpen, CngMute, CngSlap, CngHeel, Tumba, BngMach, BngHmbr, TblaNa, TblaTin, TblaTun, TblaGe, TblGeBd, TblaKe, DrbDoum, DrbTek, DrbKa, TalkUp, TalkDn, SurdOpn, SurdMut, Tambrim, UduBass |
-| 2 | Kernel | [`BrcKernel`](../brachetti_split/brachetti_kernel/README.md) | Timpni, Taiko |
+| 2 | Kernel | [`BrcKernel`](../brachetti_split/brachetti_kernel/README.md) | Timpni, Taiko, Odaiko, GrCassa |
 | 3 | Snare | [`BrcSnare`](../brachetti_split/brachetti_snare/README.md) | AcSnre, MrchSnr, BrshSnr, RimShot, BndDoum, BndTek, CajBass, CajSlap |
 | 4 | Bar | [`BrcBar`](../brachetti_split/brachetti_bar/README.md) | Marmba, TblrBel, Vibrph, Wodblk, Kalimba, StelPan, Claves, GlsBwl, SltDrm, GlsBotl, WdBlkHi, TmplBlk, SltDrHi, SltDrLo, Bamboo, Coconut, UduTone, KlmbE4, KlmbA4 |
 | 5 | Plate | [`BrcPlate`](../brachetti_split/brachetti_plate/README.md) | Cowbel, Trngle, BelTre, Tick, AgogoHi, AgogoLo, Zills |

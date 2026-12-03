@@ -23,7 +23,8 @@
 #include "../../common/runtime.h"
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kSampleRate, knob_exp2, or_default, phase_inc
+//   constants.h      kSampleRate
+//   dsp_math.h       clampf, knob_exp2, or_default, phase_inc
 //   knobs.h          knob::decay, knob::mallet_res, knob::mallet_stiff,
 //                    knob::noise_res, knob::percent, knob::release,
 //                    knob::tube_radius, name_at
@@ -32,6 +33,7 @@
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
 //   voice_layers.h   punch_amount
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"

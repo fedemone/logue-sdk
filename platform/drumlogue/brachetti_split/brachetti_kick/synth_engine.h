@@ -33,7 +33,7 @@
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
-//   voice_layers.h   punch_amount
+//   voice_layers.h   Contact, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -41,6 +41,7 @@
 #include "../../brachetti_common/modal_synth.h"
 #include "../../brachetti_common/voice_base.h"
 #include "../../brachetti_common/voice_layers.h"
+#include "constants.h"
 #include "presets.h"
 #include "voice.h"
 
@@ -73,12 +74,21 @@ public:
         v.exciter.set_band_mix(m_model, voicing().noise_band_mix);
         v.boom.load(voicing().boom_inc, voicing().boom_env, voicing().boom_decay,
                     voicing().boom_mix, voicing().boom_attack_env, voicing().boom_attack_inc);
-        // Only 808Sub's boom sweeps with the pitch envelope; a strike resets
-        // it, so it is restored here (adding a preset here changes its sound).
-        if (m_preset_idx == k_808Sub)
+        // Only 808Sub's and Boom's booms sweep with the pitch envelope; a
+        // strike resets it, so it is restored here (adding a preset here
+        // changes its sound).
+        if (dives_808())
             v.pitch.set(voicing().pitch_env, voicing().pitch_decay, voicing().pitch_amount);
         v.onset.trigger(attack_ms());
         if (voicing().chirp_hz > 0.0f) v.chirp.trigger(voicing().chirp_hz);
+        // A preset with a beater contact of its own (Boom): a harder strike
+        // touches the head for less time, so it is brighter.
+        if (voicing().contact_ms > 0.0f) {
+            v.contact.trigger(voicing().contact_gain,
+                              brc::Contact::contact_ms_at(voicing().contact_ms, v.current_velocity),
+                              voicing().thud, voicing().knock, voicing().knock_hz,
+                              voicing().knock_ms, voicing().grain);
+        }
         // The modal body is Kick2's (TubRad stretches it, and retunes the boom
         // in shape_boom).
         strike_modal_bank(v, voicing().modal_mix);
@@ -98,14 +108,17 @@ public:
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
         const bool tone_active = (tone != 0.0f);
+        const float mallet_gain = voicing().mallet_gain;
         for (size_t i = 0; i < frames; ++i) {
             float exciter_sig = v.exciter.process();
+            if (mallet_gain != 1.0f) exciter_sig *= mallet_gain;   // 1 on the original three: untouched
             if (v.chirp.active()) exciter_sig += v.chirp.process();
             float x = exciter_sig * v.current_velocity;
             v.pitch.process();
             x += v.exciter.noise_out_sample * kNoiseGain * v.current_velocity;
             if (v.click.active()) x += v.click.process(v.exciter.noise_gen) * v.current_velocity;
             if (v.thump.active()) x += v.thump.process(v.current_velocity);
+            if (v.contact.active()) x += v.contact.process(v.exciter.noise_gen) * v.current_velocity;
             if (v.boom.active()) {
                 sweep_boom(v);
                 x += v.boom.process() * v.current_velocity;
@@ -146,21 +159,27 @@ private:
 
     const Voicing& voicing() const { return kVoicing[m_preset_idx]; }
 
+    // The presets whose boom is swept by the pitch envelope from the strike
+    // on: 808Sub, and Boom, which is 808Sub's dive deeper and longer.
+    bool dives_808() const { return m_preset_idx == k_808Sub || m_preset_idx == k_Boom; }
+
     // The swept booms set their frequency every sample (× tune: TubRad
     // retunes the whole kick, 1.0 as shipped).  Kick2's boom is fixed.
     void sweep_boom(VoiceState& v) const {
         if (m_preset_idx == k_KickDrum) {
             // Kick: 90 → 55 Hz down the boom's own envelope, or down the pitch
             // envelope once Dive / DiveTm have moved (shape_dive).
-            if (v.own_dive) v.boom.set_freq((55.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
-            else            v.boom.set_freq((55.0f + (35.0f * v.boom.env)) * v.boom.tune);
+            if (v.own_dive) v.boom.set_freq((kKickDrumBaseFreqHz + v.pitch.amount * v.pitch.env) * v.boom.tune);
+            else            v.boom.set_freq((kKickDrumBaseFreqHz + (kKickDrumSweepHz * v.boom.env)) * v.boom.tune);
         } else if (m_preset_idx == k_Kick2) {
             // Kick2's boom is fixed; it dives only when Dive is turned up.
-            if (v.own_dive) v.boom.set_freq((58.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
-        } else if (m_preset_idx == k_808Sub) {
-            // 808Sub: the pitch envelope (τ ≈ 21 ms) dives 160 → 45 Hz in
-            // ~100 ms, independently of the boom's level.
-            v.boom.set_freq((45.0f + v.pitch.amount * v.pitch.env) * v.boom.tune);
+            if (v.own_dive) v.boom.set_freq((kKick2BaseFreqHz + v.pitch.amount * v.pitch.env) * v.boom.tune);
+        } else if (dives_808()) {
+            // 808Sub and Boom: the pitch envelope dives the boom to its bottom
+            // frequency, independently of the boom's level — 808Sub 160 → 45 Hz
+            // in ~100 ms (τ ≈ 21 ms), Boom 125 → 35 Hz (τ ≈ 69 ms).
+            const float bottom_frequency_in_hz = (m_preset_idx == k_Boom) ? kBoomBaseFreqHz : kSub808BaseFreqHz;
+            v.boom.set_freq((bottom_frequency_in_hz + v.pitch.amount * v.pitch.env) * v.boom.tune);
         }
     }
 
@@ -313,7 +332,7 @@ private:
     void shape_dive(VoiceState& v) const {
         const float t = brc::knob_exp2(2.0f * brc::clampf((float)m_params[k_paramDiveTm] * 0.01f, -1.0f, 1.0f));
         const float d_inh = brc::knob::inharm(m_params[k_paramInharm]) - m_anchor.inharm;
-        if (m_preset_idx == k_808Sub) {
+        if (dives_808()) {
             if (brc::off_unity(t)) v.pitch.decay = 1.0f - (1.0f - v.pitch.decay) / t;
         } else if (m_preset_idx == k_KickDrum) {
             if (!brc::off_unity(t) && !brc::off_anchor(d_inh)) return;

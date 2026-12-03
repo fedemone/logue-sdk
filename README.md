@@ -52,16 +52,17 @@ when you need what is in it.  The KORG SDK's own documents (one README per
 platform, `docker/`, `tools/`) are listed under [Repository Structure](#repository-structure).
 
 - **This README** — the fork, the disclaimer, installing units on the drumlogue.
+- [`CODING_GUIDE.md`](CODING_GUIDE.md) — the rules every unit's code follows: no magic numbers (`constants.h`), fast approximations only where an error is tolerated, multiplication by precomputed inverses, hot-path structure, verification — and the plan for bringing the whole code base in line.
 - [`platform/drumlogue/README.md`](platform/drumlogue/README.md) ([日本語](platform/drumlogue/README_ja.md)) — the drumlogue SDK: the Docker build environment, listing and building units, the project layout.
   - **Synth units**
-    - **Brachetti** — physical-modelling percussion: [`Brachetti`](platform/drumlogue/brachetti/README.md), all twelve families in one unit (12 presets, one per family; 114 instruments on Program), and the twelve single-family units in `brachetti_split` it is built from ([below](#brachetti-documents)).
+    - **Brachetti** — physical-modelling percussion: [`Brachetti`](platform/drumlogue/brachetti/README.md), all twelve families in one unit (12 presets, one per family; 117 instruments on Program), and the twelve single-family units in `brachetti_split` it is built from ([below](#brachetti-documents)).
     - [EffeESP32](platform/drumlogue/EffeESP32/README.md) — 6-operator FM drum synth: features, architecture, every GUI parameter; 59 presets, one per instrument (see "Instrument selection and the panel").  [`PROGRESS.md`](platform/drumlogue/EffeESP32/PROGRESS.md): the porting log and open TODOs — for whoever works on it next.
     - [EffeMD](platform/drumlogue/EffeMD/README.md) — Machinedrum-style FM percussion synth: history, architecture, building, tests; 2 presets (the instrument is a parameter).
     - [ScrutaAstri](platform/drumlogue/scruta_astri/README.md) — drone synth: signal path, LFOs, modulation matrix; 242 programs, laid out in "The Program Layout".
   - **Effects** (no preset slots)
     - [OmniPress](platform/drumlogue/omnipress/README.md) — master compressor: the modes, DRIVE, the parameter reference, the signal flow.
     - [PortaCassette](platform/drumlogue/PortaCassette/README.md) (`PortaK7`) — master effect, Portastudio and vinyl emulation: signal chain, machines, parameters.
-    - [NeonLabirinto](platform/drumlogue/reverb_labirinto/README.md) — reverb; its five factory settings (foresta, tempio, labirinto, esotico, stellare) are chosen with its Preset parameter.
+    - [NeonLabirinto](platform/drumlogue/reverb_labirinto/README.md) — reverb; its six factory settings (foresta, tempio, labirinto, esotico, stellare, and cinema — a scoring-stage hall for drums on its hall routing, PILL 5) are chosen with its Preset parameter.
     - [LuceAlNeon](platform/drumlogue/reverb_light/README.md) — reverb, five parallel paths: design and user guide.
     - [delay_tribal](platform/drumlogue/delay_tribal/README.md) (Tribale) — delay, a percussion micro-ensemble.  [`TODO.md`](platform/drumlogue/delay_tribal/TODO.md): hardware findings, fixes and open items.
     - Each synth and effect above also carries a `README_<NAME>.md`: an identical copy of its `README.md`.
@@ -90,9 +91,9 @@ are also played together by one unit, `Brachetti`.  Go down a level only for wha
 
    | Unit · rules | On the drumlogue | Presets | Slots in the original | Engine |
    |---|---|---|---|---|
-   | [`brachetti_kick`](platform/drumlogue/brachetti_split/brachetti_kick/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_kick/CLAUDE.md) | `BrcKick` | Kick2, 808Sub, Kick | 0, 2, 20 | membrane modes + boom + thump |
+   | [`brachetti_kick`](platform/drumlogue/brachetti_split/brachetti_kick/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_kick/CLAUDE.md) | `BrcKick` | Kick2, 808Sub, Kick; added: Boom | 0, 2, 20 | membrane modes + boom + thump |
    | [`brachetti_tom`](platform/drumlogue/brachetti_split/brachetti_tom/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_tom/CLAUDE.md) | `BrcTom` | Djambe, Ac Tom, DeepBs, Conga, Handpn, Bongo, RackTom; added: DjmTone, DjmSlap, DjmBass, CngOpen, CngMute, CngSlap, CngHeel, Tumba, BngMach, BngHmbr, TblaNa, TblaTin, TblaTun, TblaGe, TblGeBd, TblaKe, DrbDoum, DrbTek, DrbKa, TalkUp, TalkDn, SurdOpn, SurdMut, Tambrim, UduBass | 6, 12, 23, 27, 28, 33, 39 | membrane modes + boom + strike transient |
-   | [`brachetti_kernel`](platform/drumlogue/brachetti_split/brachetti_kernel/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_kernel/CLAUDE.md) | `BrcKernel` | Timpni, Taiko | 5, 7 | dense coupled-resonator drum kernel |
+   | [`brachetti_kernel`](platform/drumlogue/brachetti_split/brachetti_kernel/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_kernel/CLAUDE.md) | `BrcKernel` | Timpni, Taiko; added: Odaiko, GrCassa | 5, 7 | dense coupled-resonator drum kernel |
    | [`brachetti_snare`](platform/drumlogue/brachetti_split/brachetti_snare/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_snare/CLAUDE.md) | `BrcSnare` | AcSnre, MrchSnr, BrshSnr, RimShot; added: BndDoum, BndTek, CajBass, CajSlap | 3, 8, 37, 38 | modal head + snare-wire resonators |
    | [`brachetti_bar`](platform/drumlogue/brachetti_split/brachetti_bar/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_bar/CLAUDE.md) | `BrcBar` | Marmba, TblrBel, Vibrph, Wodblk, Kalimba, StelPan, Claves, GlsBwl, SltDrm, GlsBotl; added: WdBlkHi, TmplBlk, SltDrHi, SltDrLo, Bamboo, Coconut, UduTone, KlmbE4, KlmbA4 | 1, 4, 10, 11, 15, 16, 17, 24, 30, 34 | free-bar modes + mallet |
    | [`brachetti_plate`](platform/drumlogue/brachetti_split/brachetti_plate/README.md) · [CLAUDE.md](platform/drumlogue/brachetti_split/brachetti_plate/CLAUDE.md) | `BrcPlate` | Cowbel, Trngle, BelTre, Tick; added: AgogoHi, AgogoLo, Zills | 18, 19, 29, 35 | plate modes + ring-coupled noise |

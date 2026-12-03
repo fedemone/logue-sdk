@@ -23,12 +23,14 @@
 #include "../../common/runtime.h"
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kSampleRate, knob_exp2, or_default
+//   constants.h      kSampleRate
+//   dsp_math.h       clampf, knob_exp2, or_default
 //   knobs.h          name_at
 //   master_stage.h   MasterStage, tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_layers.h   punch_amount
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"

@@ -8,16 +8,18 @@ instrument family, so each can be browsed, used and improved on its own.  The
 original unit stays as it is; see [Brachetti family](../../tools/brachetti_equiv/README.md)
 for the whole set and the tools that check them.
 
-This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel.
+This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel,
+and two cinematic low drums added after the split, Odaiko and GrCassa, built
+from the same measured tables.
 
 | | |
 |---|---|
 | Unit name on the drumlogue | `BrcKernel` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42724B6E` ('BrKn') |
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
-| Presets | 2 |
+| Presets | 4 (2 from the original, 2 added) |
 | Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 10724 · .rodata 31248 · .data 4 · .bss 15664 |
+| ARM size (cross-built, `arm_size.sh`) | .text 12904 · .rodata 31372 · .data.rel.ro 320 · .data 4 · .bss 31200 |
 
 ## Presets
 
@@ -25,8 +27,22 @@ This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel.
 |---|---|---|---|
 | 0 | Timpni | 52 | timpani: measured kettle modes plus a dense membrane fill, two kettles |
 | 1 | Taiko | 41 | taiko: the same kernel with a noise wedge for the broadband decay |
+| 2 | Odaiko | 34 | added — the great taiko of a trailer hit: Taiko's modes a fifth down (58 Hz), ringing ~2.5× longer (T60 ~3 s), a slower bloom, a heavier knock, a long dark air |
+| 3 | GrCassa | 36 | added — concert bass drum (gran cassa): Timpani's modes 16 semitones down (66 Hz) under a felt beater, with a dark rumble; its first 100 modes only (below) |
 
-At the knob values each preset ships with, it renders **bit-identically** to
+The two added presets have no counterpart in the original: each is a recipe
+of its own in `presets.h` (`kOdaikoRecipe`, `kGranCassaRecipe`) on the
+measured tables of the other two, transposed by its root column.  GrCassa
+plays only the first 100 of Timpani's 280 modes (the 56 measured ones, 99.8 %
+of the energy, and the fill up to 4.4 kHz): transposed down and under a felt
+beater the rest of the fill moved no octave band by 1 dB, and with all 280 a
+Program change between GrCassa and Timpani put two full banks in play
+(~3,690 cycles per frame on `unit_cycles.sh`, above the 3,366 that once
+stopped the drumlogue's audio).  At 100 it costs what Taiko → Timpani does
+(~2,940 against ~2,840), and GrCassa struck twice ~940 against Timpani's
+~2,080; Odaiko costs what Taiko does (~770).
+
+At the knob values each preset ships with, the original two render **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI
 notes, stacked strokes, Program changes over ringing voices, Reset / Suspend,
 pitch bend and every knob at its ends and in between (see Verification).

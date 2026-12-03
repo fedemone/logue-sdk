@@ -26,7 +26,8 @@
 
 // From brachetti_common (its README.md indexes every helper):
 //   common_knobs.h   CommonKnobs, common_knob_text, is_common_knob
-//   dsp_math.h       clampf, kSampleRate, knob_exp2, phase_inc
+//   constants.h      kSampleRate
+//   dsp_math.h       clampf, knob_exp2, phase_inc
 //   exciter.h        Exciter, noise_filter_name
 //   knobs.h          Anchors, format_hz, format_int, is_host_knob,
 //                    kKnobTextSize, knob::mallet_res, knob::mallet_stiff,
@@ -38,6 +39,7 @@
 //                    set_all_exciters
 //   voice_layers.h   NoiseGate, punch_amount
 #include "../../brachetti_common/common_knobs.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/exciter.h"
 #include "../../brachetti_common/knobs.h"

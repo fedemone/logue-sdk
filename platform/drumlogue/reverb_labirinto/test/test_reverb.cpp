@@ -349,7 +349,7 @@ static void test_pingpong() {
 // times full scale at the mix bus.
 static void test_stability_and_level() {
     printf("\n[safety] bounded and finite at the extremes\n");
-    const char* names[] = {"foresta", "tempio", "labirinto", "esotico", "stellare"};
+    const char* const* names = k_preset_names;   // the engine's own table: every preset
 
     for (int p = 0; p < k_preset_number; p++) {
         int ovr[k_total]; allDefaults(ovr);
@@ -393,7 +393,7 @@ static void test_stability_and_level() {
 // test it drops 25% of labirinto's energy and 36% of its peak.
 static void test_block_size_equivalence() {
     printf("\n[blocks] the reverb does not depend on the host's block size\n");
-    const char* names[] = {"foresta", "tempio", "labirinto", "esotico", "stellare"};
+    const char* const* names = k_preset_names;   // the engine's own table: every preset
 
     const int N = (int)(6.0f * SR);
     std::vector<float> iL(N, 0.f), iR(N, 0.f);
@@ -522,7 +522,7 @@ static void test_derived_state_order_independent() {
     bool ok = true;
     char detail[192] = "";
 
-    for (int pill = 0; pill <= 4 && ok; pill++) {
+    for (int pill = 0; pill < k_pillar_count && ok; pill++) {
         for (int dfsn = 0; dfsn <= 100 && ok; dfsn += 25) {
             a = NeonAdvancedLabirinto(); a.init(); a.loadPreset(0);
             b = NeonAdvancedLabirinto(); b.init(); b.loadPreset(0);
@@ -736,6 +736,8 @@ static void test_no_clicks_on_parameter_changes() {
         { k_pill,        "PILL 1 -> 4",     1,   4   },
         { k_pill,        "PILL 4 -> 2",     4,   2   },
         { k_pill,        "PILL 3 -> 0",     3,   0   },
+        { k_pill,        "PILL 3 -> 5",     k_pillar_full, k_pillar_hall },
+        { k_pill,        "PILL 5 -> 3",     k_pillar_hall, k_pillar_full },
         { k_pre_delay,   "PDLY 0 -> 200",   0,   200 },
         { k_vibr,        "VIBR 1 -> 30",    1,   30  },
         { k_bounce,      "BNCE 60 -> 500",  60,  500 },
@@ -1078,8 +1080,19 @@ static void test_no_dry_leak_into_the_wet_output() {
         double ii = 0;
         for (int i = from; i < N; i++) ii += (double)iL[i] * iL[i];
 
+        // Hall routing's early reflections are delayed copies of the input by
+        // design — the first lands k_hall_er_delay_*[0] samples after the
+        // pre-delay — so for PILL=5 the window stops 1 ms short of it: what is
+        // checked there is still the input arriving with no processing at all.
+        int maxLag = (int)(0.040f * SR);
+        if (k_presets[p][k_pill] == k_pillar_hall) {
+            const int first = (int)(k_presets[p][k_pre_delay] * 0.001f * SR)
+                            + (int)std::min(k_hall_er_delay_l[0], k_hall_er_delay_r[0]);
+            maxLag = std::min(maxLag, first - (int)(0.001f * SR));
+        }
+
         double worst = 0.0;
-        for (int lag = 0; lag < (int)(0.040f * SR); lag++) {
+        for (int lag = 0; lag < maxLag; lag++) {
             double cl = 0, cr = 0, ol = 0, orr = 0;
             for (int i = from; i < N; i++) {
                 cl += (double)oL[i] * iL[i - lag];  cr  += (double)oR[i] * iL[i - lag];
@@ -1116,7 +1129,7 @@ static void test_channels_are_balanced() {
         check(fabs(db) < 3.0, "the two channels carry the same energy", buf);
     }
 
-    for (int pill = 0; pill <= 4; pill++) {
+    for (int pill = 0; pill < k_pillar_count; pill++) {
         int ovr[k_total]; allDefaults(ovr);
         ovr[k_pill] = pill;
         Render r = render(0, ovr, 8.0f, true);
@@ -1164,6 +1177,63 @@ static void test_channels_are_balanced() {
     }
 }
 
+// Hall routing (PILL=5, the cinema preset): the early reflections are there —
+// a large share of the first 100 ms after the pre-delay — and they differ
+// between the two sides (the same reflections in both would sum to a comb,
+// which is heard as flanging); a stage left idle and entered again starts
+// from silence rather than replaying what it last heard.
+static void test_hall_reflections() {
+    printf("\n[hall] PILL=5 adds decorrelated early reflections\n");
+    char buf[160];
+    {
+        int ovr[k_total]; allDefaults(ovr);
+        Render r = render(k_cinema, ovr, 3.0f, false);
+        const int hit = (int)(0.05f * SR) + (int)(k_presets[k_cinema][k_pre_delay] * 0.001f * SR);
+        double early = 0, all = 0, lr = 0, ll = 0, rr = 0;
+        for (int i = hit; i < (int)r.L.size(); i++) {
+            const double e = (double)r.L[i] * r.L[i] + (double)r.R[i] * r.R[i];
+            all += e;
+            if (i < hit + (int)(0.1f * SR)) {
+                early += e;
+                lr += (double)r.L[i] * r.R[i]; ll += (double)r.L[i] * r.L[i]; rr += (double)r.R[i] * r.R[i];
+            }
+        }
+        const double share = early / (all + 1e-30), corr = lr / sqrt(ll * rr + 1e-30);
+        snprintf(buf, sizeof(buf), "(%.0f%% of the energy in the first 100 ms)", 100.0 * share);
+        check(share > 0.3, "the reflections carry the first 100 ms", buf);
+        snprintf(buf, sizeof(buf), "(L/R correlation over the first 100 ms: %.2f)", corr);
+        check(fabs(corr) < 0.5, "the reflections differ between the sides", buf);
+
+        int off[k_total]; allDefaults(off); off[k_pill] = k_pillar_full;
+        Render f = render(k_cinema, off, 3.0f, false);
+        double diff = 0, ref = 0;
+        for (int i = 0; i < (int)f.L.size(); i++) { diff += fabs(f.L[i] - r.L[i]); ref += fabs(r.L[i]); }
+        snprintf(buf, sizeof(buf), "(PILL=3 vs 5 on cinema: %.0f%% of the output differs)", 100.0 * diff / (ref + 1e-30));
+        check(diff > 0.2 * ref, "the hall stage is what PILL=5 adds", buf);
+    }
+    {
+        // Play into the full network (stage idle), let it ring out, switch to
+        // hall routing in silence: nothing may come out.
+        static NeonAdvancedLabirinto rv;
+        rv = NeonAdvancedLabirinto(); rv.init(); rv.loadPreset(k_foresta);
+        const int N = (int)(1.0f * SR);
+        std::vector<float> iL(N, 0.f), iR(N, 0.f), oL(N), oR(N);
+        hit(iL, iR, 100, false);
+        for (int i = 0; i + BLK <= N; i += BLK) rv.process(&iL[i], &iR[i], &oL[i], &oR[i], BLK);
+        rv.clear();                                    // the tail gone, the hall stage never ran
+        rv.setParameter(k_pill, k_pillar_hall);
+        std::fill(iL.begin(), iL.end(), 1e-4f);        // just enough to wake the unit
+        std::fill(iR.begin(), iR.end(), 1e-4f);
+        float peak = 0.0f;
+        for (int i = 0; i + BLK <= N; i += BLK) {
+            rv.process(&iL[i], &iR[i], &oL[i], &oR[i], BLK);
+            for (int j = 0; j < BLK; j++) peak = fmaxf(peak, fmaxf(fabsf(oL[i + j]), fabsf(oR[i + j])));
+        }
+        snprintf(buf, sizeof(buf), "(peak %.5f from a 1e-4 input)", peak);
+        check(peak < 2e-3f, "entering hall routing replays nothing", buf);
+    }
+}
+
 int main() {
     printf("NeonAdvancedLabirinto host tests\n");
     test_matrices();
@@ -1185,6 +1255,7 @@ int main() {
     test_no_preset_self_oscillates();
     test_no_dry_leak_into_the_wet_output();
     test_channels_are_balanced();
+    test_hall_reflections();
 
     printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

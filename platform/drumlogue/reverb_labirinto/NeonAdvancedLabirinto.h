@@ -18,84 +18,9 @@
 #include <float_math.h>
 #include <algorithm>
 
-// Number of FDN channels (must be multiple of 4 for NEON)
-#define FDN_CHANNELS 8
-
-// Delay line ring buffer; a power of two so wrapping is a mask.
-// It costs BUFFER_SIZE * FDN_CHANNELS * 4 bytes, so the size is worth being
-// honest about: 2^16 spent 2 MB holding a delay nothing could reach. 2^15 is
-// 0.68 s at 48 kHz, against a longest reachable delay of one ping-pong bank at
-// PINGPONG_MAX_MS * PINGPONG_MAX_SPREAD = 0.57 s. See the static assert below.
-#define BUFFER_SIZE 32768  // 2^15
-#define BUFFER_MASK (BUFFER_SIZE - 1)
-#define FREQ_MAX_DIV_MIN (18.333f)
-#define PREDELAY_BUFFER_SIZE 16384  // ~341ms at 48kHz
-#define PREDELAY_MASK (PREDELAY_BUFFER_SIZE - 1)
-#define NEON_LANES  (4)
-
-// Mid-band RT60 range that TIME maps onto (seconds, exponential).
-#define RT60_MIN_S   (0.25f)
-#define RT60_MAX_S   (10.0f)
-#define RT60_RATIO   (RT60_MAX_S / RT60_MIN_S)
-
-// Ping-pong (PILL=1) bounce time range in milliseconds, set by BNCE. The
-// bounce period is the delay-line length of one bank, so this directly sets how
-// fast the tail jumps between speakers.
-#define PINGPONG_MIN_MS   (60.0f)
-#define PINGPONG_MAX_MS   (500.0f)
-// Longest multiplier in the per-bank spread table in updateDelayTimes(), i.e.
-// the longest delay line the engine can ever ask for is
-// PINGPONG_MAX_MS * PINGPONG_MAX_SPREAD.
-#define PINGPONG_MAX_SPREAD (1.147f)
-
-// Limiter knee. Below this level the transfer is exactly y = x; above it the
-// excess is soft-clipped, saturating at kLimitThreshold + (2/3)*(1-threshold).
-// A knee matters here: the previous x/(1+|x|) limiter had no linear region at
-// all, so it shortened the reverb tail in proportion to how loud it was.
-#define kLimitThreshold (0.8f)
-#define kLimitCeiling   (kLimitThreshold + 0.6666667f * (1.0f - kLimitThreshold))
-
-// Delay-time slew coefficient, applied once per 4-sample block (~40 ms glide).
-// Retuning the ping-pong bounce time therefore bends pitch like tape instead of
-// clicking, matching the pre-delay behaviour.
-#define DELAY_SLEW_COEFF (0.002f)
-
-// Gain slew coefficient, also applied once per 4-sample block (~10 ms time
-// constant, settling in ~50 ms). Gains reach their target faster than delay
-// lengths because a gain change carries no pitch artifact to hide — the glide
-// only has to outrun the ear's click threshold.
-#define GAIN_SLEW_COEFF (0.008f)
-
-// How fast the ping-pong input hands over from one bank to the other, applied
-// once per 4-sample block. This one has to settle well inside a single bounce —
-// at the fastest bounce (60 ms) that is 720 blocks, so a ~4 ms handover spends
-// 93% of the period committed to one side. Slower and both banks are fed at
-// once and the alternation washes out; faster and the handover is a step.
-#define BANK_SWING_COEFF (0.02f)
-
-// Bounce times per input-bank handover, redrawn at every handover. The range is
-// centred a little above one bounce and is wide enough that no note grid can
-// stay in step with it. See slewGains().
-#define BANK_SWING_MIN (0.7f)
-#define BANK_SWING_MAX (1.6f)
-
-// Ceiling on how fast a delay length may move, in samples per sample. The read
-// pointer runs at (1 - this) to (1 + this) times normal speed while a delay
-// glides, so 0.5 bounds the tape bend to an octave down / a fifth up and keeps
-// the pointer from ever stalling or reversing. See slewDelayTimes().
-#define DELAY_MAX_RATE (0.5f)
-
-// How much of the crystal bandpass is summed onto the unity dry path. The
-// stage peaks at 1 + this, and the whole feedback loop is then scaled by
-// 1/(1 + this) so the peak's round trip stays at unity — so this is not a
-// character knob, it is a trade of broadband decay against resonant contrast,
-// and the contrast is the half that compounds. See CRYSTAL_RESONANCE in
-// colourPeakGain() and applyColour4().
-#define CRYSTAL_RESONANCE (0.12f)
-
-// How quickly the glide rate itself may change, per block. Ramps the tape bend
-// in and out over ~4 ms so its start and end are not kinks.
-#define DELAY_RATE_EASE (0.02f)
+// Every constant this engine uses is in constants.h: look there before
+// writing a number into the code, and add it there if it is missing.
+#include "constants.h"
 
 // The read pointer trails the write pointer by the delay length plus the
 // modulation depth (at most 18 samples, from the esotico shimmer path). If that
@@ -168,6 +93,45 @@ struct AudioFpuScope {
 #endif
 };
 
+// ============================================================================
+// Hall routing (PILL=5): the cinema preset's early reflections and diffusion
+// ============================================================================
+// A drum in a big hall is heard as three things the FDN alone does not make:
+// a dense cluster of early reflections over the first ~100 ms, DIFFERENT in
+// each ear (that difference is what reads as space; the same delays summed in
+// one channel read as a flanger); a tail whose density builds after the hit
+// rather than starting at full (the bloom); and a darker top as the room
+// absorbs it.  PILL=5 is the full 8-channel network plus:
+//   - 16 reflections a side off the pre-delayed input, 7-95 ms, louder early
+//     (exp(-t / 45 ms)), each side its own pattern;
+//   - two Schroeder all-passes a side that smear each reflection into a wash,
+//     and a one-pole at 5.5 kHz (the walls' absorption);
+//   - the network fed through four all-passes in series, from the input AND
+//     the reflections, so the tail's density builds as the room fills.
+// The reflections join the wet output after WIDE (they are already
+// decorrelated); hallBlend fades the whole stage in and out over a PILL
+// change, and at 0 none of it runs.
+// (its constants: constants.h, "Hall routing")
+
+// The reflection pattern (drawn once: the prototype's seed), in samples at
+// 48 kHz, gains normalised to unit energy a side.
+static const uint32_t k_hall_er_delay_l[HALL_ER_TAPS] = {
+    340, 413, 499, 715, 960, 1133, 1312, 1521, 1825, 2182, 2519, 2880, 3136, 3489, 3894, 4325};
+static const float k_hall_er_gain_l[HALL_ER_TAPS] = {
+    0.43345f, 0.36495f, 0.34431f, 0.39167f, 0.28480f, 0.23409f, 0.29560f, 0.24954f,
+    0.17153f, 0.13275f, 0.15978f, 0.13633f, 0.09944f, 0.10603f, 0.07069f, 0.06431f};
+static const uint32_t k_hall_er_delay_r[HALL_ER_TAPS] = {
+    282, 388, 543, 686, 878, 1056, 1403, 1656, 1814, 2204, 2536, 2785, 3194, 3506, 3905, 4286};
+static const float k_hall_er_gain_r[HALL_ER_TAPS] = {
+    0.39762f, 0.34879f, 0.33280f, 0.29140f, 0.27922f, 0.23030f, 0.32620f, 0.29345f,
+    0.27278f, 0.19673f, 0.14143f, 0.14783f, 0.15387f, 0.12197f, 0.06836f, 0.05342f};
+// The diffusers: 2.9 / 4.3 ms (left), 3.3 / 4.9 ms (right), then 4.77, 3.59,
+// 12.73 and 9.31 ms in series on the tail's input (Dattorro's input
+// diffusion lengths, with his 0.75 / 0.625 gains).
+static const uint32_t k_hall_ap_delay[HALL_AP_COUNT] = {139, 206, 158, 235, 229, 172, 611, 447};
+static const float    k_hall_ap_gain[HALL_AP_COUNT]  = {0.6f, 0.6f, 0.6f, 0.6f, 0.75f, 0.75f, 0.625f, 0.625f};
+static_assert(4325 < HALL_ER_SIZE && 611 < HALL_AP_SIZE, "hall lines too short for their taps");
+
 static_assert(PINGPONG_MAX_MS * 0.001f * PINGPONG_MAX_SPREAD * 48000.0f + 64.0f
                   < (float)BUFFER_SIZE,
               "delay ring buffer is too small for the longest ping-pong bounce");
@@ -187,6 +151,7 @@ typedef enum {
     k_labirinto,
     k_esotico,
     k_stellare,
+    k_cinema,
     k_preset_number,
 } preset_numer_t;
 
@@ -220,7 +185,7 @@ static const char *k_bounce_sync_names[k_sync_count] __attribute__((unused)) =
     {"OFF", "1/16", "1/8T", "1/8", "1/8.", "1/4"};
 
 static const char *k_preset_names[k_preset_number] __attribute__((unused)) =
-    {"foresta", "tempio", "labirinto", "esotico", "stellare"};
+    {"foresta", "tempio", "labirinto", "esotico", "stellare", "cinema"};
 // ============================================================================
 // Factory Presets
 // ============================================================================
@@ -238,6 +203,10 @@ static const int32_t k_presets[k_preset_number][k_total] = {
     {k_esotico,   58,  30,   80,  800,  80,    50,    4,    45,    0,  30,  180,    0},
     // 4: stellare - long, subtle, "spacey" shimmer (8-ch + shimmer)
     {k_stellare,  90,  70,   80,  520,  190,   8,    4,   35,   20,   5,  180,    0},
+    // 5: cinema  - a scoring stage for drums (hall routing, PILL=5): 3 s mid,
+    //    lows x1.3 and highs x0.41 either side of 900 Hz, the wood colour's
+    //    gentle low-pass (~7 kHz here), 22 ms pre-delay, early reflections
+    {k_cinema,    68,  80,    1,   90,  140,   50,    5,    0,   22,  10,  180,    0},
 };
 
 // ============================================================================
@@ -413,6 +382,8 @@ public:
         // Reset pre delay line
         memset(preDelayBuffer, 0, sizeof(preDelayBuffer));
         preDelayWritePos = 0;
+        clearHall();
+        hallRunning = false;
         // Restart the modulation LFOs from their staggered phases. This used to
         // zero the per-channel *rates* along with the phases, and only init()
         // ever wrote them back -- so every unit_reset(), every unit_suspend()
@@ -701,10 +672,12 @@ public:
      * 2 = stone    (6 channels - sombre, dense)
      * 3 = full     (all 8 channels - full FDN, default)
      * 4 = shimmer  (all 8 channels + subtle frequency-modulated re-injection)
+     * 5 = hall     (all 8 channels + early reflections and input diffusion:
+     *               the cinema preset; see "Hall routing" at the top)
      */
     void setPillar(int value) {
         const int wasPillar = pillar_;
-        pillar_       = std::max(0, std::min(value, 4));
+        pillar_       = std::max(0, std::min(value, (int)k_pillar_count - 1));
         if (pillar_ != wasPillar) { crossPillarOld = wasPillar; crossXfade = 0.0f; }
         pingPong_     = (pillar_ == 1);
         shimmerPhase_ = 0.0f;
@@ -858,6 +831,7 @@ public:
             case k_labirinto:  filterMode = kFilterMetal;   break;  // glassy high-Q bandpass
             case k_esotico:    filterMode = kFilterCrystal; break;  // bright allpass-like shimmer
             case k_stellare:   filterMode = kFilterNoise;   break;
+            case k_cinema:     filterMode = kFilterWood;    break;  // a gentle low-pass: the hall's air
             default:           filterMode = kFilterWood;    break;
         }
         // Per-mode wet makeup. The dark LPF modes (wood/stone) and the noise mode
@@ -887,6 +861,9 @@ public:
             case kFilterNoise:   targetOutputMakeup = 3.2f; break;  // stellare
             default:             targetOutputMakeup = 2.8f; break;
         }
+        // cinema shares wood's colour but not its level: its tail is longer and
+        // its reflections are added on top (HALL_ER_LEVEL).
+        if (preset == k_cinema) targetOutputMakeup = CINEMA_MAKEUP;
         if (filterMode != was) {
             // Entering noise mode while something is already ringing used to slam
             // the generator on at full level: noiseEnvelope is driven by input
@@ -1853,6 +1830,13 @@ private:
         moved |= glideTo(pingPongBlend, wTarget, GAIN_SLEW_COEFF);
         if (fabsf(wTarget - pingPongBlend) < 1e-4f) { moved |= (pingPongBlend != wTarget); pingPongBlend = wTarget; }
 
+        // The hall stage (PILL=5) fades in and out the same way: its
+        // reflections are added to the output and its diffusers feed the
+        // network, so switching it outright would step both.
+        const float hTarget = (pillar_ == k_pillar_hall) ? 1.0f : 0.0f;
+        moved |= glideTo(hallBlend, hTarget, GAIN_SLEW_COEFF);
+        if (fabsf(hTarget - hallBlend) < 1e-4f) { moved |= (hallBlend != hTarget); hallBlend = hTarget; }
+
         // Same idea for the colour stage across a mode change. Once the fade
         // completes the outgoing states are dropped, so entering a mode again
         // starts from a clean filter rather than replaying what was in it.
@@ -1968,6 +1952,7 @@ private:
         crossGainLive = effectiveCrossGain();
         crossXfade    = 1.0f;
         pingPongBlend = pingPong_ ? 1.0f : 0.0f;
+        hallBlend     = (pillar_ == k_pillar_hall) ? 1.0f : 0.0f;
         {
             const int activeCh = (pillar_ == 0) ? 2
                                : (pillar_ == 2) ? 6 : FDN_CHANNELS;
@@ -2106,6 +2091,14 @@ private:
 
         // Repack into the NEON vector for the rest of the FDN engine
         float32x4_t delayedMono = vld1q_f32(delayedLanes);
+
+        // Hall routing (PILL=5): the reflections, and what feeds the network.
+        // Off (hallBlend 0) the network is fed delayedMono exactly as before.
+        float32x4_t netIn = delayedMono;
+        float32x4_t hallL = vdupq_n_f32(0.0f), hallR = vdupq_n_f32(0.0f);
+        const bool hallOn = (hallBlend > HALL_BLEND_OFF);
+        if (hallOn) processHall4(delayedMono, netIn, hallL, hallR);
+        else        hallRunning = false;
 
         // =================================================================
         // 3. Read from all 8 delay lines for 4 samples using current phases
@@ -2313,7 +2306,7 @@ private:
         // drive into the network is the same whichever side is being fed, and
         // the pair collapses to the old left-only injection whenever the mode is
         // not ping-pong (bankSwing_ is gated by pingPongBlend).
-        float32x4_t inputVec = vmulq_f32(delayedMono, feedback);
+        float32x4_t inputVec = vmulq_f32(netIn, feedback);
         const float injR = pingPongBlend * bankSwing_;
         const float injL = 1.0f - injR;
         mixed[0] = vaddq_f32(mixed[0], vmulq_n_f32(inputVec, injL));
@@ -2388,6 +2381,12 @@ private:
         wetL = vmulq_f32(wetL, mk);
         wetR = vmulq_f32(wetR, mk);
 
+        // The hall's reflections, after WIDE: they are decorrelated already.
+        if (hallOn) {
+            wetL = vaddq_f32(wetL, hallL);
+            wetR = vaddq_f32(wetR, hallR);
+        }
+
         // Output ceiling. This is a send effect: whatever the user does to TIME
         // and DAMP, the unit must not be able to throw several times full scale
         // at the mix bus. Same curve as the in-loop saturator, so it is
@@ -2401,6 +2400,106 @@ private:
         // Store wet signal directly (hardware handles dry+wet blend)
         vst1q_f32(outL, wetL);
         vst1q_f32(outR, wetR);
+    }
+
+    /*===========================================================================*/
+    /* Hall routing (PILL=5)                                                     */
+    /*===========================================================================*/
+
+    // Four samples into a hall line at w, and into the mirror past its end
+    // (2 * NEON_LANES slots, of which reads use the first three): a read of
+    // four consecutive samples starting near the end then never wraps.  With
+    // the host's 64-frame renders w stays a multiple of 4 and the store is one
+    // vector (two near the start); after a remainder render it may straddle
+    // the end, which is done a sample at a time.
+    static inline void hallStore4(float* line, uint32_t mask, uint32_t size, uint32_t w, float32x4_t v) {
+        const uint32_t i = w & mask;
+        if (i + NEON_LANES <= size) {
+            vst1q_f32(&line[i], v);
+            if (i < NEON_LANES) vst1q_f32(&line[size + i], v);
+            return;
+        }
+        float t[NEON_LANES];
+        vst1q_f32(t, v);
+        for (int s = 0; s < NEON_LANES; s++) {
+            const uint32_t j = (w + (uint32_t)s) & mask;
+            line[j] = t[s];
+            if (j < NEON_LANES) line[size + j] = t[s];
+        }
+    }
+
+    // One Schroeder all-pass of the hall stage, four samples at once: every
+    // delay here (139 samples and up) is far longer than a block, so the four
+    // reads come from earlier blocks and none waits on this block's writes.
+    inline float32x4_t hallAllpass4(int i, float32x4_t x, uint32_t w) {
+        float* line = hallAp[i];
+        const float g = k_hall_ap_gain[i];
+        const float32x4_t z = vld1q_f32(&line[(w - k_hall_ap_delay[i]) & HALL_AP_MASK]);
+        const float32x4_t v = vmlaq_n_f32(x, z, g);
+        hallStore4(line, HALL_AP_MASK, HALL_AP_SIZE, w, v);
+        return vmlsq_n_f32(z, v, g);
+    }
+
+    void clearHall() {
+        memset(hallEr, 0, sizeof(hallEr));
+        memset(hallAp, 0, sizeof(hallAp));
+        hallLpL = hallLpR = 0.0f;
+        hallPos = 0;
+    }
+
+    /**
+     * Four samples of the hall stage.  p is the pre-delayed mono input; netIn
+     * gets what the network is fed (crossfaded from p by hallBlend), and erL /
+     * erR the reflections, already at their output level × hallBlend.
+     *
+     * Out of line on purpose: inlined, it made process4Samples bigger for
+     * every preset, and the five that never run it paid 1-3 % for the space.
+     *
+     * A stage that sat idle holds whatever it heard when it stopped — maybe
+     * seconds ago — so it starts from silence whenever it starts again.
+     */
+    __attribute__((noinline))
+    void processHall4(float32x4_t p, float32x4_t& netIn, float32x4_t& erL, float32x4_t& erR) {
+        if (!hallRunning) { clearHall(); hallRunning = true; }
+        const uint32_t w = hallPos;
+
+        // The input into the reflections' line; then the reflections, each
+        // tap's four samples in one load.
+        hallStore4(hallEr, HALL_ER_MASK, HALL_ER_SIZE, w, p);
+        float32x4_t aL = vdupq_n_f32(0.0f), aR = vdupq_n_f32(0.0f);
+        for (int k = 0; k < HALL_ER_TAPS; k++) {
+            aL = vmlaq_n_f32(aL, vld1q_f32(&hallEr[(w - k_hall_er_delay_l[k]) & HALL_ER_MASK]), k_hall_er_gain_l[k]);
+            aR = vmlaq_n_f32(aR, vld1q_f32(&hallEr[(w - k_hall_er_delay_r[k]) & HALL_ER_MASK]), k_hall_er_gain_r[k]);
+        }
+
+        // Diffused a side; then the walls' absorption, a one-pole, which is
+        // the only part that has to go one sample after another.
+        aL = hallAllpass4(1, hallAllpass4(0, aL, w), w);
+        aR = hallAllpass4(3, hallAllpass4(2, aR, w), w);
+        float l4[NEON_LANES], r4[NEON_LANES];
+        vst1q_f32(l4, aL);
+        vst1q_f32(r4, aR);
+        for (int s = 0; s < NEON_LANES; s++) {
+            hallLpL += HALL_ER_LP * (l4[s] - hallLpL);
+            hallLpR += HALL_ER_LP * (r4[s] - hallLpR);
+            l4[s] = hallLpL;
+            r4[s] = hallLpR;
+        }
+        const float32x4_t eL = vld1q_f32(l4), eR = vld1q_f32(r4);
+
+        // The network's input, from the source and the reflections, through
+        // four all-passes in series.
+        float32x4_t x = vmlaq_n_f32(vmulq_n_f32(p, HALL_SRC_SEND), vaddq_f32(eL, eR), HALL_ER_SEND);
+        x = hallAllpass4(4, x, w);
+        x = hallAllpass4(5, x, w);
+        x = hallAllpass4(6, x, w);
+        x = hallAllpass4(7, x, w);
+        hallPos = w + NEON_LANES;
+
+        const float h = hallBlend;
+        netIn = vmlaq_n_f32(p, vsubq_f32(x, p), h);
+        erL = vmulq_n_f32(eL, h * HALL_ER_LEVEL);
+        erR = vmulq_n_f32(eR, h * HALL_ER_LEVEL);
     }
 
     /*===========================================================================*/
@@ -2433,10 +2532,14 @@ private:
 
         const int wp0  = writePos;
         const int pdp0 = preDelayWritePos;
+        const uint32_t hp0 = hallPos;
 
         process4Samples(padL, padR, tmpL, tmpR);
 
         writePos = (wp0 + n) & BUFFER_MASK;
+        // The hall's lines share one write counter; wind it back the same way
+        // (it only moved if the stage ran).
+        if (hallPos != hp0) hallPos = hp0 + (uint32_t)n;
         // The APC bypass path returns before touching the pre-delay line, so
         // only wind that head back if it actually moved.
         if (preDelayWritePos != pdp0)
@@ -2583,7 +2686,7 @@ private:
     float noiseStates2[FDN_CHANNELS];  // z^-2 for Grey noise notch
 
     // Cross-feedback gains per pillar
-    static const float crossGain[5];   // indexed by pillar_
+    static const float crossGain[k_pillar_count];   // indexed by pillar_
 
     float bounceTimeMs;   // ping-pong bounce period actually in force (PILL=1)
     float bounceFreeMs;   // the BNCE parameter value, used when SYNC is off
@@ -2603,6 +2706,16 @@ private:
     float highBandGain,  targetHighBandGain;   // per-pass gain above DAMP  (HIGH)
     float inputDrive,    targetInputDrive;     // injection gain, tracks the decay
     float outputMakeup,  targetOutputMakeup;   // per-mode wet level trim
+
+    // Hall routing (PILL=5).  Every hall line carries a mirror of its first
+    // samples past its end (see hallStore4); all the hall lines
+    // share one write counter, so processPartial winds them back together.
+    float    hallEr[HALL_ER_SIZE + 2 * NEON_LANES] __attribute__((aligned(16)));
+    float    hallAp[HALL_AP_COUNT][HALL_AP_SIZE + 2 * NEON_LANES] __attribute__((aligned(16)));
+    float    hallLpL = 0.0f, hallLpR = 0.0f;   // the reflections' air absorption
+    uint32_t hallPos = 0;
+    float    hallBlend = 0.0f;                 // 0 = stage off .. 1 = hall routing, slewed
+    bool     hallRunning = false;              // the stage ran on the last block
 };
 
 // Cross-feedback gain per routing mode. Index 1 (ping-pong) is the bleed between
@@ -2610,4 +2723,4 @@ private:
 // between bounces — quoted at the 190 ms reference bounce time and scaled from
 // there by effectiveCrossGain(). Raising it softens the bounce, lowering it
 // hardens it.
-const float NeonAdvancedLabirinto::crossGain[5] = {0.15f, 0.10f, 0.07f, 0.04f, 0.04f};
+const float NeonAdvancedLabirinto::crossGain[k_pillar_count] = {0.15f, 0.10f, 0.07f, 0.04f, 0.04f, 0.04f};

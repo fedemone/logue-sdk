@@ -69,13 +69,22 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   resonances.  A refactor check must therefore strike the root (as
   `preset_probe render` does) or compare off-root notes against the same
   code.
+- **The human touch is always on**: `m_touch` (one `brc::HumanTouch` per
+  engine, never reset) varies each strike's velocity (±6 %), level (±0.6 dB,
+  `out_gain` on the voice's output) and hit position (±0.05,
+  `brc::nudge_hit_pos` on the struck bank); ranges `kTouch*` in `constants.h`.
+  So two renders of a preset match only from the same history: a before /
+  after comparison must render both from a fresh unit (as `preset_probe
+  render` does), and `brachetti_check.sh` compares Brachetti with this unit
+  under the same calls (IDENTICAL).  `HumanTouch` starts at state 0 and seeds
+  itself, which keeps the synth object in `.bss` (`.data` 4).
 - **Per-sample code stays inline** (`force_inline` on the layers'
   `process()`).
 
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 20496 · .rodata 3516 · .data.rel.ro 84 · .data 4 · .bss 21296).
+  (shipped: .text 23604 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42432).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .` (needs
   qemu-user; not yet measured).
 

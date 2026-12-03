@@ -3,8 +3,8 @@
 `brachetti_kick` (`BrcKick` on the drumlogue) is one of the eight per-family
 units split out of the 40-preset original `brachetti` unit (now on the `original_brachetti` branch).  It holds the boom-
 oscillator kick drums: Kick2 (a kettledrum-bodied kick), 808Sub (a
-TR-808-style pitch-diving sub) and Kick (an acoustic bass drum), and nothing
-else.  README.md lists the presets and what every knob does.
+TR-808-style pitch-diving sub) and Kick (an acoustic bass drum), Boom (a
+cinematic sub drop, added after the split), and nothing else.  README.md lists the presets and what every knob does.
 
 ## Before changing anything
 
@@ -28,8 +28,8 @@ else.  README.md lists the presets and what every knob does.
 - **REFERENCE ANCHORS.**  LoadPreset captures each knob's shipped value into
   `m_anchor` through the same `knob::` function the mapping reads; every knob
   mapping is a function of the DELTA from it, built so the delta 0 gives
-  exactly the shipped sound (`knob_exp2(0)` is exactly 1.0 — `fasterpow2f(0)`
-  is not).  A new mapping must be anchored the same way, or the presets move.
+  exactly the shipped sound (`knob_exp2(0)` is exactly 1.0; `fastpow2f(0)`,
+  which it uses off the anchor, is 1.00002).  A new mapping must be anchored the same way, or the presets move.
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
   knobs (`../../brachetti_common/common_knobs.h`), the same on all twelve units;
   pages 3-6 are this family's.  `brc::ModalLayout`
@@ -79,13 +79,22 @@ else.  README.md lists the presets and what every knob does.
   must stay constant-initialised (it then loads from the ELF instead of being
   built at run time).  Check `arm_size.sh` after adding members or tables.
 - **Known difference:** re-selecting Kick while it rings (README).
+- **Boom (preset 3)** has no counterpart in the original: `run_equiv.sh` names
+  it and compares the other three.  It shares 808Sub's code path through
+  `dives_808()`; a change there reaches both, and 808Sub is approved on
+  hardware — check it with `run_equiv.sh` after any such change.  Boom's own
+  floor is its branch in `sweep_boom`.  Its strike is a `brc::Contact` (a
+  felt beater) with the exciter's mallet muted: the `Voicing` fields after
+  `boom_attack_inc` (`mallet_gain`, `contact_*`) — the original three ship
+  `mallet_gain` 1 and `contact_ms` 0, which skip both paths; keep them so.
+  After a voicing change re-run `preset_probe calib` and update `kOutTrim`.
 - Kick2's velocity → balance trade is scoped to Kick2 on purpose: 808Sub and
   Kick are approved on hardware as they stand.
 
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 17544 · .rodata 920 · .data.rel.ro 60 · .data 2064 · .bss 292).
+  (shipped: .text 21064 · .rodata 1244 · .data.rel.ro 96 · .data 4800 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

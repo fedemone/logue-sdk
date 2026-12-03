@@ -5,11 +5,13 @@
 // body, a metallic chirp and the onset ramp.
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       kSilence, wrap_phase
+//   constants.h      kSilence
+//   dsp_math.h       wrap_phase
 //   float_math.h     fastersinfullf
 //   modal_bank.h     ModalBank
 //   voice_base.h     VoiceBase
-//   voice_layers.h   Boom, MetalChirp, Onset, PitchEnv, Transient
+//   voice_layers.h   Boom, Contact, MetalChirp, Onset, PitchEnv, Transient
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/float_math.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -57,6 +59,7 @@ struct VoiceState : brc::VoiceBase {
     brc::Boom       boom;
     Thump           thump;
     brc::Transient  click;   // the beater click HitPos raises
+    brc::Contact    contact; // a beater's contact (Boom), idle on the original three
     bool            own_dive = false;   // Kick / Kick2: the boom follows the pitch envelope (shape_dive)
 
     void reset_for_strike() {
@@ -68,6 +71,7 @@ struct VoiceState : brc::VoiceBase {
         boom.reset();
         thump.reset();
         click.reset();
+        contact.reset();
         own_dive = false;
     }
 };

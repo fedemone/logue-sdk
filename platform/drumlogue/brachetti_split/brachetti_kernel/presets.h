@@ -49,7 +49,9 @@ static_assert(k_lastParamIndex == 22, "header.c declares 22 params");
 enum Preset : uint8_t {
     k_Timpani = 0,      // 0  -sample: Orchestral-Timpani-C.wav (239 Hz ± 20 Hz)
     k_Taiko,            // 1  -sample: Taiko-Hit.wav (1582 Hz ± 50 Hz)
-    kNumPresets         // 2  count
+    k_Odaiko,           // 2  added: the great taiko, Taiko's modes a fifth down, ringing ~2.5× longer
+    k_GranCassa,        // 3  added: concert bass drum, Timpani's modes 16 semitones down under a felt beater
+    kNumPresets         // 4  count
 };
 
 // What the Program knob shows: this family's own preset names, in this unit's
@@ -62,6 +64,8 @@ enum Preset : uint8_t {
 static const char* const kPresetNames[] = {
     "Timpni",   // slot 5 of the original's 40
     "Taiko",    // slot 7 of the original's 40
+    "Odaiko",   // added: cinematic low drum
+    "GrCassa",  // added: cinematic low drum
 };
 static_assert(sizeof(kPresetNames) / sizeof(kPresetNames[0]) == kNumPresets, "one name per preset");
 
@@ -87,7 +91,9 @@ static inline const char* preset_name(uint8_t idx) {
 static constexpr int16_t kPresetKnobs[kNumPresets][k_lastParamIndex] = {
     //  Prg Root    -  Vel  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Ptls  Dky  Rel  Mtr  Hit InHm TbRd Pnch NzMx NzFq
     {   0,  52,   0,   1,   0,1999,  71,   4, 360,  30,   0,  40,   2, 150,  18,  10,  36,   1,   0,   0,   1, 380},   // 0: Timpani
-    {   1,  41,   0,   1,   0,1999,  71,   5, 250,  45,   0,   0,   1, 120,  15,  10,  30,   0,  16,   0,  52, 800}    // 1: Taiko
+    {   1,  41,   0,   1,   0,1999,  71,   5, 250,  45,   0,   0,   1, 120,  15,  10,  30,   0,  16,   0,  52, 800},   // 1: Taiko
+    {   2,  34,   0,   1,   0,1999,  71,   5, 300,  40,   0,   0,   1, 160,  15,  10,  30,   0,  18,   0,  45, 600},   // 2: Odaiko
+    {   3,  36,   0,   1,   0,1999,  71,   4, 200,  20,   0,  40,   2, 170,  18,   5,  20,   1,  18,   0,  20, 200}    // 3: GrCassa
 };
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
@@ -116,9 +122,36 @@ static const brc::HostKnob kHostKnobs[] = {
     { k_paramVlMllRes, 0    },
 };
 
+// The added presets' recipes: the measured mode tables and recorded
+// transients of Timpani and Taiko (modal_drum_data.h), played lower, longer
+// and softer.  Their root_note stays the table's own (the transpose is the
+// preset's root column, as for a Pitch turn), and out_gain puts the raw
+// velocity-1.0 peak at the preset's root on ~0.95, as the two originals.
+//
+//  * Odaiko (root 34, A#1: the 87 Hz partial a fifth down, 58 Hz): the
+//    great taiko of a trailer hit.  Taiko's modes with a third of its
+//    decay_scale (tails ~2.5× longer), a slower bloom (the bigger head swells
+//    later), a heavier knock and a slower noise wedge for the long air.
+//  * GrCassa (root 36, C2: Timpani's 165 Hz partial 16 semitones down,
+//    66 Hz): the orchestral gran cassa.  Timpani's modes under a felt
+//    beater — a third of the knock, a 12 ms bloom — with a dark, slow noise
+//    wedge for the room-filling rumble Timpani ships without.  Only the
+//    table's first 100 modes (its 56 measured ones, 99.8 % of the energy,
+//    and the fill up to 4.4 kHz, 1.7 kHz once transposed): the rest of the
+//    fill moves no band by 1 dB here, and the full 280 put two full banks
+//    in a Program change between GrCassa and Timpani (~3,690 cycles per
+//    frame on unit_cycles.sh, above the 3,366 that once stopped the audio);
+//    at 100 it costs what Taiko → Timpani does (~2,900), and GrCassa
+//    alone half of Timpani.
+static const ModalDrumRecipe kOdaikoRecipe    = { kTaikoModes,    71, kTaikoTransient48,   3360, 0.11f, 0.36f,  2.5f, 28.0f, 0.12f, 0.10f, 1.6f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f };
+static const ModalDrumRecipe kGranCassaRecipe = { kTimpaniModes, 100, kTimpaniTransient48, 3360, 0.14f, 0.15f,  1.0f, 12.0f, 0.00f, 0.04f, 1.5f, 0.150000f, 0.007352f, 2.0f, 0.961f, 52.0f };
+
 // The kernel recipe behind each preset: the approved standalone renders
-// (105_timp_wedge / 110_taiko_wedge; see modal_drum_data.h).
+// (105_timp_wedge / 110_taiko_wedge; see modal_drum_data.h), then the added
+// presets' recipes above.
 static const ModalDrumRecipe* const kRecipes[kNumPresets] = {
     &kTimpaniRecipe,
-    &kTaikoRecipe
+    &kTaikoRecipe,
+    &kOdaikoRecipe,
+    &kGranCassaRecipe
 };

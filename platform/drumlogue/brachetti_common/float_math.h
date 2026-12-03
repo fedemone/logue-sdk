@@ -734,9 +734,16 @@ static inline float fast_pow2(float p) {
  */
 static inline __attribute__((optimize("Ofast"), always_inline))
 float fastpow2f(float p) {
+  // Mineiro's offset: truncation rounds toward zero, so for a negative p the
+  // fraction is counted from floor(p) and 1 is added back; for a positive p
+  // it is p's own fraction.  This copy used to add 1 for every p, which kept
+  // negative p right but made positive fractions up to 30 % high (+6.7 % at
+  // 0.1, +29.7 % at 0.5).  At p == 0 both offsets give 2^0 to within 2e-5;
+  // `<=` keeps 0 on the branch it always took, so no non-positive input moves.
+  float offset = (p <= 0.0f) ? 1.0f : 0.0f;
   float clipp = (p < -126) ? -126.0f : p;
   int w = clipp;
-  float z = clipp - w + 1.f;
+  float z = clipp - w + offset;
   union { uint32_t i; float f; } v = { (uint32_t) ( (1 << 23) *
       (clipp + 121.2740575f + 27.7280233f / (4.84252568f - z) - 1.49012907f * z)
       ) };

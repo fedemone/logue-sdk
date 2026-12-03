@@ -11,6 +11,8 @@
 //   NoiseGate   enveloped-LFO gate on the noise          snare noise
 //   GlideCurve  held, then S-shaped 1 → 0 bend envelope   tom world
 //   Punch       the transient shaper (the Punch knob)    all twelve
+//   Contact     a physical strike: force pulse, knock    kick (Boom)
+//   HumanTouch  per-strike velocity / level / hit jitter world
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cmath>
 #include <cstdint>
@@ -296,5 +298,156 @@ struct Punch {
 
 // The Punch knob's raw value (−100 .. 100) → the shaper's amount.
 inline float punch_amount(int32_t knob) { return clampf((float)knob * 0.01f, -1.0f, 1.0f); }
+
+// ── Contact: a physical strike ──────────────────────────────────────────────
+// What a beater or a stick sounds like as it meets a head.  The exciter's
+// mallet is an impulse through two one-poles: a spike well under a
+// millisecond with a flat spectrum, heard on its own as a digital tick.  A
+// real strike is a FORCE PULSE lasting the contact time — a felt beater 3-6
+// ms, a wrapped bachi 2-3 ms, a wooden stick 0.5-1.5 ms — whose spectrum
+// rolls off above ~1 / contact time, so a softer strike is a darker one by
+// itself.  The layer sounds that pulse three ways:
+//   thud    the pulse itself, its DC removed (40 Hz): the weight of the blow
+//   knock   a short two-pole ring the pulse strikes — the stick's wood, the
+//           beater's felt, the slap of skin — normalised so a pulse much
+//           shorter than its period rings it to `knock` × the pulse; a longer
+//           (softer) pulse rings it less, as it should
+//   grain   noise only while the two touch, shaped by the force and low-passed
+//           at 4 / contact time: the texture of skin and wood, with no hiss
+//           after the contact
+// The half-sine comes from a two-pole oscillator (no sinf per sample).  Idle
+// until trigger(); it stops itself once the knock and the DC blocker have
+// rung out.
+struct Contact {
+    uint32_t   n        = 0;      // samples since the strike
+    uint32_t   len      = 0;      // the pulse's length: the contact time
+    uint32_t   end      = 0;      // 0 = idle, else the sample the layer stops at
+    float      k        = 0.0f;   // the half-sine oscillator: 2 cos(π / len)
+    float      s1       = 0.0f;   // its last two values
+    float      s2       = 0.0f;
+    float      amp      = 0.0f;   // the pulse's peak
+    float      thud     = 0.0f;
+    float      dc       = 0.0f;   // DC blocker state
+    float      dc_a     = 0.0f;
+    float      knock_in = 0.0f;   // drive into the knock (0 = none)
+    Resonator2 knock    = {0.0f, 0.0f, 0.0f, 0.0f};
+    float      grain    = 0.0f;   // grain level, normalised for its low-pass
+    float      grain_lp = 0.0f;
+    float      grain_a  = 0.0f;
+
+    void reset() {
+        n = len = end = 0;
+        k = s1 = s2 = amp = thud = dc = dc_a = knock_in = grain = grain_lp = grain_a = 0.0f;
+        knock = {0.0f, 0.0f, 0.0f, 0.0f};
+    }
+
+    // amp: the pulse's peak; contact_ms: how long beater and head touch;
+    // thud / knock / grain: the three parts' levels (× amp); knock_hz and
+    // knock_ms: the knock's pitch and T60.  Exact math: once per strike.
+    //
+    // Exact cosf / sinf / expf where they set a coefficient that rings (the
+    // pulse oscillator, the knock's pole: a fast approximation there detunes
+    // or destabilises them); the fast versions where only a tone or a level
+    // is approximate (the grain's cutoff and its normalisation).  One division
+    // per strike: 1 / len, reused.
+    void trigger(float amp_, float contact_ms, float thud_, float knock_, float knock_hz,
+                 float knock_ms, float grain_) {
+        len = (uint32_t)fmaxf(kContactMinSamples, contact_ms * kMsToSec * kSampleRate);
+        const float inv_len = 1.0f / (float)len;
+        const float w = kPi * inv_len;
+        k  = 2.0f * cosf(w);
+        s1 = 0.0f;
+        s2 = -sinf(w);
+        amp  = amp_;
+        thud = thud_;
+        dc   = 0.0f;
+        dc_a = kContactDcCoef;
+        knock = {0.0f, 0.0f, 0.0f, 0.0f};
+        knock_in = 0.0f;
+        uint32_t tail = (uint32_t)(kContactDcTailSec * kSampleRate);
+        if (knock_ > 0.0f && knock_hz > 0.0f && knock_ms > 0.0f) {
+            const float hz = fminf(knock_hz, kNyquistGuard * kSampleRate);
+            knock.tune(hz, expf(kLn0001 / (knock_ms * kMsToSec * kSampleRate)));
+            knock_in = knock_ * sinf(phase_inc(hz)) * (0.5f * kPi) * inv_len;
+            const uint32_t ring = (uint32_t)(kContactRingTail * knock_ms * kMsToSec * kSampleRate);
+            if (ring > tail) tail = ring;
+        }
+        grain_lp = 0.0f;
+        grain_a  = one_pole_coeff_fast(kContactGrainHzMs / fmaxf(contact_ms, kContactMinMs));
+        grain    = grain_ * fasterSqrt((2.0f - grain_a) / grain_a) * kSqrt3;   // the low-passed noise back to unit RMS
+        n   = 0;
+        end = len + tail;
+    }
+
+    // How long a strike of velocity 0..1 touches the head, from the contact
+    // time of the hardest one: a softer strike is a longer one (×(1 +
+    // kContactSoftStretch) at the softest), so it is darker by itself.
+    static float contact_ms_at(float hardest_ms, float velocity) {
+        return hardest_ms * (1.0f + kContactSoftStretch * (1.0f - clampf(velocity, 0.0f, 1.0f)));
+    }
+
+    force_inline bool active() const { return end > 0; }
+
+    force_inline float process(FastNoise& noise) {
+        float f = 0.0f;
+        if (n < len) {
+            f = s1 * amp;
+            const float next = (k * s1) - s2;
+            s2 = s1;
+            s1 = next;
+        }
+        float out = thud * one_pole_hp(f, dc_a, dc);
+        if (knock_in != 0.0f) out += knock.ring(f * knock_in);
+        if (n < len && grain > 0.0f) out += one_pole_lp(noise.process(), grain_a, grain_lp) * f * grain;
+        if (++n >= end) end = 0;
+        return out;
+    }
+};
+
+// ── Human touch ─────────────────────────────────────────────────────────────
+// No two strikes by a person are the same: each lands a little harder or
+// softer, louder or quieter, nearer the rim or the centre.  A family draws
+// one Strike per NoteOn and applies it (the velocity before the exciter is
+// shaped, the level on the voice's output, the hit position with
+// nudge_hit_pos on the struck bank); the ranges are the family's.  The
+// offsets are triangular (two uniform draws averaged): small deviations are
+// common, the extremes rare, as with a player.
+// One generator per ENGINE, not per voice: per-voice generators seeded alike
+// would repeat the same offsets on consecutive strikes.  It is never reset: a
+// fresh unit renders the same every time (the checks compare renders), and a
+// performance does not repeat itself from one play to the next.
+// The state starts at 0 and seeds itself on the first draw (xorshift32 never
+// returns to 0 from a non-zero seed): a zero default keeps a unit's synth
+// object in .bss, where a non-zero one would move all of it into .data.
+struct HumanTouch {
+    uint32_t state = 0;   // 0 = not seeded yet (see above)
+
+    struct Strike {
+        float vel;    // × the strike velocity
+        float gain;   // × the voice's level
+        float hit;    // HitPos offset (0.98 = the knob's whole travel to the rim)
+    };
+
+    // A uniform number in [-1, 1).
+    float uniform() {
+        if (state == 0) state = kHumanTouchSeed;
+        return (float)(xorshift32(state) >> 8) * kInvHalfU24 - 1.0f;
+    }
+    // Triangular in (-1, 1): most draws near 0.
+    float triangular() { return 0.5f * (uniform() + uniform()); }
+
+    // One strike: velocity within ±vel_range (a fraction), level within
+    // ±gain_db, hit position within ±hit_range.  The level's 2^x is
+    // exp2_near0 (dsp_math.h): fast, and unlike the fast library versions not
+    // biased, so the level stays zero-mean (gain_db up to 1.5 dB keeps it
+    // inside its |x| <= 0.25).
+    Strike roll(float vel_range, float gain_db, float hit_range) {
+        Strike s;
+        s.vel  = 1.0f + vel_range * triangular();
+        s.gain = exp2_near0(gain_db * kInvDbPerDoubling * triangular());
+        s.hit  = hit_range * triangular();
+        return s;
+    }
+};
 
 }  // namespace brc

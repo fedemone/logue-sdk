@@ -16,13 +16,13 @@
 //              shell's two resonances                        (shekere, rainstick)
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       kLn0001, kSampleRate, kSilence
+//   constants.h      kLn0001, kSampleRate, kSilence
 //   modal_bank.h     ModalBank
 //   noise.h          FastNoise
 //   small_filters.h  Resonator2, one_pole_lp
 //   voice_base.h     VoiceBase
 //   voice_layers.h   GlideCurve, Onset
-#include "../../brachetti_common/dsp_math.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/modal_bank.h"
 #include "../../brachetti_common/noise.h"
 #include "../../brachetti_common/small_filters.h"
@@ -250,6 +250,7 @@ struct VoiceState : brc::VoiceBase {
     world::Buzz      buzz;
     world::Jingles   jingles;
     world::Particles particles;
+    float            out_gain = 0.0f;   // the bus gain × this strike's human-touch level
 
     bool layers_active() const {
         return friction.active() || wire.active() || buzz.active() || jingles.active() || particles.active();
