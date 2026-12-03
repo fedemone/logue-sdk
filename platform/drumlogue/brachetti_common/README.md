@@ -73,7 +73,7 @@ clamps, the contact layer's, the human touch's).
 | `kSilence` | 1e-5: below this a layer counts as finished | kick, plate, world, lippa, pizzico, cordiera; library |
 | `clampf(x, lo, hi)` | clamp, as `fmaxf(lo, fminf(hi, x))` | kick, tom, kernel, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `or_default(value, unset, fallback)` | a voicing-table value, or the fallback when the table leaves it unset (below `unset`) | snare, plate, lippa, pizzico, cordiera |
-| `knob_exp2(x)` | 2^x for anchored knob curves: `fasterpow2f`, but exactly 1.0 at 0 | all twelve; library |
+| `knob_exp2(x)` | 2^x for anchored knob curves: `fastpow2f` (under 0.007 %, unbiased), but exactly 1.0 at 0 | all twelve; library |
 | `env_mul(tau, sr)` | per-sample multiplier of a geometric envelope with time constant tau (exact `expf`) | cymbal; library |
 | `phase_inc(hz)` | radians per sample of an oscillator at hz | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `wrap_phase(phase)` | keep a phase inside one turn | kick; library |
@@ -290,7 +290,7 @@ precomputed inverses.  The rules below are this library's own.
 - **REFERENCE ANCHORS.**  A preset captures its shipped knob values through
   the same `knob::` functions the live mappings read, and every mapping is a
   function of the delta from them, exact at delta 0 (`knob_exp2(0)` is exactly
-  1.0; `fasterpow2f(0)` is not).  (The original clamped the HitPos anchor to
+  1.0; `fastpow2f(0)` is 1.00002).  (The original clamped the HitPos anchor to
   0..1 while the knob is bipolar; every shipped row is >= 0, so the two agree.)
 - **Exact math for coefficients.**  Tuning and decay coefficients use exact
   `expf` / `cosf` / `exp2f`: the `faster*` approximations in `float_math.h`

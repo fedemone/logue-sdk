@@ -66,7 +66,7 @@ functions where it can.
   | function | error | consequence |
   |---|---|---|
   | `fasterpow2f` | 2.7-3.0 % LOW for \|x\| ≤ 0.05 (≈ −0.25 dB), ±2-3 % elsewhere | a zero-mean random level through it comes out quieter on average |
-  | `fastpow2f` | +6.7 % at 0.1, +29.7 % at 0.5 (positive fractions), ~0 for negative x | unusable for positive fractional exponents |
+  | `fastpow2f` | under 0.007 % worst, −0.002 % mean over [−10, 10]; 1.00002 at 0 | unbiased: the choice for a knob curve (one division, so per strike or per block, not per sample).  Until this round it added Mineiro's offset for every x and was up to 30 % high for positive fractions (+6.7 % at 0.1, +29.7 % at 0.5); the fix left every non-positive input bit-identical |
   | `fasterSqrt` | a few % (one bit-shift estimate) | fine for a rough level normalisation |
   | `Q_rsqrt` | reinterprets a float through `long` (8 bytes on the 64-bit host) | undefined behaviour, garbage in host builds: do not use |
 
@@ -165,12 +165,13 @@ unit by unit:
    branches that carry voicing values in code (BrcKick's `shape_dive`: 87
    Hz, 0.0006 …).  The eight split units must stay IDENTICAL to the original
    (`run_equiv.sh`) and Brachetti to them (`brachetti_check.sh`).
-3. **`knob_exp2`** uses `fasterpow2f`, which is ~3 % low just off zero: a
-   one-step knob turn off a preset's anchor drops ~0.25 dB more than the
-   curve intends.  Fixing it changes every unit's knob response, so it needs
-   a decision and a listening pass, not a refactor.
-4. **`float_math.h`**: `fastpow2f`'s positive-fraction error, `Q_rsqrt`'s
-   `long`.
+3. **Done: `knob_exp2`** now uses the repaired `fastpow2f` instead of
+   `fasterpow2f` (~3 % low just off zero, up to 3.9 % elsewhere): the shipped
+   presets are unchanged (the anchor is exact), every knob position off an
+   anchor moved by up to 3.9 % toward its intended curve.  Still to do: a
+   listening pass on hardware.
+4. **`float_math.h`**: done for `fastpow2f`'s positive-fraction error (all
+   nine copies); left: `Q_rsqrt`'s `long`.
 5. **NeonLabirinto**: the older routing comparisons still written as numbers
    (`pillar_ == 1`) → `k_pillar_*`; the blend rails (`0.0001f`, `0.9999f`).
 6. **The units with a `constants.h` already** (EffeMD, OmniPress,

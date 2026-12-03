@@ -27,8 +27,8 @@ and nothing else.  README.md lists the presets and what every knob does.
 - **REFERENCE ANCHORS.**  LoadPreset captures each knob's shipped value into
   `m_anchor` through the same `knob::` function the mapping reads; every knob
   mapping is a function of the DELTA from it, built so the delta 0 gives
-  exactly the shipped sound (`knob_exp2(0)` is exactly 1.0 — `fasterpow2f(0)`
-  is not).  A new mapping must be anchored the same way, or the presets move.
+  exactly the shipped sound (`knob_exp2(0)` is exactly 1.0; `fastpow2f(0)`,
+  which it uses off the anchor, is 1.00002).  A new mapping must be anchored the same way, or the presets move.
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
   knobs (`../../brachetti_common/common_knobs.h`: `brc::CommonKnobs` handles
   them), the same on all twelve units; the pages after them are this family's.
