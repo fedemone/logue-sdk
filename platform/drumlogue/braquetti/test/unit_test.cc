@@ -535,7 +535,7 @@ int main() {
         unit_gate_off();
         render(200);
 
-        // The files: the folder's Braquetti subfolder first, then the folder.
+        // The files, in the folder itself; a subfolder is not read.
         char tmpl[] = "/tmp/brq_patterns_XXXXXX";
         const std::string dir = mkdtemp(tmpl) ? tmpl : "";
         const std::string sub = dir + "/Braquetti";
@@ -546,18 +546,19 @@ int main() {
             text_of[i] = slurp(repo + std::to_string(i) + ".json");
             CHECK(text_of[i] == kTestPatternText[i], "patterns/braquetti_pattern_%d.json is test_patterns.h's text", i);
         }
-        spit(sub + "/braquetti_pattern_0.json", text_of[0]);
+        spit(dir + "/braquetti_pattern_0.json", text_of[0]);
         spit(dir + "/braquetti_pattern_1.json", text_of[1]);
-        spit(sub + "/braquetti_pattern_2.json",
+        spit(dir + "/braquetti_pattern_2.json",
              replaced(replaced(text_of[0], "\"number\": 0", "\"number\": 2"), "\"TblrBel\"", "\"Tubular\""));
         spit(dir + "/braquetti_pattern_3.json", replaced(text_of[3], "\"number\": 3", "\"number\": 5"));
         const std::string four = replaced(text_of[1], "\"number\": 1", "\"number\": 4");
         spit(sub + "/braquetti_pattern_4.json", replaced(four, "\"name\": \"Timpni\"", "\"name\": \"Sub\""));
         spit(dir + "/braquetti_pattern_4.json", replaced(four, "\"name\": \"Timpni\"", "\"name\": \"Root\""));
-        spit(sub + "/braquetti_pattern_5.json", std::string(9000, ' ') + text_of[0]);
-        spit(sub + "/braquetti_pattern_6.json", "{");
+        spit(dir + "/braquetti_pattern_5.json", std::string(9000, ' ') + text_of[0]);
+        spit(dir + "/braquetti_pattern_6.json", "{");
+        spit(sub + "/braquetti_pattern_7.json", text_of[0]);   // in the subfolder only
         braquetti_test_read_patterns(dir.c_str());
-        const char* const files[] = {"BarCrd", "Timpni", "Bad2 ins", "Bad3 num", "Sub", "Bad5 big", "Bad6 jsn", "Empty 7"};
+        const char* const files[] = {"BarCrd", "Timpni", "Bad2 ins", "Bad3 num", "Root", "Bad5 big", "Bad6 jsn", "Empty 7"};
         for (int x = 0; x < 8; ++x)
             CHECK(unit_get_preset_name(uint8_t(9 + x)) && std::string(unit_get_preset_name(uint8_t(9 + x))) == files[x],
                   "file preset %d: %s (want %s)", x, unit_get_preset_name(uint8_t(9 + x)), files[x]);
@@ -570,7 +571,7 @@ int main() {
         load_preset(6);
         const std::string timpani = panel_pattern();
         load_preset(10);
-        CHECK(panel_pattern() == timpani, "braquetti_pattern_1.json (in the folder above) is T-Timpni");
+        CHECK(panel_pattern() == timpani, "braquetti_pattern_1.json is T-Timpni");
         // A bad file changes nothing; a Pause keeps the lanes; an empty one clears the steps.
         load_preset(11);
         CHECK(panel_pattern() == timpani && unit_get_preset_index() == 11, "a bad file changes nothing");
@@ -585,11 +586,8 @@ int main() {
               text(P_FAMILY) == "Cymbal", "Empty 7 clears the steps, the families stay: %s | %s", a.c_str(), b.c_str());
         view(V_LANE_A);
         load_preset(0);
-        for (const char* f : {"/braquetti_pattern_0.json", "/braquetti_pattern_2.json", "/braquetti_pattern_4.json",
-                              "/braquetti_pattern_5.json", "/braquetti_pattern_6.json"})
-            unlink((sub + f).c_str());
-        for (const char* f : {"/braquetti_pattern_1.json", "/braquetti_pattern_3.json", "/braquetti_pattern_4.json"})
-            unlink((dir + f).c_str());
+        for (const char* f : {"/braquetti_pattern_4.json", "/braquetti_pattern_7.json"}) unlink((sub + f).c_str());
+        for (int x = 0; x < 7; ++x) unlink((dir + "/braquetti_pattern_" + std::to_string(x) + ".json").c_str());
         rmdir(sub.c_str());
         rmdir(dir.c_str());
     }

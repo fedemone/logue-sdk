@@ -99,7 +99,7 @@ int main() {
     CHECK(audio.find('/') != std::string::npos && audio.size() <= 8, "audio: %s", audio.c_str());
     // Page 3: the clicks delivered, the events (Play, Stop, a gate, Stop, the
     // audio starting, two clicks, the write).
-    CHECK(text(P_KNOBS) == "n2 1>0" && text(P_EVENTS) == "PSGSAKKW", "page 3: %s %s", text(P_KNOBS).c_str(),
+    CHECK(text(P_KNOBS) == "n2 1>0" && text(P_EVENTS) == "SAKKW", "page 3: %s %s", text(P_KNOBS).c_str(),
           text(P_EVENTS).c_str());
 
     // Read it back: Read? then Read!  Two files in the subfolder.

@@ -2,6 +2,17 @@
 
 > **Disclaimer:** SeqProbe is an unofficial, independently developed test unit, not affiliated with or supported by KORG. Provided "as is" with no guarantee of correct operation; the developer(s) and distributor(s) accept no liability for any damage, defect, or problem resulting from its use. See the [repository disclaimer](../../../README.md#disclaimer) for full terms.
 
+> **Status: finished.**  SeqProbe's two hardware runs answered every
+> question below; the answers are findings 1–10 in
+> [Braquetti's PLAN.md](../braquetti/PLAN.md#what-the-drumlogue-does-seqprobe),
+> and Braquetti is built on them.  It is not needed for any test now: if it
+> is still on your drumlogue, delete it from `Units/Synths/` and its
+> `seqprobe-save.txt` from `Programs/`.  It stays here as a reference: its
+> install steps (below) are the ones the other units point to, and its code
+> is a starting point for a new probe.  One answer has moved on since:
+> files are not limited to boot ([FileProbe](../file_probe/README.md)
+> wrote and read them while the drumlogue ran).
+
 SeqProbe is a synth unit that makes almost no music.  It answers, on the
 drumlogue, the questions the SDK documentation leaves open and the planned
 parallel sequencer depends on:
@@ -22,8 +33,9 @@ layout: 3 lanes, and each knob shows one step's real content.
 
 ## Files: at boot only
 
-The drumlogue allows file handling only before the sequencer and the synths
-start.  SeqProbe touches files in one place, called from `unit_init` only, and
+(Written before FileProbe, which showed that a unit can write and read
+files while the drumlogue runs.)  The drumlogue was believed to allow file
+handling only before the sequencer and the synths start.  SeqProbe touches files in one place, called from `unit_init` only, and
 only when that runs at boot: the first `unit_init` since power-on, within 60 s
 of the system starting.  A later one (the unit selected while the drumlogue
 runs) touches nothing, and **Files** shows `late`.

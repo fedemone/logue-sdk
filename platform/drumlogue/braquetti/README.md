@@ -229,8 +229,11 @@ A pattern file holds one pattern: both lanes, every step, the Fill switch.
 Braquetti reads up to eight of them, `braquetti_pattern_0.json` …
 `braquetti_pattern_7.json`, as presets 9–16.
 
-- **Where**: in `Programs/Braquetti/` on the drumlogue (make the folder over
-  USB); a file not there is looked for in `Programs/`.
+- **Where**: straight in `Programs/` on the drumlogue, next to its
+  programs.  Not in a subfolder: the drumlogue does not keep a subfolder of
+  `Programs` in step with what USB shows (a folder made over USB was not
+  there for the unit, and was gone at the next look:
+  [FileProbe's results](../file_probe/README.md#results-fileprobe-11-on-the-drumlogue)).
 - **When**: when Braquetti loads, at power-on or when you choose it for the
   Multi part.  After copying or editing files, restart the drumlogue.
 - **How to make one**: with a text editor.  The repository's
@@ -307,11 +310,12 @@ nothing.  Fix the file on a computer and restart.
 ## What it does not do yet
 
 - **Saving patterns.**  Pattern files are read (presets 9–16), not
-  written yet.  The Pattern and Action knobs (page 6: browse by name, load,
-  save) come once [FileProbe](../file_probe/README.md) has shown whether a
-  unit can write files while the drumlogue runs ([PLAN.md](PLAN.md),
-  "Keeping a pattern").  Until then, edits made with the knobs are lost at
-  power-off; write a pattern you want to keep as a file.
+  written yet.  [FileProbe](../file_probe/README.md) showed a unit can
+  write and read files at any time, stopped or playing, without disturbing
+  the audio, so the Pattern and Action knobs (page 6: browse by name, load,
+  save) are next ([PLAN.md](PLAN.md), "Keeping a pattern").  Until then,
+  edits made with the knobs are lost at power-off; write a pattern you
+  want to keep as a file.
 - **No song mode.**  It depends on keeping patterns.
 
 ## The CPU meter (page 6)
@@ -326,11 +330,9 @@ is entered, so **turn CPU to read the meter again** (it edits nothing).
 | Limit | the CPU budget the lanes may use, 50–100 % (100 % = 1,800 on the model's scale), and `L`: audio blocks that started more than half a block late since Stop, a sign the drumlogue fell behind | `100% L0` |
 
 CPU shows `stalled` if the audio thread stops calling Braquetti, `noclk`
-without the clock, `NaN n` after the safety net acted.  With the sequencer
-stopped, the drumlogue seems not to call a unit's audio at all (FileProbe's
-tone was silent then), so `stalled` while stopped is normal: read the meter
-while playing.  Stop zeroes the
-heaviest block and `L`.  Lowering the Limit checks every step again: steps
+without the clock, `NaN n` after the safety net acted.  (The drumlogue
+calls a unit's audio with the sequencer stopped too, as FileProbe showed,
+so `stalled` is never normal.)  Stop zeroes the heaviest block and `L`.  Lowering the Limit checks every step again: steps
 are refused until the pattern fits, and come back when it is raised.
 
 ## The next hardware test
@@ -344,22 +346,19 @@ patterns come as presets: no step to set by hand.
 | File (from this repository) | To, on the drumlogue |
 |---|---|
 | `braquetti.drmlgunit` (the build's product) | `Units/Synths/` |
-| `file_probe.drmlgunit` ([FileProbe](../file_probe/README.md)) | `Units/Synths/` |
-| `patterns/braquetti_pattern_0.json` … `_3.json` | `Programs/Braquetti/` (make the folder) |
+| `patterns/braquetti_pattern_0.json` … `_3.json` | `Programs/`, straight in (not in a subfolder) |
 
-Then restart the drumlogue.
+Then restart the drumlogue.  (FileProbe's test is done:
+[its results](../file_probe/README.md#results-fileprobe-11-on-the-drumlogue).)
 
-**First, FileProbe**: its runs ([its README](../file_probe/README.md#the-test)).
-They decide how Braquetti's Load and Save will work.  Its Result counts the
-folder's entries: in `Prg/Braq` the four pattern files count too.
-
-**Then Braquetti**: select it on the Multi part with the sequencer stopped,
+**Braquetti**: select it on the Multi part with the sequencer stopped,
 and set the Multi part up ([above](#setting-it-up): a trig on all 16
 steps, an accent on step 1).  The preset menu should show `T-BarCrd` …
 `T-Poly`, then `BarCrd`, `Timpni`, `Ratch3`, `Poly` (the files) and
 `Empty 4` … `Empty 7`.  If presets 9–12 show `Empty 0` … `Empty 3`,
-Braquetti did not find the files: note it, check the folder's name, and run
-the rest on the `T-` presets.
+Braquetti did not find the files: note it, check they are straight in
+`Programs/` and named `braquetti_pattern_0.json` …, and run the rest on the
+`T-` presets.
 
 Use the same pattern on the drumlogue's own parts for every run, and run
 each with them muted, then playing.
@@ -388,12 +387,9 @@ Per run, note CPU (`average/peak`: turn the CPU knob to read it again),
 Limit's `L`, any click, and whether and when the audio stopped.  If it
 stops, read CPU and Limit straight away.
 
-**Files to check afterwards.**  Braquetti writes nothing.  FileProbe writes
-`Programs/braquetti_probe.json`, `Programs/Braquetti/braquetti_probe.json`
-and, when it is in the power-on program,
-`Programs/Braquetti/braquetti_probe_boot.json`.  Look at them over USB
-(FileProbe's run 8), send what they hold if anything looks odd, then delete
-them; keep the pattern files.
+**Files.**  Braquetti writes nothing.  Over USB, delete what the probes
+left in `Programs/`: `braquetti_probe.json` (FileProbe) and
+`seqprobe-save.txt` (SeqProbe); keep the pattern files.
 
 ## CPU (the model)
 
@@ -471,7 +467,7 @@ Tone/Lvl, CPU and Limit.
 | `header.c` | The knobs and presets |
 | `pattern_file.h` | Pattern files: the reader (by names, with the reason for a refusal) and the writer |
 | `test_patterns.h` | The four built-in test patterns, as text: generated, the same as `patterns/` |
-| `patterns/` | The test patterns as files, `braquetti_pattern_0.json` … `_3.json`, for the drumlogue's `Programs/Braquetti` |
+| `patterns/` | The test patterns as files, `braquetti_pattern_0.json` … `_3.json`, for the drumlogue's `Programs` folder |
 | `seq_core.h` | The sequencer: two lanes, their steps (instrument, level, occurrence), Slots and passes, the views, one family per lane, refused steps, the overview, the guard against program loads, the clock and the start pause |
 | `limits.h` | What each instrument costs, the budget and the Limit, the step rules |
 | `catalog.h` | The families and instruments, read from Brachetti's family table (which brings Brachetti's engines in) |
@@ -539,7 +535,7 @@ ARM=1 test/run_tests.sh    # ARM build (the SDK's flags), under qemu-arm
   - the start pause (preset 2: the first hit 32 trigs in);
   - the pattern presets: the four tests load with nothing refused; `T-Poly`
     as the panel shows it, and its first trig; `T-Ratch3`'s six hits in a
-    step; the files from a folder (its `Braquetti` subfolder first), each
+    step; the files from a folder (not from a subfolder of it), each
     `patterns/` file the same text as its `T-` preset and loading the same;
     a bad instrument, a wrong number, a file too big, broken JSON, a
     missing file; a bad file changing nothing, a Pause keeping the lanes,

@@ -21,13 +21,14 @@ carefully:
 - it touches two files only: `braquetti_probe.json` and, at boot,
   `Braquetti/braquetti_probe_boot.json`, in `Programs`.
 
-**What the first try showed:** with the sequencer stopped, FileProbe's tone
-is silent, so the drumlogue apparently does not run a synth unit's audio
-while it is stopped, and Write and Read seemed to do nothing.  This build
-says what happens instead of guessing: `Audio` shows `no audio` while the
-drumlogue is not calling the unit's audio, and page 3 shows whether the
-Action's clicks reached the unit, and when.  It also no longer misses a
-fast turn (below).
+**Answered.**  FileProbe 1.1 ran on the drumlogue: a unit can write and
+read files while the drumlogue runs, stopped and playing, without
+disturbing the audio, but only straight in `Programs` ([Results](#results-fileprobe-11-on-the-drumlogue)).
+
+(The first try, with FileProbe 1.0: with the sequencer stopped, the tone
+was not heard and Write and Read did not seem to work.  1.1 added `no
+audio` and page 3, to say what happens, and stopped missing a fast turn of
+Action.  Stopped, its audio did run and its clicks did arrive.)
 
 ## The knobs
 
@@ -72,8 +73,8 @@ fast turn (below).
   one: `n3 1>0` is three clicks, the last from `Write?` to `Write!`.  `n0`:
   none arrived.  `n3 brst`: the last one came together with another knob,
   so it was taken for a program load and ignored.
-- **Events** (page 3): the last eight things that happened, oldest first,
-  one letter each:
+- **Events** (page 3): the last five things that happened, oldest first,
+  one letter each (the panel cuts more capital letters short):
 
   | Letter | |
   |---|---|
@@ -87,8 +88,8 @@ fast turn (below).
   | `B` | an Action click ignored as a program load |
 
   `SSKKW`: stopped, two clicks arrived and the write ran while stopped.
-  `SSPAGKKW`: the clicks arrived only after Play, once the audio ran.
-  `SS` with no `K`: the clicks never arrived.
+  `PAGKW`: the clicks arrived only after Play, once the audio ran.
+  No `K`: the clicks never arrived.
 
 ## Build and install
 
@@ -127,6 +128,48 @@ other parts as you usually play, Tone `On`.
 | 8 | — | — | Over USB: look in `Programs` and `Programs/Braquetti` | the files are there; the drumlogue's program list shows nothing odd |
 
 Also note Boot (page 2).
+
+## Results (FileProbe 1.1 on the drumlogue)
+
+Pattern files had been copied over USB into `Programs/Braquetti` before
+the run.  The tone was on for run 1, off after.
+
+| Run | Sequencer | Folder | Did | Result | Audio | Time | Knobs, Events |
+|---|---|---|---|---|---|---|---|
+| 1 | stopped | `Programs` | Read | `R#2 f81` (an earlier write; 81 entries) | 1.4/1.5 | 6.8 ms | `n4 3>4`, `BSPAK…` |
+| 2 | stopped | `Prg/Braq` | Write | `W ok #1` | 1.5/1.5 | 13.5 ms | `n8 1>0`, `KKRKK…` |
+| 3 | playing | `Prg/Braq` | Write | `W ok #2` | 1.6/1.6 | 18.7 ms | `n15 1>0`, `GKGKG…` |
+| 4 | playing | `Programs` | Write, Read | `R#3 f81` | 1.5/1.6 | | `n24 3>4`; no dropout |
+| 5 | playing | `Prg/Braq` | Write, Read | `R#4 f2` | 1.6/1.6 | 5.5 ms | `n33 3>4`; no dropout |
+| 6 | playing | `Prg/Braq` | Write ten times | `W ok #14` | 1.6/1.6 | 20.2 ms | `n98 1>2`; no dropout |
+| 7 | after power off and on | both | Read | `Programs`: `R#3 f81`; `Prg/Braq`: `R#2 f1` | | | `n13 4>3`, `RKKKK…` |
+| 8 | over USB | | looked | `Programs/Braquetti` is gone; `Programs` holds `braquetti_probe.json` (and SeqProbe's `seqprobe-save.txt`) | | | |
+
+What it shows:
+- **Files work while the drumlogue runs**, stopped and playing: every write
+  read back the same, every read found its file, in 5–20 ms.
+- **The audio is not disturbed**: the longest gap between audio blocks
+  during the file work, 1.4–1.6 ms, is the same as in a normal second (a
+  block is 1.33 ms), and no dropout was heard.
+- **Stopped, the unit runs**: its audio blocks came (Audio showed gaps,
+  not `no audio`) and its clicks arrived (run 2 wrote while stopped).  When
+  the unit loads, the drumlogue sets every knob (`B`: Action ignored as part
+  of that), then sends Stop and Play (`S`, `P`), then starts the audio
+  (`A`), before anything plays.  FileProbe 1.0's silence while stopped was
+  its own click handling, fixed in 1.1.
+- **`Programs` works**: the file there kept write #3 through a power cycle,
+  and shows over USB.
+- **A subfolder does not**: the unit wrote and read `Programs/Braquetti`
+  within the session, but the four pattern files copied into it over USB
+  were not there for the unit (`f2`: only FileProbe's two files), after a
+  power cycle it held an older write (#2, one entry) instead of #14, and
+  over USB the folder was gone.  What USB shows and what the unit sees are
+  not kept in step below `Programs`.
+- **The panel cuts eight capital letters to five and `..`** (`BSPAK..`):
+  Events now shows the newest five.
+
+So: Braquetti loads and saves at any time, sequencer stopped or playing,
+with no `Stop seq`, and its pattern files go straight into `Programs`.
 
 ## What the answers decide
 

@@ -7,7 +7,7 @@ occurrence (when and how it plays).  The sequencer follows the drumlogue's
 own sequencer through the Multi-engine part's gates.
 
 This file holds what the hardware showed (SeqProbe, two runs; Braquetti,
-two), the design that follows from it, what is done and what is missing.
+two; FileProbe, two), the design that follows from it, what is done and what is missing.
 [README.md](README.md) is the user guide of the two-lane build, built and
 host-tested, not yet run on a drumlogue.
 
@@ -19,7 +19,7 @@ host-tested, not yet run on a drumlogue.
 | Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; velocity and Punch per step; Decay and Tone per lane; ratchets and the flam's grace timed from the step measured between trigs | Listening on the drumlogue |
 | CPU | Every instrument's cost measured; a budget across the lanes; the step rules (Timpani alone, four in a row, the pair within the budget, no ornament on a Timpani, across two Slots); one strike per block; the Limit; a CPU meter timed on the drumlogue; a NaN guard | A hardware run that stays up, read on the meter (README.md, "The next hardware test") |
 | Display | Every text within 8 characters; the overview (four bitmaps of both lanes, `-DBRQ_OVERVIEW`) | — |
-| Patterns | FileProbe, the test of files while the drumlogue runs (built, host-tested); pattern files read when the unit loads, as presets 9–16 (`pattern_file.h`: the format, a reader with reasons, a writer); four built-in test patterns as presets 5–8, the same text as `patterns/*.json` | FileProbe's hardware run; the Pattern and Action knobs (browse by name, load, save, `Stop seq`); song mode |
+| Patterns | FileProbe on the drumlogue: files can be written and read at any time, stopped or playing, without disturbing the audio, straight in `Programs` (findings 17–21); pattern files read when the unit loads, as presets 9–16 (`pattern_file.h`: the format, a reader with reasons, a writer); four built-in test patterns as presets 5–8, the same text as `patterns/*.json` | The Pattern and Action knobs (browse by name, load, save); song mode |
 | Hardware | The three-lane build loads, plays in time, its knobs work (findings 11, 16) | The two-lane build on the drumlogue |
 
 ## What the drumlogue does (SeqProbe)
@@ -86,11 +86,18 @@ at most four in a row, a step within the budget), at 120 BPM.
 | 15 | Bar: Marmba on 1–4, TblrBel on 7.  Cordiera: Tabor on 5, Daf on 7, TomBuzz on 8, Marranz on 9, Tabor on 10 and 11, MbiraBz on 12.  Snare: a snare on 15 of the 16 steps, changing instrument on most (AcSnre, BrshSnr, MrchSnr, CajBass, RimShot, CajSlap).  The audio stopped after a few seconds | Not explained by the CPU model (below) |
 | 16 | Lane A's Family knob showed `!!!` on Snare and Noise before anything was placed | As designed: lanes B and C start on them (one family per lane) |
 
-## What FileProbe showed (first try)
+## What FileProbe showed
+
+Its run sheet and every reading are in
+[its README](../file_probe/README.md#results-fileprobe-11-on-the-drumlogue).
 
 | # | Seen | Consequence |
 |---|---|---|
-| 17 | With the sequencer stopped, FileProbe's tone was silent, and Write and Read did not seem to work | The drumlogue apparently stops calling a synth unit's audio while stopped; perhaps its knobs too.  FileProbe 1.1 shows it (`no audio`; page 3: the Action's clicks received, and the events around them), and acts on a fast turn that skips `Write?` (1.0 acted only on the single click `Write?` → `Write!`, and took two quick sets of the Action for a program load).  If knobs reach a unit only while it plays, Braquetti's Load and Save work while playing (`Play seq` while stopped, the reverse of `Stop seq`).  Braquetti's CPU meter shows `stalled` while stopped |
+| 17 | FileProbe 1.0, first try: with the sequencer stopped, its tone was not heard, and Write and Read did not seem to work | 1.0 acted only on the single click `Write?` → `Write!`, and took two quick sets of the Action for a program load: a fast turn did nothing.  1.1 acts on arriving at `Write!` however fast, and shows what reaches the unit (`no audio`; page 3: the clicks, the events).  Braquetti's Action knob acts the same way: arriving at `Saved` or `Loaded` |
+| 18 | FileProbe 1.1: writes (a temporary file, flushed, renamed) and reads work stopped and playing, in 5–20 ms; the longest gap between audio blocks during the file work stays 1.4–1.6 ms, as in a normal second; no dropout heard, ten writes in a row included | Braquetti loads and saves at any time, from the knob thread.  No `Stop seq` |
+| 19 | Stopped, the unit's audio runs (Audio measured gaps, never `no audio`) and its knobs arrive (a write ran while stopped).  When the unit loads, the drumlogue sets every knob, sends a reset and a resume, then starts the audio (Events `BSPA`) | The CPU meter works stopped too.  A program load at boot reaches the unit as the burst the restore guard expects |
+| 20 | `Programs` is shared with USB and kept: a file there kept its contents through a power cycle and shows over USB.  `Programs/Braquetti` is not: files copied into it over USB were not there for the unit, the unit's own writes there were not all kept through a power cycle (write #2 instead of #14), and over USB the folder was gone | Pattern files go straight into `Programs`.  Braquetti reads only there |
+| 21 | The panel cuts a text of eight capital letters to five and `..` (`BSPAK..`); eight narrower characters (`W ok #14`) show whole | Texts of capitals stay within five; Braquetti's texts are mostly lower case (watch for `..` in the next test) |
 
 **The CPU model does not explain 14 and 15.**  Measured as the build
 played them (`cpu_cycles.sh`, `cpu_blocks.sh`), against the first run's
@@ -407,18 +414,14 @@ editor:
   | 3 | `Load?` | |
   | 4 | `Loaded` | reached from `Load?`: loads the pattern shown; an empty one (`X*`) clears both lanes |
 
-  Only the one-click step `Save?` → `Saved` or `Load?` → `Loaded` acts; a
-  jump does not, and a program load never does.  To act again, turn back
-  to `Save?` or `Load?` and on again.
-- **While the sequencer plays**, if files cannot be touched then (FileProbe
-  decides, below), the Action knob shows `Stop seq` instead of acting: stop
-  the sequencer first.  The panel shows 8 characters; the user guide spells
-  it out.
+  Arriving at `Saved` or `Loaded` acts, one click at a time or in a fast
+  turn that skips `Save?` (finding 17); a program load never does.  To act
+  again, turn back to `--` and on again.
+- **Stopped or playing**: both work (finding 18), so no `Stop seq`.
 - No Clear knob: loading an empty pattern clears (the user guide says so).
 
-**The folder**: `Programs/Braquetti/` (made on the first save), if
-FileProbe shows a subfolder works; else straight in `Programs/`, where
-files are known to work.
+**The folder**: straight in `Programs/`, next to the drumlogue's programs
+(finding 20: a subfolder is not kept in step with USB).
 
 **Patterns as presets (built, until the Pattern knob).**  For the hardware
 test, so no pattern is set step by step:
@@ -428,8 +431,7 @@ test, so no pattern is set step by step:
   `_3.json` (`test/make_test_patterns.cc` writes both; the tests check
   they match);
 - presets 9–16: `braquetti_pattern_0.json` … `_7.json`, read in
-  `unit_init` from `Programs/Braquetti`, else `Programs`, and shown by their
-  `name`.  No file: `Empty X`, which clears the steps of both lanes.  A
+  `unit_init` from `Programs`, and shown by their `name`.  No file: `Empty X`, which clears the steps of both lanes.  A
   file the reader refuses: `Bad X` and a three-letter reason (README.md,
   "When a file shows Bad"); loading it changes nothing;
 - a pattern preset replaces both lanes and the Fill switch; the start
@@ -437,17 +439,17 @@ test, so no pattern is set step by step:
   pattern file back with it.
 
 The files are read whenever `unit_init` runs, at boot or when the unit is
-chosen later: a read of eight small files on the knob thread, which
-FileProbe's Read runs check while the drumlogue runs.  If those show a
-stall, the reading moves to boot only (finding 9).  The file format above
-gained `fill` and `volume`; a key left out takes its default.
+chosen later: eight small files on the knob thread, which finding 18 shows
+is safe while the drumlogue runs.  The file format above gained `fill` and
+`volume`; a key left out takes its default.
 
-**When files can be touched: FileProbe decides.**  The rule so far: the
-drumlogue allows file handling only before the sequencer and the synths
-start, and SeqProbe touched files from `unit_init` at boot only.
-[FileProbe](../file_probe/README.md) writes and reads a file from a knob
-while the drumlogue runs, sequencer stopped and playing, in both folders,
-and measures any stall of the audio.  Its answers:
+**When files can be touched: FileProbe decided, at any time** (findings
+18–20).  The rule before: the drumlogue allows file handling only before
+the sequencer and the synths start, and SeqProbe touched files from
+`unit_init` at boot only.  [FileProbe](../file_probe/README.md) wrote and
+read a file from a knob while the drumlogue ran, sequencer stopped and
+playing, in both folders, and measured any stall of the audio.  The
+answers it could have given (the first one came):
 - writes work stopped and playing, the audio undisturbed: Load and Save at
   any time;
 - they work stopped only: Load and Save with the sequencer stopped, `Stop
@@ -475,15 +477,14 @@ and measures any stall of the audio.  Its answers:
 - The start pause: the unit's preset, 0–4 bars.
 - Patterns: files `braquetti_pattern_X.json` with a number and a name; the
   Pattern knob shows the name (the number by default); Action loads and
-  saves with a confirming click; loading an empty pattern clears; `Stop
-  seq` if files cannot be touched while playing.  Until then, page 6's last
-  two knobs are the CPU meter and the Limit.
-- The folder: `Programs/Braquetti` if FileProbe shows it works.
+  saves with a confirming click; loading an empty pattern clears; at any
+  time, stopped or playing (no `Stop seq`).  Until then, page 6's last two
+  knobs are the CPU meter and the Limit.
+- The folder: straight in `Programs` (finding 20).
 
 ### Open decisions
 
-None for the two-lane build.  Next: what FileProbe and the next hardware
-test answer.
+None for the two-lane build.  Next: what the next hardware test answers.
 
 ## TODO
 
@@ -494,11 +495,12 @@ test answer.
 - [x] Hardware, first run (findings 11–13) and second run (findings 14–16).
 - [x] FileProbe, built and host-tested: writes and reads a file from a knob while the drumlogue runs.
 - [x] FileProbe, first try: no tone while stopped, Write and Read unclear (finding 17); FileProbe 1.1 tells what reaches the unit.
-- [ ] **Hardware: FileProbe 1.1's test** ([its README](../file_probe/README.md), "The test").
+- [x] **Hardware: FileProbe 1.1's test**: files at any time, straight in `Programs` (findings 18–21).
+- [x] Pattern files from `Programs` only (finding 20).
 - [x] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay, Tone and the level, the step rules across two Slots, page 6 with the CPU meter and the Limit; tests (host, ARM); the CPU model of ratchets; README.
 - [ ] **Hardware: the two-lane build** (README.md, "The next hardware test").
 - [x] Pattern files read when the unit loads, as presets 9–16; four test patterns as presets 5–8 and as files; the format, the reader (reasons for a refusal) and the writer (`pattern_file.h`), host-tested; the format in the user guide.
-- [ ] Pattern files, as FileProbe allows: the Pattern (names) and Action knobs; load; save; `Stop seq`.
+- [ ] The Pattern (names) and Action knobs: load, save, at any time (findings 18–20).
 - [ ] Hardware, third run, on the two-lane build with the meter: calibrate the budget (README.md will have the run sheet).
 - [ ] Song mode, once a pattern can be kept.
 

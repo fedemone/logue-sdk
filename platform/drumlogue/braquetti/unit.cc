@@ -26,8 +26,8 @@
  *
  * The presets: Pause 0-4 (the start pause), four built-in test patterns
  * (test_patterns.h), and eight pattern files, braquetti_pattern_0.json …
- * _7.json in the drumlogue's Programs/Braquetti (or Programs) folder, read
- * when the unit loads (pattern_file.h reads them).
+ * _7.json in the drumlogue's Programs folder, read when the unit loads
+ * (pattern_file.h reads them).
  *
  * The CPU (limits.h): every live voice counts at its instrument's measured
  * cost, and before a strike that would go over the budget, the other lane's
@@ -55,8 +55,9 @@
 #include "pattern_file.h"
 #include "test_patterns.h"
 
-// The Programs folder seen over USB (FileProbe writes there too).  Pattern
-// files are read from its Braquetti folder, else from it.
+// The Programs folder seen over USB, where the pattern files are.  Not a
+// subfolder: FileProbe showed the drumlogue does not keep one in step with
+// what USB shows (PLAN.md, finding 20).
 #ifndef BRQ_PATTERNS_DIR
 #define BRQ_PATTERNS_DIR "/var/lib/drumlogued/userfs/Programs"
 #endif
@@ -137,8 +138,7 @@ std::atomic<bool> s_gate_restart;             // a Stop: the next gate measures 
 uint8_t s_preset;
 static const char* const kPauseNames[kPausePresets] = {"Pause 0", "Pause 1", "Pause 2", "Pause 3", "Pause 4"};
 
-// The pattern presets, read at unit_init (the files only then: the
-// drumlogue's own file handling happens before anything plays).
+// The pattern presets, read at unit_init.
 enum : uint8_t { PS_EMPTY = 0, PS_OK, PS_BAD };
 struct PatternPreset {
     brq::Pattern pattern;
@@ -386,11 +386,8 @@ void read_pattern_presets() {
     for (int x = 0; x < kFilePresets; ++x) {
         PatternPreset& pp = s_pattern_presets[brq::kTestPatterns + x];
         char path[256];
-        long n = -ENOENT;
-        for (int sub = 1; sub >= 0 && (n == -ENOENT || n == -ENOTDIR); --sub) {   // Programs/Braquetti first
-            snprintf(path, sizeof(path), "%.200s%s/braquetti_pattern_%d.json", s_patterns_dir, sub ? "/Braquetti" : "", x);
-            n = read_text(path);
-        }
+        snprintf(path, sizeof(path), "%.200s/braquetti_pattern_%d.json", s_patterns_dir, x);
+        const long n = read_text(path);
         if (n == -ENOENT || n == -ENOTDIR) {
             pp.state = PS_EMPTY;
             snprintf(pp.name, sizeof(pp.name), "Empty %d", x);

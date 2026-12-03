@@ -21,7 +21,7 @@
  *          the sequencer stopped, the first hardware run heard no tone).
  *   Knobs, Events (page 3): whether the drumlogue delivered the Action's
  *          clicks, and when: the clicks counted, the last one, and the last
- *          eight events (Play, Stop, gates, audio starting, clicks, file
+ *          five events (Play, Stop, gates, audio starting, clicks, file
  *          work), so a Write or Read that did nothing says why.
  *
  * At boot (the first unit_init within 60 s of the system starting) it writes
@@ -120,7 +120,7 @@ std::atomic<uint64_t> s_win_end_ns{0};       // 0: no window; ~0: open
 std::atomic<bool> s_tone{true};
 float s_phase = 0.0f;
 
-// The last eight events, newest last, one letter each (Events, page 3):
+// The last events, newest last, one letter each (Events, page 3):
 //   P Play (resume)   S Stop (reset)   U suspend   G gates (a run is one G)
 //   A the audio starts (a block after 0.2 s without one)
 //   K an Action click   W R the file work ran   B a click ignored as part
@@ -135,10 +135,12 @@ void event(char c) {
         if (s_events.compare_exchange_weak(old, next, std::memory_order_relaxed)) return;
     }
 }
+// The newest five: the panel cuts eight capital letters to five and "..".
+constexpr int kEventsShown = 5;
 void events_text(char* out) {
     const uint64_t e = s_events.load(std::memory_order_relaxed);
     size_t n = 0;
-    for (int i = 7; i >= 0; --i) {
+    for (int i = kEventsShown - 1; i >= 0; --i) {
         const char c = char((e >> (8 * i)) & 0xFF);
         if (c) out[n++] = c;
     }
