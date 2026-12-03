@@ -9,6 +9,9 @@
  * knob, the way Braquetti would: on the knob's thread, never the audio
  * thread.  README.md has the test and what the answers decide.
  *
+ * Finished: FileProbe 1.1 answered on the drumlogue (README.md, "Results";
+ * ../braquetti/PLAN.md, findings 17-21).  Kept as a reference.
+ *
  *   Write: the folder (Programs, or Programs/Braquetti, made if missing), a
  *          3 KB file written as a song save would be (a temporary file,
  *          flushed to storage, renamed over the real one, the folder

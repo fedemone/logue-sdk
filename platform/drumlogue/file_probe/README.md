@@ -21,14 +21,22 @@ carefully:
 - it touches two files only: `braquetti_probe.json` and, at boot,
   `Braquetti/braquetti_probe_boot.json`, in `Programs`.
 
-**Answered.**  FileProbe 1.1 ran on the drumlogue: a unit can write and
-read files while the drumlogue runs, stopped and playing, without
-disturbing the audio, but only straight in `Programs` ([Results](#results-fileprobe-11-on-the-drumlogue)).
+> **Status: finished.**  FileProbe 1.1 ran on the drumlogue and answered
+> its question: a unit can write and read files while the drumlogue runs,
+> stopped and playing, without disturbing the audio, but only straight in
+> `Programs` ([Results](#results-fileprobe-11-on-the-drumlogue)).  The
+> answers are findings 17–21 in
+> [Braquetti's PLAN.md](../braquetti/PLAN.md#what-fileprobe-showed), and
+> Braquetti's pattern files are built on them.  It is not needed for any
+> test now: delete it from `Units/Synths/` and its `braquetti_probe.json`
+> from `Programs/`.  It stays here as a reference and a starting point for
+> a new probe.
 
 (The first try, with FileProbe 1.0: with the sequencer stopped, the tone
 was not heard and Write and Read did not seem to work.  1.1 added `no
 audio` and page 3, to say what happens, and stopped missing a fast turn of
-Action.  Stopped, its audio did run and its clicks did arrive.)
+Action.  Stopped, its audio did run and its clicks did arrive, and its tone
+is heard with the sequencer stopped: Tone `Off` silences it.)
 
 ## The knobs
 
@@ -155,8 +163,9 @@ What it shows:
   not `no audio`) and its clicks arrived (run 2 wrote while stopped).  When
   the unit loads, the drumlogue sets every knob (`B`: Action ignored as part
   of that), then sends Stop and Play (`S`, `P`), then starts the audio
-  (`A`), before anything plays.  FileProbe 1.0's silence while stopped was
-  its own click handling, fixed in 1.1.
+  (`A`), before anything plays.  The tone is heard with the sequencer
+  stopped (Tone had to go `Off` to silence it).  FileProbe 1.0's silence
+  while stopped was its own click handling, fixed in 1.1.
 - **`Programs` works**: the file there kept write #3 through a power cycle,
   and shows over USB.
 - **A subfolder does not**: the unit wrote and read `Programs/Braquetti`
