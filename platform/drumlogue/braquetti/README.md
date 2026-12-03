@@ -10,14 +10,16 @@ Noise…).  Each step holds one of that family's instruments, its level
 (`3 of 4`, `Fill4`…), as a flam or as a ratchet.  All twelve families and
 their 114 instruments are there, playing exactly as in Brachetti.
 
-**Hardware status.**  An earlier, three-lane build loaded on a drumlogue,
-played in time and its knobs worked.  In a second test, two of its patterns
-stopped the audio ([PLAN.md](PLAN.md), findings 14–15).  This build has two
-lanes and one voice per lane: Brachetti's own envelope of two voices.  It
-also has a CPU meter on page 6, to check that on the drumlogue, and the
-test's patterns built in as presets
-([the next hardware test](#the-next-hardware-test)).  It has not run on a
-drumlogue yet.
+**Hardware status.**  The two-lane build ran on a drumlogue (the third
+hardware test, [PLAN.md](PLAN.md) findings 22–27): its presets and pattern
+files work, and three of its four test patterns played.  The fourth,
+`T-Timpni`, stopped the audio after 20–40 s.  Its heaviest audio blocks were
+two to three times any other pattern's: Braquetti reloaded the Timpani with
+every strike, and the Kernel rebuilt all its modes each time.  This build
+reloads an instrument only when it changes (`T-Timpni`'s heaviest block on
+the [CPU model](#cpu-the-model): 4,607 → 3,306), and its CPU meter now
+tells Braquetti's own time from time spent elsewhere.  It has not run on a
+drumlogue yet ([the next hardware test](#the-next-hardware-test)).
 
 | | |
 |---|---|
@@ -25,7 +27,7 @@ drumlogue yet.
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42725174` ('BrQt') |
 | Presets | 17: `Pause 0` … `Pause 4` (the start pause), four test patterns, eight pattern files |
 | Knobs | 24 (pages 1–6) |
-| ARM size (SDK Makefile) | .text 168,028 · .rodata 69,168 · .data.rel.ro 2,796 · .data 46,688 · .bss 365,024: Brachetti's, plus 14.2 KB of code and 18.7 KB of data (8 KB of it the file buffer, 5.5 KB the test patterns' text) |
+| ARM size (SDK Makefile) | .text 169,292 · .rodata 69,132 · .data.rel.ro 2,764 · .data 46,688 · .bss 365,184: Brachetti's, plus 15.3 KB of code and 18.3 KB of data (8 KB of it the file buffer, 5.5 KB the test patterns' text) |
 
 ## Setting it up
 
@@ -130,8 +132,9 @@ triplets and swing alike).
   Tone, Brachetti's tilt (`Tone+0.5`; −1.0 to +3.0).  In the `Vlane` views,
   the lane's level (`Lvl 80%`), which balances the two lanes.  The one knob
   edits whichever the view shows, and both are kept.
-- **CPU** and **Limit**: the CPU meter (below).  They give way to the
-  pattern files (Pattern and Action) once those come.
+- **CPU** and **Limit**: the CPU meter and the CPU budget
+  ([below](#the-cpu-meter-page-6)).  They give way to the pattern files
+  (Pattern and Action) once those come.
 
 Decay, Tone and Punch act from the lane's next hit.
 
@@ -142,7 +145,7 @@ Braquetti has 17 presets, in the drumlogue's preset menu for the unit:
 | Preset | Shows | Loading it |
 |---|---|---|
 | 0–4 | `Pause 0` … `Pause 4` | sets the start pause: after Play, Braquetti stays silent for 0–4 bars (of 16 trigs), then both lanes start.  The lanes stay as they are |
-| 5–8 | `T-BarCrd`, `T-Timpni`, `T-Ratch3`, `T-Poly` | loads a built-in test pattern ([the next hardware test](#the-next-hardware-test)) |
+| 5–8 | `T-BarCrd`, `T-Timpni`, `T-Ratch3`, `T-Poly` | loads a built-in [test pattern](#the-test-patterns) |
 | 9–16 | the name in `braquetti_pattern_0.json` … `_7.json` | loads that [pattern file](#pattern-files).  `Empty 4`: there is no file 4, and loading it clears the steps of both lanes.  `Bad4 ins`: Braquetti could not read file 4 (the [reason](#when-a-file-shows-bad)), and loading it changes nothing |
 
 A pattern preset replaces both lanes (families, Slots, Decay, Tone, level,
@@ -156,6 +159,33 @@ the program: a program can hold a pattern file, or a start pause.
 
 Turning knobs after loading a pattern edits the lanes as usual; the preset
 itself does not change (nothing is saved yet).
+
+### The test patterns
+
+Built in as presets 5–8, for the hardware tests.  The repository's
+`patterns/` holds them as files 0–3 too (`BarCrd`, `Timpni`, `Ratch3`,
+`Poly`: the same patterns, read from `Programs/`), and as files 4–7 four
+patterns that take `T-Timpni` apart.  All at the drumlogue's tempo, a
+step a trig:
+
+| Preset or file | Lane A | Lane B | What for |
+|---|---|---|---|
+| `T-BarCrd` (5), file 0 | Bar: Marmba 1–4, TblrBel 7 | Cordiera: Tabor 5, Daf 7, TomBuzz 8, Marranz 9, Tabor 10, 11, MbiraBz 12 | the second hardware test's pattern 2, which stopped fastest with three lanes |
+| `T-Timpni` (6), file 1 | Kernel: Timpni 1–4, Taiko 5–8 | Cymbal: Cymbal 5, Gong 9, Ride 12, 13, 16 | the second test's pattern 1, on the Timpani: the heaviest instrument |
+| `T-Ratch3` (7), file 2 | Kick2, `Ratch3` on every step | AcSnre, `Ratch3` on every step | the densest strikes: six a step |
+| `T-Poly` (8), file 3 | Kick on 16 steps | Noise on 12 (below) | the levels and occurrences; switch Fill (page 5) on and off |
+| `KrnOnly`, file 4 | as `T-Timpni` | nothing | `T-Timpni`'s lane A alone: the Timpani, and a change to the Taiko and back every bar |
+| `CymOnly`, file 5 | nothing | as `T-Timpni` | its lane B alone |
+| `TimpOnly`, file 6 | Timpni 1–4 | nothing | the four Timpani alone: no change of instrument |
+| `TimpCym`, file 7 | Timpni 1–4 | as `T-Timpni` | `T-Timpni` without the Taiko |
+
+What `T-Poly` should do: lane A, the kick: step 1 loud (Vel 127); 5; 9 in
+three bars of four (`3 of 4`); 11 only every fourth bar (`Fill4`); 13 with a
+flam (a soft grace just before); 16 a ratchet of two.  Lane B, the hats,
+loops every 12 trigs, so it drifts against the kick and meets it again
+every three bars: closed hats at three levels, a clap on its step 4 every
+fourth pass (`Fill4`), a clap on its step 12 three passes in four, a shaker
+on its step 7 only while Fill is `On`.
 
 ### How the knobs behave
 
@@ -216,8 +246,8 @@ from step 1; changing Slots or the Limit checks every step again.
   never faded: the step rules keep a step within the budget.
 - **A safety net**: if an engine ever produced a NaN or an infinity, its
   output for that block is silenced and the engine starts afresh, so it
-  cannot reach the drumlogue's mix.  CPU shows `NaN` and a count if it ever
-  happens.  The host and ARM tests have never seen one.
+  cannot reach the drumlogue's mix.  The CPU knob's `N` counts it if it
+  ever happens.  The host and ARM tests have never seen one.
 - **Stop silences everything at once**; the gate's length shapes the noise
   release as it does on Brachetti (a ratchet's release follows its last
   hit).
@@ -320,76 +350,92 @@ nothing.  Fix the file on a computer and restart.
 
 ## The CPU meter (page 6)
 
-Braquetti times every audio block it renders with the drumlogue's clock.
-The panel reads a knob's text only when a knob of its page turns or the page
-is entered, so **turn CPU to read the meter again** (it edits nothing).
+Braquetti times every audio block it renders, on the drumlogue itself.
+The **CPU** knob shows one reading at a time: **each click shows the
+next**, and they go round (it edits nothing).  The panel reads a knob's
+text only when a knob of its page turns or the page is entered: to read
+the same one again, leave page 6 and come back.  The first three are per
+cent of an audio block's time (64 frames, 1.33 ms): the last second's mean
+/ the heaviest single block since Stop.
 
-| Knob | Shows | |
+| Reading | Shows | Example |
 |---|---|---|
-| CPU | the time Braquetti took over the last second / its heaviest single block since Stop, in per cent of an audio block's time (1.33 ms) | `34/87%` |
-| Limit | the CPU budget the lanes may use, 50–100 % (100 % = 1,800 on the model's scale), and `L`: audio blocks that started more than half a block late since Stop, a sign the drumlogue fell behind | `100% L0` |
+| `w` | the wall time Braquetti's render took, from entering it to leaving it | `w25/194` |
+| `u` | the audio thread's own CPU time in Braquetti's render: the wall time less any time the thread was preempted or held back.  `w` far above `u` means the time went elsewhere, not into Braquetti | `u22/60` |
+| `a` | the audio thread's CPU time per turn of its loop, from one of Braquetti's blocks to the next: Braquetti's render and whatever else the drumlogue runs on that thread in between (its parts, its effects).  Near 100 the thread cannot keep up | `a40/85` |
+| `L`, `N` | audio blocks that started more than half a block late, since Stop / renders the safety net silenced (a NaN), since the unit loaded | `L41 N0` |
+| runtime/period | how the drumlogue schedules its audio thread: the CPU time the kernel grants it in every period (SCHED_DEADLINE), and the period, in µs.  `pol 1 50`: another policy and its priority; `pol err`: the drumlogue would not say | `1000/1333` |
 
-CPU shows `stalled` if the audio thread stops calling Braquetti, `noclk`
-without the clock, `NaN n` after the safety net acted.  (The drumlogue
-calls a unit's audio with the sequencer stopped too, as FileProbe showed,
-so `stalled` is never normal.)  Stop zeroes the heaviest block and `L`.  Lowering the Limit checks every step again: steps
-are refused until the pattern fits, and come back when it is raised.
+`w` shows `stalled` if the audio thread stops calling Braquetti (`noclk`
+without the clock).  The others keep their last values, so after a stall
+they still show what led to it.  (The drumlogue calls a unit's audio with
+the sequencer stopped too, as FileProbe showed, so `stalled` is never
+normal.)  Stop zeroes the heaviest blocks and `L`.
+
+**Limit** shows the CPU budget the lanes may use, 50–100 % (100 % = 1,800
+on the model's scale).  Lowering it checks every step again: steps are
+refused until the pattern fits, and come back when it is raised.
 
 ## The next hardware test
 
-Two lanes, one voice each, should keep within what Brachetti runs.  This
-test checks it, calibrates the budget, and checks the pattern files.  The
-patterns come as presets: no step to set by hand.
+The fourth run, on this build.  The third showed that the presets and the
+pattern files work, and that `T-Timpni` stops the audio after 20–40 s
+([PLAN.md](PLAN.md), findings 22–27).  This build takes out the reloads
+that made `T-Timpni`'s heaviest blocks two to three times any other
+pattern's (now under twice: [CPU (the model)](#cpu-the-model)), and its
+[CPU meter](#the-cpu-meter-page-6) tells Braquetti's own time from
+time the drumlogue spent elsewhere.  The test checks that `T-Timpni` now
+plays, and reads the meter.
 
 **Copy** (over USB, in one go):
 
 | File (from this repository) | To, on the drumlogue |
 |---|---|
-| `braquetti.drmlgunit` (the build's product) | `Units/Synths/` |
-| `patterns/braquetti_pattern_0.json` … `_3.json` | `Programs/`, straight in (not in a subfolder) |
+| `braquetti.drmlgunit` (this build's product) | `Units/Synths/`, over the old one |
+| `patterns/braquetti_pattern_4.json` … `_7.json` (new; files 0–3 are already there) | `Programs/`, straight in |
 
-Then restart the drumlogue.  (FileProbe's test is done:
-[its results](../file_probe/README.md#results-fileprobe-11-on-the-drumlogue).)
+While there, delete what the probes left: `braquetti_probe.json` and
+`seqprobe-save.txt` in `Programs/`, and `file_probe.drmlgunit` in
+`Units/Synths/` (FileProbe is finished).  Then restart the drumlogue.
 
-**Braquetti**: select it on the Multi part with the sequencer stopped,
-and set the Multi part up ([above](#setting-it-up): a trig on all 16
-steps, an accent on step 1).  The preset menu should show `T-BarCrd` …
-`T-Poly`, then `BarCrd`, `Timpni`, `Ratch3`, `Poly` (the files) and
-`Empty 4` … `Empty 7`.  If presets 9–12 show `Empty 0` … `Empty 3`,
-Braquetti did not find the files: note it, check they are straight in
-`Programs/` and named `braquetti_pattern_0.json` …, and run the rest on the
-`T-` presets.
+**Check the presets** (Braquetti on the Multi part, sequencer stopped):
+9–12 show `BarCrd`, `Timpni`, `Ratch3`, `Poly`, and 13–16 `KrnOnly`,
+`CymOnly`, `TimpOnly`, `TimpCym`.  Presets 9–12 play exactly what 5–8 play:
+the same four patterns, once built in, once read from the files ([the test
+patterns](#the-test-patterns)).
 
-Use the same pattern on the drumlogue's own parts for every run, and run
-each with them muted, then playing.
+**Set up**: the Multi part as before ([above](#setting-it-up): a trig on
+all 16 steps, an accent on step 1).  Mute the drumlogue's other parts
+(every part but Multi), for every run but the last.  Do not mute the Multi
+part: muted, it sends Braquetti no gates and Braquetti plays nothing.
 
-| Run | Load | Braquetti plays | Note |
-|---|---|---|---|
-| 1 | nothing: press Play with both lanes still empty | nothing | CPU idle |
-| 2 | `T-BarCrd` | lane A Bar (Marmba 1–4, TblrBel 7), lane B Cordiera (Tabor 5, Daf 7, TomBuzz 8, Marranz 9, Tabor 10, 11, MbiraBz 12) | the second test's pattern 2, which stopped fastest with three lanes |
-| 3 | `T-Timpni` | lane A Kernel (Timpni 1–4, Taiko 5–8), lane B Cymbal (Cymbal 5, Gong 9, Ride 12, 13, 16) | the second test's pattern 1: the Timpani |
-| 4 | `T-Ratch3` | Kick2 and AcSnre, `Ratch3` on every step | the densest strikes: six a step |
-| 5 | `T-Poly` | lane A Kick on 16 steps, lane B Noise on 12 (below) | the new features; switch Fill (page 5) on and off |
-| 6 | `BarCrd`, `Timpni`, `Ratch3`, `Poly` | the same as runs 2–5, read from the files | each sounds and shows exactly as its `T-` preset |
-| 7 | `Empty 4` | nothing | the steps of both lanes clear; the families stay |
-| 8 | `T-Poly`, then `Pause 2`, then Play | two bars of silence, then the pattern | the start pause after a pattern |
-| 9 | save a program with Braquetti and `Poly`; make it the power-on program; restart | `Poly` at power-on | the files read at boot too; the program brings its pattern back |
+**Each run**:
 
-What `T-Poly` should do: lane A, the kick: step 1 loud (Vel 127); 5; 9 in
-three bars of four (`3 of 4`); 11 only every fourth bar (`Fill4`); 13 with a
-flam (a soft grace just before); 16 a ratchet of two.  Lane B, the hats,
-loops every 12 trigs, so it drifts against the kick and meets it again
-every three bars: closed hats at three levels, a clap on its step 4 every
-fourth pass (`Fill4`), a clap on its step 12 three passes in four, a shaker
-on its step 7 only while Fill is `On`.
+1. With the sequencer stopped, load the preset.
+2. Press Play.  (Stop zeroes the meter's heaviest blocks and `L`: each run
+   starts from Stop.)
+3. Let it play one minute (`T-Timpni`: two), listening for clicks.
+4. On page 6, turn the CPU knob five clicks, one at a time, and note each
+   reading: `w…`, `u…`, `a…`, `L… N…` and the scheduling (`1000/1333`, or
+   `pol …`).  They go round, so start anywhere.
+5. If the audio stops: note after how long, then read the five straight
+   away (`w` shows `stalled`, the others keep the values that led to it),
+   then restart the drumlogue.
 
-Per run, note CPU (`average/peak`: turn the CPU knob to read it again),
-Limit's `L`, any click, and whether and when the audio stopped.  If it
-stops, read CPU and Limit straight away.
+| Run | Load | Checks |
+|---|---|---|
+| 1 | nothing (right after the restart, both lanes empty) | the meter with Braquetti idle |
+| 2 | `T-Timpni` (6), two minutes | the one that stopped.  The clicks at steps 2–4, a Timpani struck while it rings, should be gone too |
+| 3 | only if run 2 stopped: `KrnOnly`, `CymOnly`, `TimpOnly`, `TimpCym` (13–16), one minute each, restarting after any that stops | which part of `T-Timpni` stops it |
+| 4 | `T-BarCrd` (5) | the meter on a pattern that ran |
+| 5 | `T-Ratch3` (7) | the meter on the densest strikes |
+| 6 | `T-Timpni` (6), or `T-BarCrd` if run 2 stopped; the drumlogue's other parts unmuted, playing a busy pattern; two minutes | Braquetti beside the drumlogue's own sounds: `a` |
 
-**Files.**  Braquetti writes nothing.  Over USB, delete what the probes
-left in `Programs/`: `braquetti_probe.json` (FileProbe) and
-`seqprobe-save.txt` (SeqProbe); keep the pattern files.
+If there is time, two the third run did not note: load `T-Poly`, then
+`Pause 2`, then press Play: two bars of silence, then the pattern.  Then
+save a program with Braquetti and `Poly` (preset 12), make it the power-on
+program and restart: `Poly` plays at power-on (the files are read at boot
+too, and the program brings its pattern back).
 
 ## CPU (the model)
 
@@ -432,18 +478,26 @@ per frame with `cpu_blocks.sh`):
 
 | Pattern | Average | Heaviest block |
 |---|---|---|
-| Kick2 / AcSnre, every step, 240 BPM | ~1,088 | ~1,448 |
+| Kick2 / AcSnre, every step, 240 BPM | ~1,096 | ~1,450 |
 | Kick2 / AcSnre, both `Ratch3` on every step (six strikes a step), 120 BPM | ~1,105 | ~1,448 |
-| Riq / Cymbal, every step, 240 BPM | ~1,505 | ~1,756 |
-| Gong / Taiko, every step, 240 BPM | ~1,611 | ~2,460 |
-| The second test's pattern 2 on two lanes (Bar, Cordiera), 120 BPM | ~813 (three lanes: ~1,453) | ~1,847 (three lanes: ~3,030) |
-| The second test's pattern 1 on two lanes (Kernel, Cymbal), 120 BPM | ~1,636 (three lanes: ~1,743) | ~4,607 (three lanes: ~4,956) |
+| Riq / Cymbal, every step, 240 BPM | ~1,507 | ~1,743 |
+| Gong / Taiko, every step, 240 BPM | ~1,596 | ~1,933 (the build of the third test: ~2,460) |
+| `T-BarCrd`: the second test's pattern 2 on two lanes (Bar, Cordiera), 120 BPM | ~813 (three lanes: ~1,453) | ~1,847 (three lanes: ~3,030) |
+| `T-Timpni`: the second test's pattern 1 on two lanes (Kernel, Cymbal), 120 BPM | ~1,567 (three lanes: ~1,743) | ~3,306 (the build of the third test: ~4,607; three lanes: ~4,956) |
 
 With one voice per lane, ratchets cost little: a ratchet's hits replace
-each other.  The Timpani stays the heaviest by far: its strike is every
-block above ~2,500, and a pattern built on it (pattern 1) still averages
-close to what the three-lane build did before it stopped.  On the
-drumlogue, read the meter on that one first.
+each other.  The Timpani stays the heaviest by far.  In the build of the
+third test, each of `T-Timpni`'s Kernel strikes (steps 1–5) was a block
+above 3,100: Braquetti sent the Program with every strike, and the Kernel took that as a new
+instrument, rebuilding all 280 modes and silencing both kettles; where the
+lane changed between Taiko and Timpani, the hand-over rebuilt them again
+over the next six blocks.  This build sends the Program only when the
+instrument changes, and the Kernel rebuilds nothing for the instrument it
+already holds ([PLAN.md](PLAN.md), finding 25).  What is left in
+`T-Timpni`'s heaviest block (step 1) is the strike: the kettle's full bank
+restored, both Kernel copies ringing, and lane B's Ride of the bar before
+fading out under the budget.  On the drumlogue, read the meter on that
+pattern first.
 
 ## Build
 
@@ -466,8 +520,8 @@ Tone/Lvl, CPU and Limit.
 | `unit.cc` | The drumlogue callbacks: gates to hits (ratchets, the flam's grace, the step's length), hits to Brachetti's engines on the audio thread (one strike per block; Program, Tone, Decay, Punch), one voice per lane, the mix, the CPU budget, the NaN guard, the limiter, the CPU meter, the presets |
 | `header.c` | The knobs and presets |
 | `pattern_file.h` | Pattern files: the reader (by names, with the reason for a refusal) and the writer |
-| `test_patterns.h` | The four built-in test patterns, as text: generated, the same as `patterns/` |
-| `patterns/` | The test patterns as files, `braquetti_pattern_0.json` … `_3.json`, for the drumlogue's `Programs` folder |
+| `test_patterns.h` | The four built-in test patterns, as text: generated, the same as files 0–3 in `patterns/` |
+| `patterns/` | The [test patterns](#the-test-patterns) as files for the drumlogue's `Programs` folder: `braquetti_pattern_0.json` … `_3.json` the four built in, `_4` … `_7` `T-Timpni` taken apart |
 | `seq_core.h` | The sequencer: two lanes, their steps (instrument, level, occurrence), Slots and passes, the views, one family per lane, refused steps, the overview, the guard against program loads, the clock and the start pause |
 | `limits.h` | What each instrument costs, the budget and the Limit, the step rules |
 | `catalog.h` | The families and instruments, read from Brachetti's family table (which brings Brachetti's engines in) |

@@ -17,9 +17,10 @@
  * ratchet's repeats (a half or a third of the step later, the step's length
  * measured between gates), a flam's grace note (20 ms before the next
  * gate).  The audio thread strikes a hit when it is due, at most one per
- * audio block: it sets the family's Program, then the lane's Tone, the
- * lane's Decay (an offset on the instrument's own) and the step's Punch,
- * then gates it at the step's velocity, as Brachetti's knobs and gate do.
+ * audio block: it sets the family's Program (when the instrument changes),
+ * then the lane's Tone, the lane's Decay (an offset on the instrument's own)
+ * and the step's Punch, then gates it at the step's velocity, as Brachetti's
+ * knobs and gate do.
  * Every engine call happens there, whatever thread the drumlogue's callbacks
  * come on.  Each family sounding is rendered and summed at its lane's level,
  * then a soft limiter.  Each family's Poly is 1: one voice per lane.
@@ -35,7 +36,8 @@
  * limits keep within the budget.  A strike is the costliest moment of a
  * voice (a Timpani strike block costs about twice its next ones), so a block
  * carries at most one strike.  The CPU meter (page 6) times every block on
- * the drumlogue itself.
+ * the drumlogue itself: its wall time, the audio thread's CPU time in it and
+ * between blocks, late blocks, and how the audio thread is scheduled.
  */
 
 #include <atomic>
@@ -45,6 +47,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -114,6 +117,15 @@ uint64_t now_us() {
     return ns ? ns / 1000u : uint64_t(s_frames.load(std::memory_order_relaxed)) * 1000000u / s_sr;
 }
 
+// The calling thread's CPU time: what it ran, without the time it waited,
+// was preempted or was held back (now_ns() counts all of that).
+uint64_t cpu_ns() {
+    if (&clock_gettime == nullptr) return 0;
+    timespec ts;
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return uint64_t(ts.tv_sec) * 1000000000u + uint64_t(ts.tv_nsec);
+}
+
 // Requests for the audio thread
 std::atomic<bool> s_reset_req;
 std::atomic<bool> s_all_off_req;
@@ -150,20 +162,38 @@ PatternPreset s_pattern_presets[kPatternPresets];
 char s_file_text[brq::kPatternFileMax];
 const char* s_patterns_dir = BRQ_PATTERNS_DIR;
 
-// The CPU meter (page 6): every block timed with the clock.  Per mille of
-// the block's period: the last second's mean, the heaviest block since
-// Stop; the blocks called over half a period late, since Stop.  And the
-// renders that went wrong: a family whose output is not a finite number is
-// reset and silenced for that block, so it never reaches the drumlogue's
-// mix (counted since the unit loaded).
+// The CPU meter (page 6): every block timed on the drumlogue, three ways,
+// in per mille of a block's period (64 frames, 1.33 ms):
+//   wall  from entering the render to leaving it (now_ns);
+//   own   the audio thread's CPU time in the render (cpu_ns): the wall time
+//         less any time the thread was preempted or held back;
+//   all   the audio thread's CPU time from one block's entry to the next:
+//         this render and whatever else the drumlogue runs on that thread
+//         between two blocks.  Over the period, the thread cannot keep up.
+// Each as the last second's mean and the heaviest block since Stop.  Also:
+// the blocks called over half a period late, since Stop; the renders that
+// went wrong, since the unit loaded (a family whose output is not a finite
+// number is reset and silenced for that block, so it never reaches the
+// drumlogue's mix); and how the audio thread is scheduled (SeqProbe saw
+// SCHED_DEADLINE: a runtime the kernel grants it in every period).
 constexpr uint32_t kMeterBlocks = 750;        // a second of 64-frame blocks
 std::atomic<uint64_t> s_last_entry_ns;        // written by the audio thread
-uint64_t s_win_busy_ns;
-uint32_t s_win_blocks;
-std::atomic<uint32_t> s_cpu_pm;
-std::atomic<uint32_t> s_peak_pm;
+enum { M_WALL, M_OWN, M_ALL, kMeters };
+struct MeterWindow { uint64_t ns[kMeters]; uint64_t span_all; uint32_t blocks; };
+MeterWindow s_win;                            // the audio thread's
+uint64_t s_last_cpu_ns;                       // the thread's CPU time at the last block's entry
+std::atomic<uint32_t> s_mean_pm[kMeters];
+std::atomic<uint32_t> s_peak_pm[kMeters];
 std::atomic<uint32_t> s_late;
 std::atomic<uint32_t> s_bad;
+// The audio thread's scheduling, read on it at its first block: the policy
+// (kSchedUnread: not yet; kSchedError: the call failed), its priority, and
+// for SCHED_DEADLINE the runtime and period in µs.
+constexpr int32_t kSchedUnread = -1, kSchedError = -2, kSchedDeadline = 6;
+std::atomic<int32_t>  s_sched_policy;
+std::atomic<uint32_t> s_sched_prio;
+std::atomic<uint32_t> s_sched_runtime_us;
+std::atomic<uint32_t> s_sched_period_us;
 
 // Page 6's last two knobs: the meter and the Limit (per cent of the budget).
 constexpr uint8_t P_CPU = brq::P_UNIT1, P_LIMIT = brq::P_UNIT2;
@@ -290,11 +320,18 @@ void strike(const brq::Hit& h) {
     }
     s_age[fi] = 0;
     s_active[fi] = true;
-    f.set(f.engine, f.slot[brc::CommonLayout::k_paramProgram], h.program);
-    // The instrument's shipped Decay and Punch, as its Program just loaded
-    // them: the lane's offsets apply to these, never to their own last
-    // values (an engine need not reload a Program it already plays).
-    if (changed || fresh) {
+    // The Program only when the instrument changes, as the drumlogue's own
+    // sequencer plays Brachetti: a repeat strikes the instrument the engine
+    // already holds.  Sent again, it would load the preset again, and the
+    // Kernel's load rebuilds its whole bank of modes and silences both
+    // kettles at once: on every repeated Timpani, the costliest block of
+    // all and a ring cut dead (PLAN.md, finding 25).  s_code starts at 0,
+    // so the first strike after the unit loads always sends it.
+    if (changed) {
+        f.set(f.engine, f.slot[brc::CommonLayout::k_paramProgram], h.program);
+        // The instrument's shipped Decay and Punch, as its Program just
+        // loaded them: the lane's offsets apply to these, never to their
+        // own last values.
         if (s_knob_decay[fi] != kNoKnob) s_base_decay[fi] = f.get(f.engine, s_knob_decay[fi]);
         if (s_knob_punch[fi] != kNoKnob) s_base_punch[fi] = f.get(f.engine, s_knob_punch[fi]);
     }
@@ -445,12 +482,12 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t* desc) {
     s_step_frames = 0;
     s_gate_restart.store(false);
     s_last_entry_ns.store(0);
-    s_win_busy_ns = 0;
-    s_win_blocks = 0;
-    s_cpu_pm.store(0);
-    s_peak_pm.store(0);
+    s_win = MeterWindow{};
+    s_last_cpu_ns = 0;
+    for (int m = 0; m < kMeters; ++m) { s_mean_pm[m].store(0); s_peak_pm[m].store(0); }
     s_late.store(0);
     s_bad.store(0);
+    s_sched_policy.store(kSchedUnread);
     brq::s_limit_pct.store(brq::kLimitMax);
     s_reset_req.store(false);
     s_all_off_req.store(false);
@@ -465,14 +502,83 @@ __unit_callback void unit_suspend()  { for (const Family& f : kFamilies) f.suspe
 // Stop sends a reset: the next gate is the first, and the engines are flushed.
 __unit_callback void unit_reset() {
     s_seq.reset();
+    s_sched_policy.store(kSchedUnread, std::memory_order_relaxed);   // asked again at the next block
     s_gate_restart.store(true, std::memory_order_relaxed);
     s_reset_req.store(true, std::memory_order_release);
+}
+
+// The audio thread's scheduling (s_sched_*), asked of the kernel on that
+// thread.  sched_getattr has no libc wrapper on older toolchains: the
+// system call, with the kernel's struct sched_attr (its first version).
+void read_sched() {
+#ifdef SYS_sched_getattr
+    struct {
+        uint32_t size, policy;
+        uint64_t flags;
+        int32_t  nice;
+        uint32_t priority;
+        uint64_t runtime, deadline, period;   // ns, SCHED_DEADLINE only
+    } a;
+    std::memset(&a, 0, sizeof(a));
+    if (syscall(SYS_sched_getattr, 0, &a, unsigned(sizeof(a)), 0u) != 0) { s_sched_policy.store(kSchedError); return; }
+    const uint64_t period = a.period ? a.period : a.deadline;   // a period of 0 is the deadline
+    s_sched_prio.store(a.priority);
+    s_sched_runtime_us.store(uint32_t(a.runtime / 1000u));
+    s_sched_period_us.store(uint32_t(period / 1000u));
+    s_sched_policy.store(int32_t(a.policy));
+#else
+    s_sched_policy.store(kSchedError);
+#endif
+}
+
+uint32_t per_mille(uint64_t ns, uint64_t period_ns) {
+    const uint64_t pm = ns * 1000u / period_ns;
+    return pm > 0xFFFFu ? 0xFFFFu : uint32_t(pm);
+}
+void peak(std::atomic<uint32_t>& p, uint32_t pm) {
+    if (pm > p.load(std::memory_order_relaxed)) p.store(pm, std::memory_order_relaxed);
+}
+
+// One block on the meter: t0/c0 the wall and CPU clocks at its entry, t1/c1
+// at its end, last_t0 the last block's entry; a block that flushed the
+// engines after a Stop (reset) is not playing, so it sets no peak.
+void meter_block(uint64_t t0, uint64_t c0, uint64_t t1, uint64_t c1, uint64_t last_t0, uint64_t period_ns,
+                 bool reset) {
+    if (!t0 || !period_ns) return;
+    const uint64_t wall = t1 - t0, own = (c0 && c1 > c0) ? c1 - c0 : 0;
+    s_win.ns[M_WALL] += wall;
+    s_win.ns[M_OWN] += own;
+    // The thread's CPU time since the last block's entry: one turn of the
+    // drumlogue's audio loop.  Not across a gap of several periods (the
+    // audio was stopped, or the thread was a different one).
+    const bool turn = c0 && s_last_cpu_ns && c0 >= s_last_cpu_ns && last_t0 && t0 > last_t0 &&
+                      t0 - last_t0 < 4 * period_ns;
+    if (turn) {
+        s_win.ns[M_ALL] += c0 - s_last_cpu_ns;
+        s_win.span_all += t0 - last_t0;
+    }
+    if (!reset) {
+        peak(s_peak_pm[M_WALL], per_mille(wall, period_ns));
+        peak(s_peak_pm[M_OWN], per_mille(own, period_ns));
+        if (turn) peak(s_peak_pm[M_ALL], per_mille(c0 - s_last_cpu_ns, period_ns));
+    }
+    s_last_cpu_ns = c0;
+    if (++s_win.blocks >= kMeterBlocks) {
+        const uint64_t span = uint64_t(s_win.blocks) * period_ns;
+        s_mean_pm[M_WALL].store(per_mille(s_win.ns[M_WALL], span), std::memory_order_relaxed);
+        s_mean_pm[M_OWN].store(per_mille(s_win.ns[M_OWN], span), std::memory_order_relaxed);
+        s_mean_pm[M_ALL].store(s_win.span_all ? per_mille(s_win.ns[M_ALL], s_win.span_all) : 0,
+                               std::memory_order_relaxed);
+        s_win = MeterWindow{};
+    }
 }
 
 __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
     (void)in;
     const uint64_t t0 = now_ns();
+    const uint64_t c0 = cpu_ns();
     const uint64_t period_ns = uint64_t(frames) * 1000000000u / s_sr;
+    if (s_sched_policy.load(std::memory_order_relaxed) == kSchedUnread) read_sched();
     const uint64_t last = s_last_entry_ns.load(std::memory_order_relaxed);
     if (t0 && last && t0 - last > period_ns + period_ns / 2) s_late.fetch_add(1, std::memory_order_relaxed);
     s_last_entry_ns.store(t0, std::memory_order_relaxed);
@@ -483,7 +589,7 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
         for (const Family& f : kFamilies) f.reset(f.engine);
         s_npending = 0;
         s_release_wait = 0;
-        s_peak_pm.store(0, std::memory_order_relaxed);
+        for (int m = 0; m < kMeters; ++m) s_peak_pm[m].store(0, std::memory_order_relaxed);
         s_late.store(0, std::memory_order_relaxed);
     }
     if (s_all_off_req.exchange(false, std::memory_order_acquire))
@@ -531,20 +637,8 @@ __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
     for (uint32_t k = 0; k < 2 * frames; ++k) out[k] = soft_limit(out[k]);
     s_frames.fetch_add(frames, std::memory_order_relaxed);
 
-    // The meter.
-    if (t0 && period_ns) {
-        const uint64_t busy = now_ns() - t0;
-        const uint32_t pm = uint32_t(busy * 1000u / period_ns);
-        if (!reset && pm > s_peak_pm.load(std::memory_order_relaxed))   // a Stop's flush is not playing
-            s_peak_pm.store(pm, std::memory_order_relaxed);
-        s_win_busy_ns += busy;
-        if (++s_win_blocks >= kMeterBlocks) {
-            const uint64_t span = uint64_t(s_win_blocks) * period_ns;
-            s_cpu_pm.store(uint32_t(s_win_busy_ns * 1000u / span), std::memory_order_relaxed);
-            s_win_busy_ns = 0;
-            s_win_blocks = 0;
-        }
-    }
+    const uint64_t c1 = cpu_ns();
+    meter_block(t0, c0, now_ns(), c1, last, period_ns, reset);
 }
 
 // ── The sequencer ───────────────────────────────────────────────────────────
@@ -615,24 +709,54 @@ __unit_callback void unit_set_param_value(uint8_t id, int32_t value) {
 __unit_callback int32_t unit_get_param_value(uint8_t id) { return s_seq.get_param(id); }
 
 #ifndef BRQ_OVERVIEW
-// Page 6's meter and Limit, in per cent of an audio block's period.  The
-// panel reads a knob's text when a knob of its page turns or the page is
-// entered, so a turn reads the meter again.
+// Page 6's CPU knob shows one of five readings, chosen by its value: each
+// click shows the next.  The panel reads a knob's text when a knob of its
+// page turns or the page is entered, so paging away and back reads the same
+// one again.  Per cent of a block's period (s_mean_pm, s_peak_pm):
+//   0  w25/194   wall: the last second's mean / the heaviest block since Stop
+//   1  u20/60    own: the same, in the audio thread's CPU time
+//   2  a50/95    all: the audio thread's CPU time per turn of its loop
+//   3  L41 N0    blocks late since Stop / renders gone wrong since the load
+//   4  600/1333  SCHED_DEADLINE's runtime / period, µs (another policy:
+//                `pol 1 50`, the policy and its priority)
+// `stalled` (no block for 0.2 s) and `noclk` take reading 0's place; the
+// others keep their last values, so after a stall they show what led to it.
+// The Limit knob shows the Limit.  The panel cuts a text it cannot fit
+// (`L..`): these stay within 8 characters, mostly digits.
+constexpr int kMeterViews = 5;
 static char s_meter_text[2][16];
+static unsigned pct(uint32_t pm) { const unsigned p = (pm + 5) / 10; return p > 999 ? 999 : p; }
+static unsigned cap99(uint32_t n) { return n > 99 ? 99 : n; }
 static const char* meter_text(uint8_t id, int32_t value) {
     char* t = s_meter_text[id - P_CPU];
     if (id == P_LIMIT) {
-        snprintf(t, 16, "%d%% L%u", brq::clampi(int(value) * 10, brq::kLimitMin, brq::kLimitMax),
-                 unsigned(s_late.load()) > 99 ? 99u : unsigned(s_late.load()));
+        snprintf(t, 16, "%d%%", brq::clampi(int(value) * 10, brq::kLimitMin, brq::kLimitMax));
         return t;
     }
-    const uint64_t now = now_ns();
-    if (!now) return "noclk";
-    if (now - s_last_entry_ns.load(std::memory_order_relaxed) > 200000000u) return "stalled";   // no render for 0.2 s
-    if (s_bad.load()) { snprintf(t, 16, "NaN %u", unsigned(s_bad.load()) % 1000); return t; }
-    const unsigned pct = unsigned(s_cpu_pm.load() + 5) / 10, peak = unsigned(s_peak_pm.load() + 5) / 10;
-    snprintf(t, 16, "%u/%u%%", pct > 999 ? 999 : pct, peak > 999 ? 999 : peak);
-    return t;
+    const int view = int(uint32_t(value) % kMeterViews);
+    switch (view) {
+    case 0: {
+        const uint64_t now = now_ns();
+        if (!now) return "noclk";
+        if (now - s_last_entry_ns.load(std::memory_order_relaxed) > 200000000u) return "stalled";
+        snprintf(t, 16, "w%u/%u", pct(s_mean_pm[M_WALL].load()), pct(s_peak_pm[M_WALL].load()));
+        return t;
+    }
+    case 1: snprintf(t, 16, "u%u/%u", pct(s_mean_pm[M_OWN].load()), pct(s_peak_pm[M_OWN].load())); return t;
+    case 2: snprintf(t, 16, "a%u/%u", pct(s_mean_pm[M_ALL].load()), pct(s_peak_pm[M_ALL].load())); return t;
+    case 3: snprintf(t, 16, "L%u N%u", cap99(s_late.load()), cap99(s_bad.load())); return t;
+    default: {
+        const int32_t policy = s_sched_policy.load();
+        if (policy == kSchedUnread) return "pol ?";
+        if (policy == kSchedError) return "pol err";
+        if (policy == kSchedDeadline) {
+            snprintf(t, 16, "%u/%u", s_sched_runtime_us.load() % 100000u, s_sched_period_us.load() % 100000u);
+            return t;
+        }
+        snprintf(t, 16, "pol %d %u", int(policy) % 100, s_sched_prio.load() % 1000u);
+        return t;
+    }
+    }
 }
 #endif
 

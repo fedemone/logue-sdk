@@ -1,6 +1,8 @@
 // Braquetti's built-in test patterns, written twice as the same text:
 //   patterns/braquetti_pattern_0.json … _3.json   for the drumlogue's Programs folder
 //   test_patterns.h                               the presets T-BarCrd … (unit.cc)
+// and four diagnostic patterns, as files only:
+//   patterns/braquetti_pattern_4.json … _7.json   T-Timpni taken apart (presets 13-16)
 //
 //   make_test_patterns <folder>   writes <folder>/patterns/*.json and <folder>/test_patterns.h
 //
@@ -64,12 +66,34 @@ const PatternSpec kSpecs[] = {
 };
 constexpr int kCount = int(sizeof(kSpecs) / sizeof(kSpecs[0]));
 
-std::string json_of(const PatternSpec& p, int number) {
+// T-Timpni taken apart, for a hardware run that tells which part of it
+// stops the audio (README.md, "The next hardware test"): the Kernel alone,
+// with and without its Program changes, the Cymbal alone, and the Timpani
+// with the Cymbal but no Taiko.  An empty lane keeps its family.
+const PatternSpec kDiagSpecs[] = {
+    {"KrnOnly", "T-Timpni's lane A alone: Timpani, Taiko (a Program change twice a bar)",
+     {{"Kernel", 16,
+       {{1, "Timpni"}, {2, "Timpni"}, {3, "Timpni"}, {4, "Timpni"},
+        {5, "Taiko"}, {6, "Taiko"}, {7, "Taiko"}, {8, "Taiko"}}},
+      {"Cymbal", 16, {}}}},
+    {"CymOnly", "T-Timpni's lane B alone",
+     {{"Kernel", 16, {}},
+      {"Cymbal", 16, {{5, "Cymbal"}, {9, "Gong"}, {12, "Ride"}, {13, "Ride"}, {16, "Ride"}}}}},
+    {"TimpOnly", "four Timpani and nothing else: no Program change",
+     {{"Kernel", 16, {{1, "Timpni"}, {2, "Timpni"}, {3, "Timpni"}, {4, "Timpni"}}},
+      {"Cymbal", 16, {}}}},
+    {"TimpCym", "T-Timpni without the Taiko",
+     {{"Kernel", 16, {{1, "Timpni"}, {2, "Timpni"}, {3, "Timpni"}, {4, "Timpni"}}},
+      {"Cymbal", 16, {{5, "Cymbal"}, {9, "Gong"}, {12, "Ride"}, {13, "Ride"}, {16, "Ride"}}}}},
+};
+constexpr int kDiagCount = int(sizeof(kDiagSpecs) / sizeof(kDiagSpecs[0]));
+
+std::string json_of(const PatternSpec& p, int number, bool every_step_if_empty) {
     std::string j = "{\"number\": " + std::to_string(number) + ", \"name\": \"" + p.name + "\", \"lanes\": [";
     for (int l = 0; l < 2; ++l) {
         const LaneSpec& ls = p.lane[l];
         std::vector<StepSpec> steps = ls.steps;
-        if (steps.empty())                                   // Ratch3: every step
+        if (steps.empty() && every_step_if_empty)            // Ratch3: every step
             for (int s = 1; s <= 16; ++s) steps.push_back({s, l == 0 ? "Kick2" : "AcSnre", nullptr, "Ratch3"});
         std::string inst[16], level[16], occur[16];
         for (int s = 0; s < 16; ++s) { inst[s] = "---"; level[s] = "Vel 64"; occur[s] = "Always"; }
@@ -89,6 +113,21 @@ std::string json_of(const PatternSpec& p, int number) {
     return j + "]}";
 }
 
+// One pattern through the reader and the writer: its file's text, or "" (and a message) if it fails.
+std::string file_text(const PatternSpec& spec, int number, bool every_step_if_empty) {
+    using File = brq::PatternFile<brq::BrachettiCatalog>;
+    const std::string in = json_of(spec, number, every_step_if_empty);
+    brq::Pattern p;
+    char name[brq::kPatternNameLen];
+    int n;
+    const brq::PatternError e = File::read(in.data(), in.size(), number, p, name, n);
+    if (e) { std::fprintf(stderr, "pattern %d (%s): %s\n%s\n", number, spec.name, brq::kPatternErrorCodes[e], in.c_str()); return ""; }
+    char out[brq::kPatternFileMax];
+    const size_t len = File::write(p, name, n, out, sizeof(out));
+    if (!len) { std::fprintf(stderr, "pattern %d: too long\n", number); return ""; }
+    return std::string(out, len);
+}
+
 bool write_file(const std::string& path, const std::string& text) {
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
@@ -100,7 +139,6 @@ bool write_file(const std::string& path, const std::string& text) {
 
 int main(int argc, char** argv) {
     if (argc != 2) { std::fprintf(stderr, "usage: make_test_patterns <braquetti folder>\n"); return 2; }
-    using File = brq::PatternFile<brq::BrachettiCatalog>;
     const std::string dir = argv[1];
     std::string header =
         "#pragma once\n"
@@ -111,19 +149,16 @@ int main(int argc, char** argv) {
         "constexpr int kTestPatterns = " + std::to_string(kCount) + ";\n\n"
         "static const char* const kTestPatternText[kTestPatterns] = {\n";
     for (int i = 0; i < kCount; ++i) {
-        const std::string in = json_of(kSpecs[i], i);
-        brq::Pattern p;
-        char name[brq::kPatternNameLen];
-        int number;
-        const brq::PatternError e = File::read(in.data(), in.size(), i, p, name, number);
-        if (e) { std::fprintf(stderr, "pattern %d (%s): %s\n%s\n", i, kSpecs[i].name, brq::kPatternErrorCodes[e], in.c_str()); return 1; }
-        char out[brq::kPatternFileMax];
-        const size_t n = File::write(p, name, number, out, sizeof(out));
-        if (!n) { std::fprintf(stderr, "pattern %d: too long\n", i); return 1; }
-        const std::string text(out, n);
-        if (!write_file(dir + "/patterns/braquetti_pattern_" + std::to_string(i) + ".json", text)) return 1;
+        const std::string text = file_text(kSpecs[i], i, true);
+        if (text.empty() || !write_file(dir + "/patterns/braquetti_pattern_" + std::to_string(i) + ".json", text)) return 1;
         header += "    // " + std::to_string(i) + " " + kSpecs[i].name + ": " + kSpecs[i].why + "\n";
         header += "    R\"json(" + text + ")json\",\n";
+    }
+    for (int i = 0; i < kDiagCount; ++i) {
+        const int number = kCount + i;
+        const std::string text = file_text(kDiagSpecs[i], number, false);
+        if (text.empty() || !write_file(dir + "/patterns/braquetti_pattern_" + std::to_string(number) + ".json", text))
+            return 1;
     }
     header += "};\n\n}  // namespace brq\n";
     return write_file(dir + "/test_patterns.h", header) ? 0 : 1;

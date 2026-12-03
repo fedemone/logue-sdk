@@ -7,9 +7,9 @@ occurrence (when and how it plays).  The sequencer follows the drumlogue's
 own sequencer through the Multi-engine part's gates.
 
 This file holds what the hardware showed (SeqProbe, two runs; Braquetti,
-two; FileProbe, two), the design that follows from it, what is done and what is missing.
-[README.md](README.md) is the user guide of the two-lane build, built and
-host-tested, not yet run on a drumlogue.
+three; FileProbe, two), the design that follows from it, what is done and what is missing.
+[README.md](README.md) is the user guide of the two-lane build, which ran
+on a drumlogue once (findings 22–27).
 
 ## Where it stands
 
@@ -17,10 +17,10 @@ host-tested, not yet run on a drumlogue.
 |---|---|---|
 | Sequencer | Two lanes of 16 steps read as knob turns; View (Lane, Vlane, Occ of lanes A and B); Slots and passes (polyrhythms); levels; occurrences (flam, ratchets, N of M, Fill2-16, FillON) and the Fill switch; the start pause (the presets); one family per lane; refused steps and occurrences (`!!!`); the guard against program loads; the clock | — |
 | Sound | Brachetti's 12 families and 114 instruments, struck exactly as Brachetti strikes them (host test, sample for sample); one voice per lane; velocity and Punch per step; Decay and Tone per lane; ratchets and the flam's grace timed from the step measured between trigs | Listening on the drumlogue |
-| CPU | Every instrument's cost measured; a budget across the lanes; the step rules (Timpani alone, four in a row, the pair within the budget, no ornament on a Timpani, across two Slots); one strike per block; the Limit; a CPU meter timed on the drumlogue; a NaN guard | A hardware run that stays up, read on the meter (README.md, "The next hardware test") |
+| CPU | Every instrument's cost measured; a budget across the lanes; the step rules (Timpani alone, four in a row, the pair within the budget, no ornament on a Timpani, across two Slots); one strike per block; the Program only when the instrument changes, and the Kernel neither configured again nor rebuilt on a hand-back (finding 25); the Limit; a CPU meter timed on the drumlogue, wall and CPU time, the audio thread's scheduling; a NaN guard | T-Timpni running on the drumlogue (README.md, "The next hardware test") |
 | Display | Every text within 8 characters; the overview (four bitmaps of both lanes, `-DBRQ_OVERVIEW`) | — |
-| Patterns | FileProbe on the drumlogue: files can be written and read at any time, stopped or playing, without disturbing the audio, straight in `Programs` (findings 17–21); pattern files read when the unit loads, as presets 9–16 (`pattern_file.h`: the format, a reader with reasons, a writer); four built-in test patterns as presets 5–8, the same text as `patterns/*.json` | The Pattern and Action knobs (browse by name, load, save); song mode |
-| Hardware | The three-lane build loads, plays in time, its knobs work (findings 11, 16) | The two-lane build on the drumlogue |
+| Patterns | FileProbe on the drumlogue: files can be written and read at any time, stopped or playing, without disturbing the audio, straight in `Programs` (findings 17–21); pattern files read when the unit loads, as presets 9–16 (`pattern_file.h`: the format, a reader with reasons, a writer); four built-in test patterns as presets 5–8, the same text as files 0–3 in `patterns/`; files 4–7 take `T-Timpni` apart | The Pattern and Action knobs (browse by name, load, save); song mode |
+| Hardware | The three-lane build loads, plays in time, its knobs work (findings 11, 16).  The two-lane build: presets and pattern files work; three of the four test patterns run; T-Timpni stopped the audio (findings 22–27) | The fourth run: T-Timpni with this build's fixes, read on the new meter |
 
 ## What the drumlogue does (SeqProbe)
 
@@ -85,6 +85,39 @@ at most four in a row, a step within the budget), at 120 BPM.
 | 14 | Kernel: Timpani on steps 1–4, Taiko on 5–8.  Cymbal: Cymbal on 5, Gong on 9, Ride on 12, 13, 16.  Pizzico: Harp on 9 and 11, Oud on 12 and 16, Fretls on 14 and 15.  Some clicks after the four Timpani; it ran a minute or two, then silence | The limits did not keep it running |
 | 15 | Bar: Marmba on 1–4, TblrBel on 7.  Cordiera: Tabor on 5, Daf on 7, TomBuzz on 8, Marranz on 9, Tabor on 10 and 11, MbiraBz on 12.  Snare: a snare on 15 of the 16 steps, changing instrument on most (AcSnre, BrshSnr, MrchSnr, CajBass, RimShot, CajSlap).  The audio stopped after a few seconds | Not explained by the CPU model (below) |
 | 16 | Lane A's Family knob showed `!!!` on Snare and Noise before anything was placed | As designed: lanes B and C start on them (one family per lane) |
+
+## What Braquetti did on the drumlogue (third run)
+
+The two-lane build, at 120 BPM, the four test patterns as presets and as
+files (README.md had the run sheet).  The readings, as the user noted them,
+are in the table under the findings.
+
+| # | Seen | Consequence |
+|---|---|---|
+| 22 | The 17 presets show.  `T-BarCrd` … `T-Poly` (5–8) and the files `BarCrd` … `Poly` (9–12) play the same patterns; `Empty 4` … `Empty 7` clear the steps | Pattern files work on the drumlogue, from `Programs`, read at the unit's load.  (Runs 6–12 were noted as "not matching the test list": they did match it, the same patterns as runs 2–5; the run sheet now says so plainly) |
+| 23 | The CPU meter's mean: 1 % with nothing playing (stopped or running), `T-Poly` 9 %, `T-Ratch3` 15–16 %, `T-BarCrd` 16 %, `T-Timpni` 23–25 %.  Its heaviest block since Stop: 22 % with nothing playing, 172–236 % with every pattern, the ones that ran included; blocks late: 41–91 with every pattern | The means follow the CPU model: 100 % of a block is about 5,000–7,000 of its instructions per frame.  The heaviest blocks do not: a block over twice its period came with patterns that played without a click, and 22 % with nothing to render.  So the wall time held more than Braquetti's work (the thread preempted or held back, pages loaded at a first strike); the meter now times the audio thread's own CPU time too (README.md, "The CPU meter") |
+| 24 | `T-Timpni`, and the same pattern from its file: occasional clicks, then after 20–40 s silence, the meter `stalled` (the audio thread no longer called the unit).  Once (run 07) the whole drumlogue hung: the power button did nothing, it had to be unplugged.  The other three patterns ran | What Brachetti's CPU overloads did on the drumlogue: clicks, then a dead audio interface.  The audio thread fell behind for too long |
+| 25 | **Why `T-Timpni`** (the model, `cpu_blocks.sh`): its heaviest blocks were 4,607 instructions per frame (step 1) and 3,621 (steps 2–4), against at most ~1,850 in the other patterns.  Braquetti sent the Program with every strike, and the Kernel's `LoadPreset` of the preset it already played configured the kernel again: all 280 modes rebuilt, both kettles silenced, the struck kettle retuned (about 1,760 of the 3,621).  On step 1, Taiko to Timpani, the ring-over hands the Timpani back to the copy that played it last bar, which configured it again too | Braquetti sends the Program only when the instrument changes (steps 2–4: 3,621 → 1,838).  The Kernel no longer configures itself again for the preset it holds, nor rebuilds its modes when the ring-over hands it back (the copy took the Taiko's knobs, then the Timpani's own: a change undone, which rebuilt all 280 modes over the next six blocks, ~250 each).  `T-Timpni`'s heaviest block: 4,607 → 3,306 (step 1), and four blocks a bar above 2,500 instead of seven; its mean barely moves (1,620 → 1,609: the mean was never the problem).  What is left at step 1 is the strike itself: the kettle's dense fill restored (~400), both Kernel copies ringing, and lane B's Ride of the bar before, faded within 10 ms by the budget (~560 a block meanwhile).  If the fourth run still stops, the next lever is Braquetti's: fade the other lane one step before a Timpani strike, or a Timpani rule that leaves it the step and the one after |
+| 26 | The Kernel's restrike clicks (`restrike_check.py kernel`): a kettle struck while it rings, as steps 1–4 do, read 5.8 times a clean restrike's attack (Timpani, 150 ms apart; Taiko 2.2 at 30–60 ms).  Its attack bloom scaled the whole bank, so the ring under the strike dropped to the bloom's floor within a sample.  Sending the Program again (25) changed nothing there: the reload cut the ring just as hard | No bloom on a kettle that still rings (BrcKernel, "Presets"): at most 1.0 at every gap.  A click heard in the next run is then the audio falling behind, not the instrument |
+| 27 | Limit's text `100% L41` showed whole when its digits were narrow, as `100% L..` otherwise.  FileProbe's tone is heard with the sequencer stopped (finding 19 again: the audio runs stopped) | Limit shows the Limit alone; the late blocks moved to the CPU knob, whose readings stay within 8 characters, mostly digits |
+
+The readings (CPU: mean / heaviest block since Stop, in per cent of a
+block; Limit's `L`: blocks late since Stop).  "Muted" and "unmuted" are as
+noted; the muted readings (1–2 %) look like Braquetti not playing at all:
+
+| Run | Loaded | CPU muted | CPU unmuted | `L` | Heard |
+|---|---|---|---|---|---|
+| 01 | nothing (presets 0–4) | 1/22 % | 1/22 % (stopped 1/8 %) | | |
+| 02 | `T-BarCrd` (5) | 2/194 % | 16/194 % | `..` | fine |
+| 03 | `T-Timpni` (6) | 1/194 % | 25/194 % | `..` | clicks, silence after 20 s, `stalled` |
+| 04 | `T-Ratch3` (7) | 1/236 % | 15/236 % | 41, then `..` | fine |
+| 05 | `T-Poly` (8) | 1/236 % | 9/236 % | 51 | fine |
+| 06 | `BarCrd` (9) | 1/236 % | 15/236 % | `..` | as 02 |
+| 07 | `Timpni` (10) | | 25/236 % | 91 | as 03, then the whole drumlogue hung |
+| 08 | `Timpni` (10), after a power cycle | 1/172 % | 23/172 % | `..` | clicks, silence after 40 s, `stalled` |
+| 09 | `Ratch3` (11) | 1/181 % | 16/181 % | `..` | as 04 |
+| 10 | `Poly` (12) | 1/181 % | 9/181 % | `..` | as 05 |
+| | presets 13–16 | | | | `Empty 4` … `Empty 7`: nothing |
 
 ## What FileProbe showed
 
@@ -429,7 +462,8 @@ test, so no pattern is set step by step:
   patterns built in, as pattern-file text (`test_patterns.h`) read by the
   same reader; the same text is in `patterns/braquetti_pattern_0.json` …
   `_3.json` (`test/make_test_patterns.cc` writes both; the tests check
-  they match);
+  they match).  Files 4–7 take `T-Timpni` apart for the fourth hardware
+  run (README.md, "The test patterns"): files only, not built in;
 - presets 9–16: `braquetti_pattern_0.json` … `_7.json`, read in
   `unit_init` from `Programs`, and shown by their `name`.  No file: `Empty X`, which clears the steps of both lanes.  A
   file the reader refuses: `Bad X` and a three-letter reason (README.md,
@@ -484,7 +518,10 @@ answers it could have given (the first one came):
 
 ### Open decisions
 
-None for the two-lane build.  Next: what the next hardware test answers.
+- **The CPU budget** (`kCpuBudget`, 1,800 at Limit 100 %) stays until the
+  fourth run: if `T-Timpni` holds, the meter's CPU time (`u`, `a`) and the
+  audio thread's runtime calibrate it; if it still stops, the diagnostic
+  files 4–7 tell which part, and the Timpani's rules tighten.
 
 ## TODO
 
@@ -498,10 +535,12 @@ None for the two-lane build.  Next: what the next hardware test answers.
 - [x] **Hardware: FileProbe 1.1's test**: files at any time, straight in `Programs` (findings 18–21).
 - [x] Pattern files from `Programs` only (finding 20).
 - [x] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay, Tone and the level, the step rules across two Slots, page 6 with the CPU meter and the Limit; tests (host, ARM); the CPU model of ratchets; README.
-- [ ] **Hardware: the two-lane build** (README.md, "The next hardware test").
+- [x] **Hardware: the two-lane build**, third run (findings 22–27): presets and pattern files work; `T-Timpni` stopped the audio.
+- [x] `T-Timpni`'s heaviest blocks (4,607 → 3,306 on the model): the Program only when it changes; the Kernel's re-select guard, no rebuild on a hand-back, and its restrike click (findings 25–26); the meter's CPU time, the audio thread's scheduling, diagnostic pattern files 4–7.
+- [ ] **Hardware, fourth run** (README.md, "The next hardware test"): `T-Timpni` on this build, read on the new meter.
 - [x] Pattern files read when the unit loads, as presets 9–16; four test patterns as presets 5–8 and as files; the format, the reader (reasons for a refusal) and the writer (`pattern_file.h`), host-tested; the format in the user guide.
 - [ ] The Pattern (names) and Action knobs: load, save, at any time (findings 18–20).
-- [ ] Hardware, third run, on the two-lane build with the meter: calibrate the budget (README.md will have the run sheet).
+- [ ] Calibrate the budget on the meter's CPU time (after the fourth run).
 - [ ] Song mode, once a pattern can be kept.
 
 ## Code so far
@@ -512,8 +551,8 @@ None for the two-lane build.  Next: what the next hardware test answers.
 | `limits.h` | `brq::CpuLimits`, the Policy: each instrument's measured cost (`kCost`), the budget and the Limit, the four step rules, the steps that meet across two Slots |
 | `catalog.h` | The lanes' families and instruments, read from Brachetti's family table (`../brachetti/brachetti_synth.h`); including it brings Brachetti's engines in.  Defaults: lane A Kick, lane B Snare |
 | `pattern_file.h` | `brq::PatternFile<Catalog>`: reads `braquetti_pattern_X.json` into a `Pattern` by names (no heap, no exceptions; a refusal with its reason) and writes one |
-| `test_patterns.h`, `patterns/` | The four test patterns, as built-in text and as files (`test/make_test_patterns.cc` writes both) |
+| `test_patterns.h`, `patterns/` | The four test patterns, as built-in text and as files 0–3, and four diagnostic patterns as files 4–7 (`T-Timpni` taken apart); `test/make_test_patterns.cc` writes them all |
 | `unit.cc`, `header.c`, `family_headers.c` | The unit (README.md, "Files") |
 | `test/` | `core_test`, `catalog_test`, `unit_test` (`run_tests.sh`, host and ARM); the CPU model (`cpu_bench.cpp`, `lane_setup.h`, `cpu_cycles.sh`, `cpu_blocks.sh`, `instrument_costs.sh`); the soak (`soak.sh`) |
 
-Next: FileProbe's and the two-lane build's hardware runs (TODO).
+Next: the fourth hardware run (TODO).

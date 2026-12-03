@@ -224,7 +224,7 @@ int main() {
               "preset %d: %s", i, unit_get_preset_name(uint8_t(i)));
     CHECK(text(P_VIEW) == "Lane A" && text(P_FAMILY) == "Kick" && text(P_SLOTS) == "16 steps" &&
           text(P_FILL) == "Off" && text(P_DECAY) == "Dcy 0" && text(P_TONE) == "Tone 0" &&
-          text(P_UNIT2) == "100% L0" && text(P_STEP1) == "---",
+          text(P_UNIT2) == "100%" && text(P_STEP1) == "---",
           "defaults: %s %s %s %s %s %s %s %s", text(P_VIEW).c_str(), text(P_FAMILY).c_str(), text(P_SLOTS).c_str(),
           text(P_FILL).c_str(), text(P_DECAY).c_str(), text(P_TONE).c_str(), text(P_UNIT2).c_str(),
           text(P_STEP1).c_str());
@@ -451,8 +451,28 @@ int main() {
     busy("Kick2 alone at Limit 50%", 1);
     set_abs(P_UNIT2, 10);
     CHECK(text(P_STEP1) == "AcSnre", "Limit 100%%: back: %s", text(P_STEP1).c_str());
-    const std::string cpu = text(P_UNIT1);
-    CHECK(cpu.find('/') != std::string::npos && cpu.size() <= 8, "CPU: %s", cpu.c_str());
+    // The CPU knob: one reading per click (unit.cc, meter_text), each within
+    // 8 characters.  After seconds of audio the wall and own clocks have
+    // timed blocks; the scheduling has been asked on the audio thread (a
+    // host or qemu may refuse the call: "pol err").
+    {
+        const char* const lead[] = {"w", "u", "a", "L", ""};
+        std::string seen;
+        for (int v = 0; v < 5; ++v) {
+            s_panel[P_UNIT1] = 500 + v;   // the header's 500 is reading 0
+            const std::string m = text(P_UNIT1);
+            seen += " " + m;
+            CHECK(m.size() <= 8 && m.rfind(lead[v], 0) == 0, "CPU reading %d: %s", v, m.c_str());
+            if (v < 3) CHECK(m.find('/') != std::string::npos && m.substr(m.find('/')) != "/0",
+                             "CPU reading %d times blocks: %s", v, m.c_str());
+            if (v == 3) CHECK(m.find(" N0") != std::string::npos, "CPU reading 3, no NaN: %s", m.c_str());
+            if (v == 4) CHECK(m != "pol ?", "CPU reading 4, the scheduling asked: %s", m.c_str());
+        }
+        s_panel[P_UNIT1] = 505;
+        CHECK(text(P_UNIT1)[0] == 'w', "CPU: the readings go round: %s", text(P_UNIT1).c_str());
+        s_panel[P_UNIT1] = 500;
+        std::printf("CPU readings:%s\n", seen.c_str());
+    }
 
     // ── The Timpani, under the step limits (limits.h) ───────────────────────
     // Lane A to Kernel: its Kick2 steps become Timpani, every one refused, as
@@ -590,6 +610,24 @@ int main() {
         for (int x = 0; x < 7; ++x) unlink((dir + "/braquetti_pattern_" + std::to_string(x) + ".json").c_str());
         rmdir(sub.c_str());
         rmdir(dir.c_str());
+
+        // The repository's own files, as they are copied to the drumlogue: the
+        // four tests again (0-3) and T-Timpni taken apart (4-7), every step loaded.
+        braquetti_test_read_patterns(BRQ_DIR "/patterns");
+        const char* const names[] = {"BarCrd", "Timpni", "Ratch3", "Poly", "KrnOnly", "CymOnly", "TimpOnly", "TimpCym"};
+        for (int x = 0; x < 8; ++x) {
+            CHECK(unit_get_preset_name(uint8_t(9 + x)) && std::string(unit_get_preset_name(uint8_t(9 + x))) == names[x],
+                  "patterns/ file %d: %s (want %s)", x, unit_get_preset_name(uint8_t(9 + x)), names[x]);
+            load_preset(9 + x);
+            const std::string p = panel_pattern();
+            CHECK(p.find("!!!") == std::string::npos && unit_get_preset_index() == 9 + x, "patterns/ file %d (%s): nothing refused:\n%s",
+                  x, names[x], p.c_str());
+            if (x < 4) {
+                load_preset(5 + x);
+                CHECK(panel_pattern() == p, "patterns/ file %d plays as %s", x, tests[x]);
+            }
+        }
+        load_preset(0);
     }
 
     // ── Gates, knobs and audio on three threads ─────────────────────────────
