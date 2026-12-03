@@ -36,16 +36,21 @@ OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector 
      --param max-inline-insns-single=2000000000"
 build() {
     arm-linux-gnueabihf-g++ -static -std=gnu++17 $ARCH $OPT -w -I"$1" -I"$1/.." \
-        -I"$drum/common" -DRUNTIME_COMMON_H_ "$here/equiv_driver.cpp" -o "$2"
+        -I"$drum/common" -DRUNTIME_COMMON_H_ ${3:-} "$here/equiv_driver.cpp" -o "$2"
 }
+# A deliberate change a unit can switch off, as run_equiv.sh does.
+case "$name" in
+    brachetti_kernel) : "${EQUIV_CXXFLAGS=-DBRC_KERNEL_ORIGINAL_RESTRIKE}" ;;
+esac
 build "$orig" "$work/arm_orig"
-build "$family" "$work/arm_$name"
+build "$family" "$work/arm_$name" "${EQUIV_CXXFLAGS:-}"
 qemu-arm "$work/arm_$name" --list > "$work/$name.arm.list"
 qemu-arm "$work/arm_orig" --list > "$work/orig.arm.list"
 extra=()
 case "$name" in
-    brachetti_kick)  extra=(--avoid-reselect Kick) ;;
-    brachetti_noise) extra=(--avoid-reselect Shaker) ;;
+    brachetti_kick)   extra=(--avoid-reselect Kick) ;;
+    brachetti_noise)  extra=(--avoid-reselect Shaker) ;;
+    brachetti_kernel) extra=(--avoid-reselect Timpni --avoid-reselect Taiko) ;;
 esac
 python3 "$here/gen_scenarios.py" "$work/$name.arm.list" --compare-with "$work/orig.arm.list" \
     "${extra[@]}" "$@" > "$work/$name.arm.script"

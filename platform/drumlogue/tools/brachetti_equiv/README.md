@@ -277,9 +277,10 @@ all IDENTICAL.
 
 ### Known differences
 
-Two, both reachable only by **re-selecting the preset that is already
+Three are reachable only by **re-selecting the preset that is already
 selected while one of its voices still rings** — the original's `LoadPreset`
-then rewrites that ringing voice's per-voice state from the preset tables:
+then rewrites that ringing voice's per-voice state from the preset tables,
+or (the kernel) configures the kernel again:
 
 - **Kick:** the original writes Kick's `snare_wire_mix` (0.03) into the
   ringing voice, which switches on a faint snare-wire layer on a kick drum.
@@ -287,12 +288,26 @@ then rewrites that ringing voice's per-voice state from the preset tables:
 - **Shaker:** the original re-strikes the ringing voice's modal bank at its
   config mix, bringing back the woodblock "tok" the preset removed.  The noise
   unit has no modal bank.
+- **Timpni, Taiko:** the original configures the kernel again, rebuilding
+  every mode and silencing both kettles; the kernel unit leaves them ringing,
+  as every family leaves its voices (a ring-over hands an instrument back to
+  the copy that played it last this way, which Braquetti's lanes do).
 
-`run_equiv.sh` therefore never re-selects Kick or Shaker while they ring.  To
-show that these writes are the ONLY differences, a scratch copy of the
-original was made with just those two writes skipped (snare-wire writes only
-for snare presets, no modal re-strike on noise presets); the kick and noise
-units are bit-identical to it on every render with re-selects included.
+`run_equiv.sh` therefore never re-selects Kick, Shaker, Timpni or Taiko while
+they ring.  To show that these are the ONLY differences, a scratch copy of the
+original was made with just those writes skipped (snare-wire writes only
+for snare presets, no modal re-strike on noise presets, no second kernel
+`Configure`); the kick, noise and kernel units are bit-identical to it on
+every render with re-selects included.
+
+One is a voicing change, which the unit can switch off:
+
+- **The kernel's restrike:** a kettle struck while it still rings gets no
+  attack bloom (BrcKernel README, "Presets").  The original's bloom scaled
+  the whole bank and ducked the ring, a click (`restrike_check.py kernel`:
+  5.8x on Timpani 150 ms apart).  `run_equiv.sh` and `arm_equiv.sh` build the
+  kernel unit with `-DBRC_KERNEL_ORIGINAL_RESTRIKE`, its switch back to the
+  original's, so everything else is still compared.
 
 ### The NEON paths, on ARM
 

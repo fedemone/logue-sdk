@@ -44,6 +44,11 @@ build() {  # <unit-dir> <out> [extra flags]
     g++ -std=c++17 -O2 -I"$1" -I"$1/.." -I"$drum/common" -DRUNTIME_COMMON_H_ \
         -w ${3:-} "$here/equiv_driver.cpp" -o "$2"
 }
+# A deliberate change a unit can switch off, to compare everything else
+# (README.md here, "Known differences"): its switch is the default here.
+case "$(basename "$family")" in
+    brachetti_kernel) : "${EQUIV_CXXFLAGS=-DBRC_KERNEL_ORIGINAL_RESTRIKE}" ;;
+esac
 build "$orig" "$work/drv_orig"
 build "$family" "$work/drv_$name" "${EQUIV_CXXFLAGS:-}"
 
@@ -54,8 +59,9 @@ build "$family" "$work/drv_$name" "${EQUIV_CXXFLAGS:-}"
 # of its voices still rings, so the script simply never does that for them.
 extra=()
 case "$name" in
-    brachetti_kick)  extra=(--avoid-reselect Kick) ;;
-    brachetti_noise) extra=(--avoid-reselect Shaker) ;;
+    brachetti_kick)   extra=(--avoid-reselect Kick) ;;
+    brachetti_noise)  extra=(--avoid-reselect Shaker) ;;
+    brachetti_kernel) extra=(--avoid-reselect Timpni --avoid-reselect Taiko) ;;
 esac
 # Knobs a family unit RELABELLED (same knob, a name that says what it does
 # there): the script uses the family's name, and the original's driver finds
