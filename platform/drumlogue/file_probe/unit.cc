@@ -16,7 +16,13 @@
  *   Read:  the folder listed, the file read and checked.
  *   Audio: the longest gap between two audio blocks around the file work,
  *          against the second before it: a stall the file work caused shows
- *          there (and in the quiet tone, which then drops out).
+ *          there (and in the quiet tone, which then drops out).  "no audio"
+ *          when the drumlogue is not calling the unit's audio at all (with
+ *          the sequencer stopped, the first hardware run heard no tone).
+ *   Knobs, Events (page 3): whether the drumlogue delivered the Action's
+ *          clicks, and when: the clicks counted, the last one, and the last
+ *          eight events (Play, Stop, gates, audio starting, clicks, file
+ *          work), so a Write or Read that did nothing says why.
  *
  * At boot (the first unit_init within 60 s of the system starting) it writes
  * and reads a file in Programs/Braquetti once, for comparison (Boot).
@@ -53,14 +59,21 @@
 
 namespace {
 
-enum : uint8_t { P_FOLDER = 0, P_ACTION, P_RESULT, P_AUDIO, P_SEQ, P_TIME, P_BOOT, P_TONE, kParams };
+enum : uint8_t {
+    P_FOLDER = 0, P_ACTION, P_RESULT, P_AUDIO,   // page 1
+    P_SEQ, P_TIME, P_BOOT, P_TONE,               // page 2
+    P_KNOBS, P_EVENTS,                           // page 3
+    kParams
+};
 
-// The Action knob, as Braquetti's will be: left saves, right loads; only the
-// one click from "?" to "!" acts.  A strings knob's range starts at 0.
+// The Action knob: left writes, right reads.  Arriving at "Write!" or
+// "Read!" acts, however fast the knob got there (a fast turn may skip
+// "Write?").  A strings knob's range starts at 0.
 enum : int32_t { A_WRITTEN = 0, A_WRITE = 1, A_IDLE = 2, A_READ = 3, A_DONE_READ = 4 };
 
-constexpr uint64_t kBurstNs   = 5000000;      // knobs set closer than this: a program load
+constexpr uint64_t kBurstNs   = 5000000;      // two knobs set closer than this: a program load
 constexpr uint64_t kTailNs    = 200000000;    // the audio is watched 0.2 s past the file work
+constexpr uint64_t kSilentNs  = 200000000;    // no audio block for this long: "no audio"
 constexpr uint64_t kBootWindowNs = uint64_t(PROBE_BOOT_WINDOW_S) * 1000000000u;
 constexpr size_t   kTextLen   = 16;
 constexpr size_t   kFileMax   = 8192;
@@ -80,6 +93,9 @@ uint64_t now_ns() {
 // ── State ──────────────────────────────────────────────────────────────────
 int32_t  s_val[kParams];
 uint64_t s_last_set_ns = 0;                   // any knob (the burst guard)
+uint8_t  s_last_set_id = 0xFF;
+uint32_t s_action_sets = 0;                   // the Action's clicks delivered
+char     s_knobs[kTextLen] = "n0";            // their count and the last: "n3 1>0"
 uint32_t s_written = 0;                       // the number the next write puts in its file
 uint32_t s_sr = 48000;
 
@@ -103,6 +119,36 @@ std::atomic<uint64_t> s_win_end_ns{0};       // 0: no window; ~0: open
 
 std::atomic<bool> s_tone{true};
 float s_phase = 0.0f;
+
+// The last eight events, newest last, one letter each (Events, page 3):
+//   P Play (resume)   S Stop (reset)   U suspend   G gates (a run is one G)
+//   A the audio starts (a block after 0.2 s without one)
+//   K an Action click   W R the file work ran   B a click ignored as part
+//   of a program load
+// Pushed from the knob, gate and audio threads: one atomic word.
+std::atomic<uint64_t> s_events{0};
+void event(char c) {
+    uint64_t old = s_events.load(std::memory_order_relaxed);
+    for (;;) {
+        if (c == 'G' && char(old & 0xFF) == 'G') return;
+        const uint64_t next = (old << 8) | uint8_t(c);
+        if (s_events.compare_exchange_weak(old, next, std::memory_order_relaxed)) return;
+    }
+}
+void events_text(char* out) {
+    const uint64_t e = s_events.load(std::memory_order_relaxed);
+    size_t n = 0;
+    for (int i = 7; i >= 0; --i) {
+        const char c = char((e >> (8 * i)) & 0xFF);
+        if (c) out[n++] = c;
+    }
+    if (!n) out[n++] = '-';
+    out[n] = '\0';
+}
+bool audio_running() {
+    const uint64_t t = now_ns(), last = s_last_entry_ns.load(std::memory_order_relaxed);
+    return t && last && t - last < kSilentNs;
+}
 
 // ── Files ──────────────────────────────────────────────────────────────────
 const char kFile[]     = "braquetti_probe.json";
@@ -224,6 +270,7 @@ void run(bool write, bool sub) {
     const uint64_t t0 = now_ns();
     if (write) write_test(sub, kFile, ++s_written, s_playing.load(), s_result);
     else read_test(sub, s_result);
+    event(write ? 'W' : 'R');
     const uint64_t t1 = now_ns();
     s_win_end_ns.store(t1 ? t1 + kTailNs : 0, std::memory_order_relaxed);
     if (!t0) {
@@ -237,6 +284,7 @@ void run(bool write, bool sub) {
 
 void audio_text(char* out) {
     if (!now_ns()) { snprintf(out, kTextLen, "noclk"); return; }
+    if (!audio_running()) { snprintf(out, kTextLen, "no audio"); return; }
     if (s_win_end_ns.load(std::memory_order_relaxed) == 0) { snprintf(out, kTextLen, "--"); return; }
     // during / before, in ms
     snprintf(out, kTextLen, "%.1f/%.1f", double(s_win_gap_ns.load()) / 1e6, double(s_base_gap_ns.load()) / 1e6);
@@ -273,15 +321,16 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t* desc) {
 }
 
 __unit_callback void unit_teardown() {}
-__unit_callback void unit_reset() { s_playing.store(false); }
-__unit_callback void unit_resume() { s_playing.store(true); }
-__unit_callback void unit_suspend() {}
+__unit_callback void unit_reset() { s_playing.store(false); event('S'); }
+__unit_callback void unit_resume() { s_playing.store(true); event('P'); }
+__unit_callback void unit_suspend() { event('U'); }
 
 __unit_callback void unit_render(const float* in, float* out, uint32_t frames) {
     (void)in;
     const uint64_t t = now_ns();
     if (t) {
         const uint64_t last = s_last_entry_ns.load(std::memory_order_relaxed);
+        if (!last || t - last >= kSilentNs) event('A');
         if (last) {
             const uint64_t gap = t - last;
             if (gap > s_second_gap_ns) s_second_gap_ns = gap;
@@ -312,6 +361,7 @@ __unit_callback void unit_gate_on(uint8_t velocity) {
     (void)velocity;
     s_playing.store(true);
     s_last_gate_ns.store(now_ns());
+    event('G');
 }
 __unit_callback void unit_gate_off() {}
 __unit_callback void unit_note_on(uint8_t note, uint8_t velocity) { (void)note; (void)velocity; }
@@ -325,15 +375,27 @@ __unit_callback void unit_set_tempo(uint32_t tempo) { (void)tempo; }
 __unit_callback void unit_set_param_value(uint8_t id, int32_t value) {
     if (id >= kParams) return;
     const uint64_t t = now_ns();
-    const bool burst = t && s_last_set_ns && t - s_last_set_ns < kBurstNs;   // a program load sets them all
+    // A program load sets every knob at once: another knob just before this
+    // one.  (Clicks of one knob may come fast; they are a turn.)
+    const bool burst = t && s_last_set_ns && t - s_last_set_ns < kBurstNs && id != s_last_set_id;
     s_last_set_ns = t;
+    s_last_set_id = id;
     const int32_t prev = s_val[id];
     s_val[id] = value;
     if (id == P_TONE) s_tone.store(value != 0);
-    if (id != P_ACTION || burst) return;
+    if (id != P_ACTION) return;
+    ++s_action_sets;
+    if (burst) {
+        snprintf(s_knobs, kTextLen, "n%u brst", unsigned(s_action_sets % 100));
+        event('B');
+        return;
+    }
+    snprintf(s_knobs, kTextLen, "n%u %d>%d", unsigned(s_action_sets % 100), int(prev < 0 ? 0 : prev > 9 ? 9 : prev),
+             int(value < 0 ? 0 : value > 9 ? 9 : value));
+    event('K');
     const bool sub = s_val[P_FOLDER] != 0;
-    if (prev == A_WRITE && value == A_WRITTEN) run(true, sub);
-    else if (prev == A_READ && value == A_DONE_READ) run(false, sub);
+    if (value == A_WRITTEN && prev != A_WRITTEN) run(true, sub);
+    else if (value == A_DONE_READ && prev != A_DONE_READ) run(false, sub);
 }
 
 __unit_callback int32_t unit_get_param_value(uint8_t id) { return id < kParams ? s_val[id] : 0; }
@@ -354,6 +416,12 @@ __unit_callback const char* unit_get_param_str_value(uint8_t id, int32_t value) 
     case P_TIME:  return s_time;
     case P_BOOT:  return s_boot;
     case P_TONE:  return value ? "On" : "Off";
+    case P_KNOBS: return s_knobs;
+    case P_EVENTS: {
+        static char t[kTextLen];
+        events_text(t);
+        return t;
+    }
     default:      return "";
     }
 }

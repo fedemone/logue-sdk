@@ -17,10 +17,10 @@ const __unit_header unit_header_t unit_header = {
     .api = UNIT_API_VERSION,
     .dev_id = 0x46654465U,                                 // 'FeDe'
     .unit_id = 0x46507262U,                                // 'FPrb'
-    .version = 0x00010000U,
+    .version = 0x00010100U,
     .name = "FileProbe",
     .num_presets = 0,
-    .num_params = 8,
+    .num_params = 10,
     .params = {
         // Format: min, max, center, default, type, frac_digits, frac_type, <reserved>, name
 
@@ -36,8 +36,9 @@ const __unit_header unit_header_t unit_header = {
         {0, 100, 0, 50, k_unit_param_type_strings, 0, 0, 0, {"Boot"}},
         {0, 1, 0, 1, k_unit_param_type_strings, 0, 0, 0, {"Tone"}},
 
-        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
-        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
+        // Page 3: what the drumlogue delivered (turning them edits nothing)
+        {0, 100, 0, 50, k_unit_param_type_strings, 0, 0, 0, {"Knobs"}},
+        {0, 100, 0, 50, k_unit_param_type_strings, 0, 0, 0, {"Events"}},
         {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
         {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
         {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},

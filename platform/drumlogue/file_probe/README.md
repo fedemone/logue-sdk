@@ -21,21 +21,29 @@ carefully:
 - it touches two files only: `braquetti_probe.json` and, at boot,
   `Braquetti/braquetti_probe_boot.json`, in `Programs`.
 
+**What the first try showed:** with the sequencer stopped, FileProbe's tone
+is silent, so the drumlogue apparently does not run a synth unit's audio
+while it is stopped, and Write and Read seemed to do nothing.  This build
+says what happens instead of guessing: `Audio` shows `no audio` while the
+drumlogue is not calling the unit's audio, and page 3 shows whether the
+Action's clicks reached the unit, and when.  It also no longer misses a
+fast turn (below).
+
 ## The knobs
 
 | Page | Knob 1 | Knob 2 | Knob 3 | Knob 4 |
 |---|---|---|---|---|
 | 1 | Folder | Action | Result | Audio |
 | 2 | Seq | Time | Boot | Tone |
+| 3 | Knobs | Events | | |
 
 - **Folder**: where the test writes and reads.  `Programs` (the folder you
   see over USB) or `Prg/Braq`, `Programs/Braquetti` (made if missing), where
   Braquetti would like its pattern files.
-- **Action**, as Braquetti's will be: turn left to `Write?`, then one more
-  click to `Write!` and it writes; turn right to `Read?`, then one more
-  click to `Read!` and it reads.  `Write?` or `Read?` alone does nothing;
-  only that one click acts.  To repeat, turn back to `Write?` (or `Read?`)
-  and on again.
+- **Action**: turn left to `Write!` and it writes; turn right to `Read!`
+  and it reads.  `Write?` and `Read?` on the way do nothing; arriving at
+  `Write!` or `Read!` acts, one click at a time or in one fast turn.  To
+  repeat, turn back to `--` and on again.
 - **Result**: what the last action did.
 
   | Shows | |
@@ -48,8 +56,10 @@ carefully:
 - **Audio**: the longest gap between two audio blocks while the file work
   ran (and 0.2 s after), then the longest in a normal second before it, in
   ms: `1.4/1.4` is fine; `25.0/1.4` means the file work stalled the audio
-  for 25 ms (the tone drops out).  Turn the knob to read it again a moment
-  after an action.
+  for 25 ms (the tone drops out).  `no audio`: the drumlogue has not called
+  the unit's audio in the last 0.2 s (expected with the sequencer stopped).
+  Turning this knob edits nothing: **turn it one click after every action**
+  to make the panel show the new Result and Audio.
 - **Seq**: `playing` or `stopped`, as the unit sees the sequencer (Play,
   Stop, gates).  Braquetti will use the same to say "stop the sequencer
   first".
@@ -58,6 +68,27 @@ carefully:
   the program loaded at power-on: `B ok 12ms`, an error as in Result, or
   `late` (the unit was selected after boot, so it did not try).
 - **Tone**: a quiet 440 Hz tone (`On`), so a dropout is heard; `Off`.
+- **Knobs** (page 3): the Action's clicks the unit received, and the last
+  one: `n3 1>0` is three clicks, the last from `Write?` to `Write!`.  `n0`:
+  none arrived.  `n3 brst`: the last one came together with another knob,
+  so it was taken for a program load and ignored.
+- **Events** (page 3): the last eight things that happened, oldest first,
+  one letter each:
+
+  | Letter | |
+  |---|---|
+  | `P` | Play |
+  | `S` | Stop (the drumlogue sends two) |
+  | `U` | the drumlogue suspended the unit |
+  | `G` | trigs (a run of them is one `G`) |
+  | `A` | the audio started (after at least 0.2 s without) |
+  | `K` | an Action click arrived |
+  | `W`, `R` | the write, the read ran |
+  | `B` | an Action click ignored as a program load |
+
+  `SSKKW`: stopped, two clicks arrived and the write ran while stopped.
+  `SSPAGKKW`: the clicks arrived only after Play, once the audio ran.
+  `SS` with no `K`: the clicks never arrived.
 
 ## Build and install
 
@@ -73,30 +104,42 @@ once more.
 
 ## The test
 
-The Multi part with trigs on its steps (any pattern), the drumlogue's other
-parts as you usually play, Tone `On`.  Listen to the tone during each
-action.
+The Multi part with a trig on every step (any pattern), the drumlogue's
+other parts as you usually play, Tone `On`.
+
+**One action, step by step:**
+1. Page 1: turn Action to `Write!` (left) or `Read!` (right).
+2. Turn **Audio** one click, so the panel redraws page 1 (it redraws only
+   when a knob of the page turns).
+3. Note Result and Audio; on page 2, Time and Seq.
+4. If Result did not change: on page 3, note Knobs and Events.
+5. To act again: Action back to `--`, then on again.
 
 | # | Sequencer | Folder | Do | Note |
 |---|---|---|---|---|
-| 1 | stopped | `Programs` | Write, then Read | Result, Audio, Time, any dropout |
+| 1 | stopped | `Programs` | Write, then Read | Result, Time, page 3.  No tone and `no audio` are expected: nothing plays, so there is no audio to disturb.  The question is only whether the file work runs |
 | 2 | stopped | `Prg/Braq` | Write, then Read | the same |
-| 3 | playing | `Programs` | Write, then Read | the same, and whether the drumlogue's own sounds glitch |
-| 4 | playing | `Prg/Braq` | Write, then Read | the same |
-| 5 | playing | `Prg/Braq` | Write ten times, a second or two apart | the worst Audio and Time |
-| 6 | — | — | Power off and on, select FileProbe, Read in both folders | Result: the number of the last write (it survived) |
-| 7 | — | — | Over USB: look in `Programs` and `Programs/Braquetti` | the files are there; the drumlogue's program list shows nothing odd |
+| 3 | stopped, then Play | `Prg/Braq` | only if runs 1–2 did nothing: Write while stopped, then press Play and turn Audio | did the write happen at Play? (Result, Events) |
+| 4 | playing | `Programs` | Write, then Read | Result, Audio, Time, any dropout of the tone, any glitch of the drumlogue's own sounds |
+| 5 | playing | `Prg/Braq` | Write, then Read | the same |
+| 6 | playing | `Prg/Braq` | Write ten times, a second or two apart | the worst Audio and Time |
+| 7 | — | — | Power off and on, select FileProbe, Read in both folders (playing, if stopped did nothing) | Result: the number of the last write (it survived) |
+| 8 | — | — | Over USB: look in `Programs` and `Programs/Braquetti` | the files are there; the drumlogue's program list shows nothing odd |
 
-Also note Seq in tests 1–4 (`stopped` / `playing`) and Boot.
+Also note Boot (page 2).
 
 ## What the answers decide
 
+- **Stopped, the clicks never arrive, or arrive only at Play** (page 3):
+  the drumlogue does not call the unit while it is stopped.  Braquetti's
+  Load and Save then work only while the sequencer plays, and its Action
+  knob shows `Play seq` while it is stopped.
 - **Writes and reads work stopped and playing, Audio stays near its
   normal**: Braquetti loads and saves pattern files at any time.
 - **They work stopped, but playing stalls the audio or fails**: Braquetti
   loads and saves only with the sequencer stopped, and its Action knob
   shows `Stop seq` (stop the sequencer first) while it plays.
-- **They fail even stopped** (an error in Result): files only at boot.
+- **They fail stopped and playing** (an error in Result): files only at boot.
   Braquetti then reads its pattern files at power-on (when it is in the
   power-on program) and cannot save them.
 - **`Prg/Braq` fails where `Programs` works**: the pattern files go
@@ -115,6 +158,7 @@ ARM=1 test/run_tests.sh    # ARM build, under qemu-arm
 
 `probe_test` drives the unit through its callbacks in a temporary folder:
 the boot test, a write and a read in each folder, the file's size and
-contents, a jump and a program load that do nothing, a missing folder (the
-error number shows), Seq following Play, Stop and gates, every text within
-8 characters, the tone switched off.
+contents, a fast turn and fast clicks that write, a program load that does
+not, a missing folder (the error number shows), Seq following Play, Stop
+and gates, `no audio` and the audio starting again, the clicks and events
+on page 3, every text within 8 characters, the tone switched off.

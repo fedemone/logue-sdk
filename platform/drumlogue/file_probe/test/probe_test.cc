@@ -20,8 +20,8 @@ static int s_fail = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { ++s_fail; std::printf("FAIL %s:%d  ", __FILE__, __LINE__); \
     std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
-enum { P_FOLDER = 0, P_ACTION, P_RESULT, P_AUDIO, P_SEQ, P_TIME, P_BOOT, P_TONE };
-static int32_t s_panel[8];
+enum { P_FOLDER = 0, P_ACTION, P_RESULT, P_AUDIO, P_SEQ, P_TIME, P_BOOT, P_TONE, P_KNOBS, P_EVENTS, kParams };
+static int32_t s_panel[kParams];
 
 static void knob(uint8_t id, int32_t v) {   // one knob, 20 ms after the last: not a program load
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -60,17 +60,19 @@ int main() {
     d.target = unit_header.target; d.api = UNIT_API_VERSION; d.samplerate = 48000;
     d.frames_per_buffer = 64; d.output_channels = 2;
     CHECK(unit_init(&d) == k_unit_err_none, "unit_init");
-    for (int i = 0; i < 8; ++i) s_panel[i] = unit_header.params[i].init;
+    for (int i = 0; i < kParams; ++i) s_panel[i] = unit_header.params[i].init;
+    CHECK(unit_header.num_params == kParams, "%d knobs", int(unit_header.num_params));
 
     // At boot (this build's boot window is wide): the subfolder made, a file written.
     CHECK(text(P_BOOT).rfind("B ok", 0) == 0 && exists(sub + "/braquetti_probe_boot.json"), "boot: %s",
           text(P_BOOT).c_str());
 
     // The panel: every text within 8 characters, the defaults.
-    CHECK(text(P_FOLDER) == "Prg/Braq" && text(P_ACTION) == "--" && text(P_TONE) == "On" && text(P_SEQ) == "stopped",
-          "defaults: %s %s %s %s", text(P_FOLDER).c_str(), text(P_ACTION).c_str(), text(P_TONE).c_str(),
-          text(P_SEQ).c_str());
-    for (int i = 0; i < 8; ++i) CHECK(text(uint8_t(i)).size() <= 8, "P%d text '%s' fits", i, text(uint8_t(i)).c_str());
+    CHECK(text(P_FOLDER) == "Prg/Braq" && text(P_ACTION) == "--" && text(P_TONE) == "On" && text(P_SEQ) == "stopped" &&
+          text(P_AUDIO) == "no audio" && text(P_KNOBS) == "n0" && text(P_EVENTS) == "-",
+          "defaults: %s %s %s %s %s %s %s", text(P_FOLDER).c_str(), text(P_ACTION).c_str(), text(P_TONE).c_str(),
+          text(P_SEQ).c_str(), text(P_AUDIO).c_str(), text(P_KNOBS).c_str(), text(P_EVENTS).c_str());
+    for (int i = 0; i < kParams; ++i) CHECK(text(uint8_t(i)).size() <= 8, "P%d text '%s' fits", i, text(uint8_t(i)).c_str());
 
     // The sequencer as the unit sees it.
     unit_resume();
@@ -95,6 +97,10 @@ int main() {
     render(10);
     const std::string audio = text(P_AUDIO);
     CHECK(audio.find('/') != std::string::npos && audio.size() <= 8, "audio: %s", audio.c_str());
+    // Page 3: the clicks delivered, the events (Play, Stop, a gate, Stop, the
+    // audio starting, two clicks, the write).
+    CHECK(text(P_KNOBS) == "n2 1>0" && text(P_EVENTS) == "PSGSAKKW", "page 3: %s %s", text(P_KNOBS).c_str(),
+          text(P_EVENTS).c_str());
 
     // Read it back: Read? then Read!  Two files in the subfolder.
     action_to(4);
@@ -113,15 +119,31 @@ int main() {
           "written in Programs while playing: %s", text(P_RESULT).c_str());
     unit_reset();
 
-    // A jump, or a program load (knobs set together), does nothing.
+    // A fast turn that skips Write? still writes, and so do clicks of the
+    // Action alone in quick succession; a program load (another knob just
+    // before) does nothing.
     action_to(2);
     knob(P_ACTION, 0);
-    s_panel[P_ACTION] = 0;
-    CHECK(text(P_RESULT) == "W ok #2", "a jump writes nothing: %s", text(P_RESULT).c_str());
+    CHECK(text(P_RESULT) == "W ok #3", "a jump from -- to Write! writes: %s", text(P_RESULT).c_str());
     knob(P_ACTION, 1);
-    unit_set_param_value(P_ACTION, 0);   // right after: a burst
-    CHECK(text(P_RESULT) == "W ok #2", "a burst writes nothing: %s", text(P_RESULT).c_str());
+    unit_set_param_value(P_ACTION, 0);   // the next click right after
     s_panel[P_ACTION] = 0;
+    CHECK(text(P_RESULT) == "W ok #4", "fast clicks write: %s", text(P_RESULT).c_str());
+    knob(P_ACTION, 2);
+    knob(P_TONE, 1);
+    unit_set_param_value(P_ACTION, 0);   // right after another knob: a program load
+    s_panel[P_ACTION] = 0;
+    CHECK(text(P_RESULT) == "W ok #4" && text(P_KNOBS).find("brst") != std::string::npos &&
+          text(P_EVENTS).back() == 'B', "a program load writes nothing: %s %s %s", text(P_RESULT).c_str(),
+          text(P_KNOBS).c_str(), text(P_EVENTS).c_str());
+
+    // The audio stopped (the drumlogue stopped calling it): "no audio"; it
+    // starting again is an event.
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    CHECK(text(P_AUDIO) == "no audio", "no blocks for 0.25 s: %s", text(P_AUDIO).c_str());
+    render(1);
+    CHECK(text(P_EVENTS).back() == 'A' && text(P_AUDIO) != "no audio", "audio again: %s %s", text(P_EVENTS).c_str(),
+          text(P_AUDIO).c_str());
 
     // A folder that is not there: the errno shows.
     file_probe_test_set_dir((dir + "/missing").c_str());

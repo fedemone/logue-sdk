@@ -326,7 +326,10 @@ is entered, so **turn CPU to read the meter again** (it edits nothing).
 | Limit | the CPU budget the lanes may use, 50–100 % (100 % = 1,800 on the model's scale), and `L`: audio blocks that started more than half a block late since Stop, a sign the drumlogue fell behind | `100% L0` |
 
 CPU shows `stalled` if the audio thread stops calling Braquetti, `noclk`
-without the clock, `NaN n` after the safety net acted.  Stop zeroes the
+without the clock, `NaN n` after the safety net acted.  With the sequencer
+stopped, the drumlogue seems not to call a unit's audio at all (FileProbe's
+tone was silent then), so `stalled` while stopped is normal: read the meter
+while playing.  Stop zeroes the
 heaviest block and `L`.  Lowering the Limit checks every step again: steps
 are refused until the pattern fits, and come back when it is raised.
 
@@ -346,7 +349,7 @@ patterns come as presets: no step to set by hand.
 
 Then restart the drumlogue.
 
-**First, FileProbe**: its seven runs ([its README](../file_probe/README.md#the-test)).
+**First, FileProbe**: its runs ([its README](../file_probe/README.md#the-test)).
 They decide how Braquetti's Load and Save will work.  Its Result counts the
 folder's entries: in `Prg/Braq` the four pattern files count too.
 
@@ -363,7 +366,7 @@ each with them muted, then playing.
 
 | Run | Load | Braquetti plays | Note |
 |---|---|---|---|
-| 1 | nothing (after selecting Braquetti) | nothing | CPU idle |
+| 1 | nothing: press Play with both lanes still empty | nothing | CPU idle |
 | 2 | `T-BarCrd` | lane A Bar (Marmba 1–4, TblrBel 7), lane B Cordiera (Tabor 5, Daf 7, TomBuzz 8, Marranz 9, Tabor 10, 11, MbiraBz 12) | the second test's pattern 2, which stopped fastest with three lanes |
 | 3 | `T-Timpni` | lane A Kernel (Timpni 1–4, Taiko 5–8), lane B Cymbal (Cymbal 5, Gong 9, Ride 12, 13, 16) | the second test's pattern 1: the Timpani |
 | 4 | `T-Ratch3` | Kick2 and AcSnre, `Ratch3` on every step | the densest strikes: six a step |
@@ -389,7 +392,7 @@ stops, read CPU and Limit straight away.
 `Programs/braquetti_probe.json`, `Programs/Braquetti/braquetti_probe.json`
 and, when it is in the power-on program,
 `Programs/Braquetti/braquetti_probe_boot.json`.  Look at them over USB
-(FileProbe's run 7), send what they hold if anything looks odd, then delete
+(FileProbe's run 8), send what they hold if anything looks odd, then delete
 them; keep the pattern files.
 
 ## CPU (the model)

@@ -86,6 +86,12 @@ at most four in a row, a step within the budget), at 120 BPM.
 | 15 | Bar: Marmba on 1–4, TblrBel on 7.  Cordiera: Tabor on 5, Daf on 7, TomBuzz on 8, Marranz on 9, Tabor on 10 and 11, MbiraBz on 12.  Snare: a snare on 15 of the 16 steps, changing instrument on most (AcSnre, BrshSnr, MrchSnr, CajBass, RimShot, CajSlap).  The audio stopped after a few seconds | Not explained by the CPU model (below) |
 | 16 | Lane A's Family knob showed `!!!` on Snare and Noise before anything was placed | As designed: lanes B and C start on them (one family per lane) |
 
+## What FileProbe showed (first try)
+
+| # | Seen | Consequence |
+|---|---|---|
+| 17 | With the sequencer stopped, FileProbe's tone was silent, and Write and Read did not seem to work | The drumlogue apparently stops calling a synth unit's audio while stopped; perhaps its knobs too.  FileProbe 1.1 shows it (`no audio`; page 3: the Action's clicks received, and the events around them), and acts on a fast turn that skips `Write?` (1.0 acted only on the single click `Write?` → `Write!`, and took two quick sets of the Action for a program load).  If knobs reach a unit only while it plays, Braquetti's Load and Save work while playing (`Play seq` while stopped, the reverse of `Stop seq`).  Braquetti's CPU meter shows `stalled` while stopped |
+
 **The CPU model does not explain 14 and 15.**  Measured as the build
 played them (`cpu_cycles.sh`, `cpu_blocks.sh`), against the first run's
 pattern (11), which ran:
@@ -446,6 +452,8 @@ and measures any stall of the audio.  Its answers:
   any time;
 - they work stopped only: Load and Save with the sequencer stopped, `Stop
   seq` while it plays;
+- the knobs reach the unit only while it plays (finding 17): Load and Save
+  while playing, `Play seq` while stopped;
 - they fail even stopped: files at boot only.  Braquetti reads its pattern
   files at power-on (when it is in the power-on program) and Load works
   from that copy; Save cannot work (the store gesture would keep only the
@@ -485,7 +493,8 @@ test answer.
 - [x] The unit: the callbacks, hits to the family engines, the mix, the limiter; one strike per block; one voice per lane; the per-instrument budget and the step limits; the Limit, the CPU meter, the NaN guard.
 - [x] Hardware, first run (findings 11–13) and second run (findings 14–16).
 - [x] FileProbe, built and host-tested: writes and reads a file from a knob while the drumlogue runs.
-- [ ] **Hardware: FileProbe's test** ([its README](../file_probe/README.md), "The test").
+- [x] FileProbe, first try: no tone while stopped, Write and Read unclear (finding 17); FileProbe 1.1 tells what reaches the unit.
+- [ ] **Hardware: FileProbe 1.1's test** ([its README](../file_probe/README.md), "The test").
 - [x] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay, Tone and the level, the step rules across two Slots, page 6 with the CPU meter and the Limit; tests (host, ARM); the CPU model of ratchets; README.
 - [ ] **Hardware: the two-lane build** (README.md, "The next hardware test").
 - [x] Pattern files read when the unit loads, as presets 9–16; four test patterns as presets 5–8 and as files; the format, the reader (reasons for a refusal) and the writer (`pattern_file.h`), host-tested; the format in the user guide.
