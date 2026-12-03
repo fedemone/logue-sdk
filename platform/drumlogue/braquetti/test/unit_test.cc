@@ -5,6 +5,7 @@
 // reference.  A lane must play an instrument exactly as that engine plays it
 // when struck by a gate, scaled by the lane's level.
 #include <atomic>
+#include <initializer_list>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -82,10 +83,11 @@ static std::vector<float> render(int blocks) {
 // does not rewind an engine's voice rotation or a voice's noise, so only an
 // engine with the same history renders the same samples.
 static bool s_ref_ready[brachetti::kNumFamilies];
-// knob/value: one more family knob set after the Program (-1: none), as the
-// unit sets the step's Punch.
-static std::vector<float> reference(int family, int program, uint8_t velocity, int blocks, int knob = -1,
-                                    int32_t value = 0) {
+// knobs: family knobs set after the Program, {knob, value} in order, as the
+// unit sets the level's Decay and Punch.
+struct KnobSet { int knob; int32_t value; };
+static std::vector<float> reference(int family, int program, uint8_t velocity, int blocks,
+                                    std::initializer_list<KnobSet> knobs = {}) {
     const brachetti::Family& f = brachetti::kFamilies[family];
     if (!s_ref_ready[family]) {
         f.set_header(f.engine, f.hdr);
@@ -96,7 +98,7 @@ static std::vector<float> reference(int family, int program, uint8_t velocity, i
     }
     f.reset(f.engine);
     f.set(f.engine, f.slot[brc::CommonLayout::k_paramProgram], program);
-    if (knob >= 0) f.set(f.engine, uint8_t(knob), value);
+    for (const KnobSet& k : knobs) f.set(f.engine, uint8_t(k.knob), k.value);
     f.gate_on(f.engine, velocity);
     std::vector<float> v(size_t(blocks) * 128);
     for (int b = 0; b < blocks; ++b) f.render(f.engine, v.data() + size_t(b) * 128, 64);
@@ -248,29 +250,61 @@ int main() {
     unit_gate_on(127);                   // the bar's accent: still Vel 64
     check_scaled(render(60), reference(0, 0, 64, 60), 0.8f, "Kick2 at Vel 64, 80%");
 
-    // Its level: Vel 127, then Punch 3 (the Kick's Punch knob +100 for that hit).
+    // Its level: the velocity, and the Kick's Punch and Decay for that hit
+    // (seq_core.h, kLevelPunch and kLevelDecay): Vel 127, then Punch 3, then
+    // Vel 16, each exactly the engine with those knobs.
     view(V_VLANE_A);
     CHECK(text(P_STEP1) == "Vel 64" && text(P_TONE) == "Lvl 80%", "Vlane A: %s %s", text(P_STEP1).c_str(),
           text(P_TONE).c_str());
+    const int punch = braquetti_test_knob(0, "punch"), dkay = braquetti_test_knob(0, "decay");
+    const int32_t shipped_punch = braquetti_test_engine_knob(0, punch);
+    const int32_t shipped_dkay = braquetti_test_engine_knob(0, dkay);
+    const unit_param_t& dp = brachetti::kFamilies[0].hdr->params[dkay];
+    CHECK(kLevelPunch[7] > 0 && kLevelDecay[7] > 0 && kLevelPunch[3] == 0 && kLevelDecay[3] == 0 &&
+          kLevelDecay[0] < 0, "Vel 127 adds Punch and Decay, Vel 64 neither, Vel 16 less Decay");
     turn(P_STEP1, +4);
+    CHECK(text(P_STEP1) == "Vel 127", "step 1: %s", text(P_STEP1).c_str());
     unit_reset();
     unit_gate_on(64);
-    check_scaled(render(60), reference(0, 0, 127, 60), 0.8f, "Kick2 at Vel 127");
-    const int punch = braquetti_test_knob(0, "punch");
-    const int32_t shipped_punch = braquetti_test_engine_knob(0, punch);
+    {
+        const KnobSet k0 = {dkay, clampi(shipped_dkay + kLevelDecay[7] * (dp.max - dp.min) / (2 * kDecayMax),
+                                         dp.min, dp.max)};
+        const KnobSet k1 = {punch, clampi(shipped_punch + kLevelPunch[7], -100, 100)};
+        check_scaled(render(60), reference(0, 0, 127, 60, {k0, k1}), 0.8f, "Kick2 at Vel 127");
+        CHECK(braquetti_test_live_voices() == 1 && braquetti_test_load() == cost(0, 1) + kPunchCost,
+              "its voice counts its Punch: load %d, %d voices", braquetti_test_load(), braquetti_test_live_voices());
+    }
     turn(P_STEP1, +3);
     CHECK(text(P_STEP1) == "Punch 3", "step 1: %s", text(P_STEP1).c_str());
     unit_reset();
     unit_gate_on(64);
-    check_scaled(render(60), reference(0, 0, 127, 60, punch, clampi(shipped_punch + 100, -100, 100)), 0.8f,
-                 "Kick2 at Punch 3");
-    turn(P_STEP1, -7);                   // back to Vel 64
+    {
+        const KnobSet k0 = {dkay, clampi(shipped_dkay + kLevelDecay[10] * (dp.max - dp.min) / (2 * kDecayMax),
+                                         dp.min, dp.max)};
+        const KnobSet k1 = {punch, clampi(shipped_punch + 100, -100, 100)};
+        check_scaled(render(60), reference(0, 0, 127, 60, {k0, k1}), 0.8f, "Kick2 at Punch 3");
+    }
+    turn(P_STEP1, -10);
+    CHECK(text(P_STEP1) == "Vel 16", "step 1: %s", text(P_STEP1).c_str());
+    unit_reset();
+    unit_gate_on(64);
+    {
+        const KnobSet k0 = {dkay, clampi(shipped_dkay + kLevelDecay[0] * (dp.max - dp.min) / (2 * kDecayMax),
+                                         dp.min, dp.max)};
+        const KnobSet k1 = {punch, shipped_punch};
+        check_scaled(render(60), reference(0, 0, 16, 60, {k0, k1}), 0.8f, "Kick2 at Vel 16");
+        CHECK(braquetti_test_live_voices() == 1 && braquetti_test_load() == cost(0, 1),
+              "its voice, without Punch: load %d, %d voices", braquetti_test_load(), braquetti_test_live_voices());
+    }
+    turn(P_STEP1, +3);                   // back to Vel 64
+    CHECK(text(P_STEP1) == "Vel 64", "step 1: %s", text(P_STEP1).c_str());
     unit_reset();
     unit_gate_on(64);
     render(4);
     reference(0, 0, 64, 4);              // the same history for the reference
-    CHECK(braquetti_test_engine_knob(0, punch) == shipped_punch, "the next hit at the shipped Punch: %d",
-          braquetti_test_engine_knob(0, punch));
+    CHECK(braquetti_test_engine_knob(0, punch) == shipped_punch && braquetti_test_engine_knob(0, dkay) == shipped_dkay,
+          "the next hit at the shipped Punch and Decay: %d %d", braquetti_test_engine_knob(0, punch),
+          braquetti_test_engine_knob(0, dkay));
 
     // The lane's level (Tone/Lvl in a Vlane view).
     turn(P_TONE, -30);
@@ -283,14 +317,12 @@ int main() {
     // Decay and Tone: the lane's, on the family's own knobs, from the next hit;
     // Decay an offset on the instrument's shipped value that never builds up.
     view(V_LANE_A);
-    const int dkay = braquetti_test_knob(0, "decay"), tone = braquetti_test_knob(0, "tone");
-    const int32_t shipped_dkay = braquetti_test_engine_knob(0, dkay);
+    const int tone = braquetti_test_knob(0, "tone");
     CHECK(dkay >= 0 && dkay < 24 && tone >= 0 && tone < 24 && punch >= 0 && punch < 24, "the Kick's knobs found");
     turn(P_DECAY, -4);
     turn(P_TONE, +7);
     CHECK(text(P_DECAY) == "Dcy -4" && text(P_TONE) == "Tone+0.7", "decay, tone: %s %s", text(P_DECAY).c_str(),
           text(P_TONE).c_str());
-    const unit_param_t& dp = brachetti::kFamilies[0].hdr->params[dkay];
     const int32_t want_dkay = clampi(shipped_dkay - 4 * (dp.max - dp.min) / (2 * kDecayMax), dp.min, dp.max);
     for (int k = 0; k < 3; ++k) {
         unit_reset();
@@ -500,6 +532,47 @@ int main() {
     CHECK(text(P_STEP1) == "!!!", "no ratchet on the Timpani: %s", text(P_STEP1).c_str());
     turn(P_STEP1, -2);
     busy("Timpni, Cymbal", 1);
+
+    // A level's Decay leaves the Kernel and the Cymbal alone (unit.cc,
+    // kLevelDecaySkip); its Punch reaches them.  Lane A's step 1 (the Timpani)
+    // and lane B's step 8 (the Cymbal), struck at Vel 64 and then at Vel 127.
+    {
+        const int kd = braquetti_test_knob(2, "decay"), kp = braquetti_test_knob(2, "punch");
+        const int cd = braquetti_test_knob(6, "decay"), cp = braquetti_test_knob(6, "punch");
+        CHECK(kd >= 0 && kd < 24 && kp >= 0 && kp < 24 && cd >= 0 && cd < 24 && cp >= 0 && cp < 24,
+              "the Kernel's and the Cymbal's Decay and Punch found");
+        auto after = [](int gates, int family, int knob) {
+            unit_reset();
+            for (int g = 0; g < gates; ++g) {
+                unit_gate_on(64);
+                render(4);
+                unit_gate_off();
+            }
+            return braquetti_test_engine_knob(family, knob);
+        };
+        auto level = [](int lane, int step, int want) {   // to level `want` (kLevelNames), from the one shown
+            view(lane == 0 ? V_VLANE_A : V_VLANE_B);
+            const uint8_t id = uint8_t(P_STEP1 + step);
+            int now = -1;
+            for (int i = 0; i < kLevels; ++i)
+                if (text(id) == kLevelNames[i]) now = i;
+            if (now >= 0) turn(id, want - now);
+            return text(id);
+        };
+        CHECK(level(0, 0, 3) == "Vel 64" && level(1, 7, 3) == "Vel 64", "the Timpani and the Cymbal at Vel 64");
+        const int32_t kd0 = after(1, 2, kd), kp0 = after(1, 2, kp), cd0 = after(8, 6, cd), cp0 = after(8, 6, cp);
+        CHECK(level(0, 0, 7) == "Vel 127" && level(1, 7, 7) == "Vel 127", "the Timpani and the Cymbal at Vel 127");
+        const unit_param_t& kpp = brachetti::kFamilies[2].hdr->params[kp];
+        const unit_param_t& cpp = brachetti::kFamilies[6].hdr->params[cp];
+        const int32_t kd1 = after(1, 2, kd), kp1 = after(1, 2, kp), cd1 = after(8, 6, cd), cp1 = after(8, 6, cp);
+        CHECK(kd1 == kd0 && cd1 == cd0, "Vel 127 leaves the Decay: Kernel %d (%d at Vel 64), Cymbal %d (%d)", kd1, kd0,
+              cd1, cd0);
+        CHECK(kp1 == clampi(kp0 + kLevelPunch[7], kpp.min, kpp.max) &&
+                  cp1 == clampi(cp0 + kLevelPunch[7], cpp.min, cpp.max) && kp1 != kp0 && cp1 != cp0,
+              "Vel 127 adds Punch: Kernel %d (%d at Vel 64), Cymbal %d (%d)", kp1, kp0, cp1, cp0);
+        level(0, 0, 3);
+        level(1, 7, 3);
+    }
 
     // ── The pattern presets: the built-in tests, the files ──────────────────
     {

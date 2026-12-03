@@ -173,9 +173,11 @@ public:
         // strike impulse and the knock.
         const float vel = m_common.velocity.apply(brc::midi_velocity(velocity));
         const float ratio = exp2f(((float)note - m_kernel.RootNote()) * 0.0833333333f);
-        m_kernel.Trigger(note, ratio, vel);
         // The kernel's two kettles share one output, so Punch shapes the unit
-        // from each strike (a strike on the other kettle restarts it).
+        // from each strike (a strike on the other kettle restarts it), gliding
+        // from the gain a ringing kettle plays at (brc::Punch::restrike).
+        m_punch.restrike(m_kernel.Sounding(), vel);
+        m_kernel.Trigger(note, ratio, vel);
         m_punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 8.0f, 30.0f);
     }
 

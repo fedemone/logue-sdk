@@ -17,7 +17,7 @@ This unit holds small metal percussion on the inharmonic plate modal bank: Cowbe
 | Engine | inharmonic plate modal bank + ring-coupled noise (`ENGINE_PLATE`) |
 | Presets | 7 (4 from the original, 3 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 12996 · .rodata 1616 · .data 1808 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 17252 · .rodata 1640 · .data.rel.ro 108 · .data 4224 · .bss 292 |
 
 ## Presets
 

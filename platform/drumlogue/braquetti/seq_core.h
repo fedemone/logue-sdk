@@ -90,14 +90,34 @@ inline int view_lane(int v) { return v & 1; }
 inline int view_kind(int v) { return v >> 1; }
 static const char* const kViewNames[kViews] = {"Lane A", "Lane B", "Vlane A", "Vlane B", "Occ A", "Occ B"};
 
-// A step's level: a velocity, and at the top the family's Punch knob for
-// that hit (PLAN.md, "Level").  Turning right is louder.
+// A step's level: how hard the hit is (PLAN.md, "Level").  A harder strike
+// is not only louder: from the velocity alone every family's engine already
+// strikes brighter and sharper (a stiffer mallet, more snap, a longer buzz).
+// The level adds two of the family's own knobs for that hit, as offsets on
+// the instrument's shipped values: Punch (the transient shaper: the attack
+// stands further out of the body) from Vel 80 up, and Decay steps (a soft hit
+// rings shorter, a hard one longer; the lane's Decay steps add to them).
+// Vel 64, the default, moves neither; the three Punch levels are Vel 127 with
+// more Punch.  Turning right is harder.
 constexpr int     kLevels       = 11;
 constexpr uint8_t kLevelDefault = 3;                     // Vel 64, the drumlogue's normal trig
 constexpr uint8_t kLevelVel[kLevels]   = {16, 32, 48, 64, 80, 96, 112, 127, 127, 127, 127};
-constexpr uint8_t kLevelPunch[kLevels] = {0, 0, 0, 0, 0, 0, 0, 0, 33, 66, 100};
+constexpr uint8_t kLevelPunch[kLevels] = {0, 0, 0, 0, 5, 10, 15, 20, 40, 70, 100};
+constexpr int8_t  kLevelDecay[kLevels] = {-4, -3, -1, 0, 0, 1, 1, 2, 2, 2, 2};   // steps of 1/40 of Dkay's range
+constexpr int     kLevelVelocities     = 8;              // levels 0-7: velocity only up to Vel 127
 static const char* const kLevelNames[kLevels] = {"Vel 16", "Vel 32", "Vel 48", "Vel 64", "Vel 80", "Vel 96",
                                                  "Vel 112", "Vel 127", "Punch 1", "Punch 2", "Punch 3"};
+// The velocity level nearest a velocity (a flam's grace note, struck at half
+// its main hit's velocity, takes that level's Punch and Decay).
+inline int level_of(int velocity) {
+    int best = 0;
+    for (int i = 1; i < kLevelVelocities; ++i) {
+        const int d = kLevelVel[i] > velocity ? kLevelVel[i] - velocity : velocity - kLevelVel[i];
+        const int db = kLevelVel[best] > velocity ? kLevelVel[best] - velocity : velocity - kLevelVel[best];
+        if (d < db) best = i;
+    }
+    return best;
+}
 
 // A step's occurrence: when it plays (which passes of its lane), and how
 // (a flam, a ratchet).  PLAN.md, "Occurrence".
@@ -164,7 +184,8 @@ inline bool is_overview(uint8_t id) { return id >= P_OVERVIEW && id < P_OVERVIEW
 struct Hit {
     uint8_t lane, family, program;
     uint8_t velocity;          // MIDI velocity
-    uint8_t punch;             // 0, or the family's Punch knob for this hit (33, 66, 100)
+    uint8_t punch;             // the level's Punch: added to the family's shipped Punch for this hit
+    int8_t  decay;             // the level's Decay steps: added to the lane's (kLevelDecay)
     uint8_t sub, of;           // the sub-th of `of` hits evenly in the step (0 of 1: one hit)
     uint8_t grace;             // 1: a flam's grace note, due just before the next gate
     uint16_t delay;            // frames after the gate (the unit sets it; 0 here)
@@ -423,7 +444,7 @@ public:
                     const int k = ratchet_hits(o);
                     for (int i = 0; i < k; ++i)
                         hits[n++] = {uint8_t(l), uint8_t(f), uint8_t(code - 1), kLevelVel[lv], kLevelPunch[lv],
-                                     uint8_t(i), uint8_t(k), 0, 0};
+                                     kLevelDecay[lv], uint8_t(i), uint8_t(k), 0, 0};
                 }
             }
             // A flam on the lane's next step: its grace note goes now, due just
@@ -434,7 +455,9 @@ public:
             if (code1 && occ(l, pos1) == O_FLAM) {
                 const int lv = clampi(step_level(l, pos1), 0, kLevels - 1);
                 const uint8_t v = kLevelVel[lv] / 2 > kGraceMinVel ? uint8_t(kLevelVel[lv] / 2) : kGraceMinVel;
-                hits[n++] = {uint8_t(l), uint8_t(f), uint8_t(code1 - 1), v, 0, 0, 1, 1, 0};
+                const int gl = level_of(v);   // a grace is struck as the level of its velocity
+                hits[n++] = {uint8_t(l), uint8_t(f), uint8_t(code1 - 1), v, kLevelPunch[gl], kLevelDecay[gl],
+                             0, 1, 1, 0};
             }
         }
         return n;

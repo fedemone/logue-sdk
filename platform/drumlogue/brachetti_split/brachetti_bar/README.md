@@ -17,7 +17,7 @@ This unit holds mallet and struck-bar instruments on the free-bar modal bank: Ma
 | Engine | free-bar modal bank + mallet exciter (`ENGINE_BAR`) |
 | Presets | 19 (10 from the original, 9 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 14348 · .rodata 3168 · .data 3360 · .bss 292 (the engine twice: ring-over) |
+| ARM size (cross-built, `arm_size.sh`) | .text 16372 · .rodata 3184 · .data.rel.ro 156 · .data 3776 · .bss 292 (the engine twice: ring-over) |
 
 ## Presets
 

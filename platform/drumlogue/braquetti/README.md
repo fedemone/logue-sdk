@@ -27,7 +27,7 @@ drumlogue yet ([the next hardware test](#the-next-hardware-test)).
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42725174` ('BrQt') |
 | Presets | 17: `Pause 0` … `Pause 4` (the start pause), four test patterns, eight pattern files |
 | Knobs | 24 (pages 1–6) |
-| ARM size (SDK Makefile) | .text 169,292 · .rodata 69,132 · .data.rel.ro 2,764 · .data 46,688 · .bss 365,184: Brachetti's, plus 15.3 KB of code and 18.3 KB of data (8 KB of it the file buffer, 5.5 KB the test patterns' text) |
+| ARM size (SDK Makefile) | .text 172,900 · .rodata 69,144 · .data.rel.ro 2,764 · .data 48,928 · .bss 366,640: Brachetti's, plus 15.7 KB of code and 18.4 KB of data (8 KB of it the file buffer, 5.5 KB the test patterns' text) |
 
 ## Setting it up
 
@@ -71,21 +71,42 @@ Slots `X`.
 **Instruments** (`Lane` views): each click moves one instrument, right from
 `---` to the family's first and on, left back down to `---`.
 
-**Levels** (`Vlane` views): turn right for louder.  A new step plays at
-`Vel 64`, the drumlogue's normal trig.
+**Levels** (`Vlane` views): how hard the step is struck; turn right for
+harder.  A new step plays at `Vel 64`, the drumlogue's normal trig.
 
-| Level | Velocity | Punch |
-|---|---|---|
-| `Vel 16`, `Vel 32`, `Vel 48` | 16, 32, 48 | as shipped: ghost and soft notes |
-| `Vel 64` | 64 | as shipped |
-| `Vel 80`, `Vel 96`, `Vel 112` | 80, 96, 112 | as shipped |
-| `Vel 127` | 127: the level Brachetti voices every instrument at | as shipped |
-| `Punch 1`, `Punch 2`, `Punch 3` | 127 | the family's Punch knob +33, +66, +100 for that hit |
+| Level | Velocity | Punch | Decay |
+|---|---|---|---|
+| `Vel 16` | 16: a ghost note | as shipped | 4 steps shorter |
+| `Vel 32` | 32 | as shipped | 3 shorter |
+| `Vel 48` | 48 | as shipped | 1 shorter |
+| `Vel 64` | 64 | as shipped | as the lane's |
+| `Vel 80` | 80 | +5 | as the lane's |
+| `Vel 96`, `Vel 112` | 96, 112 | +10, +15 | 1 longer |
+| `Vel 127` | 127: the level Brachetti voices every instrument at | +20 | 2 longer |
+| `Punch 1`, `Punch 2`, `Punch 3` | 127 | +40, +70, +100 | 2 longer |
 
-Velocity is a physical model's excitation: a higher one is louder and
-brighter, as an accent is on Brachetti.  Punch sharpens the transient
-(every family has a Punch knob); it changes only that hit, never a sound
-already ringing.
+A harder hit is not only louder, it sounds different, and three things
+make it so:
+
+- **Velocity** is the physical model's excitation, and every family's
+  engine already voices it: a harder hit is louder and brighter.  It means a
+  stiffer mallet on the modal families (Bar, Plate, World…), more thump and
+  snap on the Kick, more slap on the Tom, more crack on the Snare, a
+  tighter, brighter, longer buzz on the Cordiera, a sharper impulse and
+  knock on the Kernel, a longer and brighter ring on the Cymbal, a brighter
+  noise on Noise, and a brighter strike or pluck, its pitch starting
+  higher, on Lippa and Pizzico.
+- **Punch**, the family's transient knob, added to the instrument's own:
+  from `Vel 80` up, the attack stands further out of the body.
+- **Decay**, in the steps of the lane's Decay knob and added to them: a soft
+  hit rings shorter, a hard one longer.  Not on the Kernel, where a decay
+  change rebuilds the timpani's modes over the next blocks on the costliest
+  instrument there is, nor on the Cymbal, whose velocity already lengthens
+  its ring.
+
+A level changes only that hit.  A hit after a louder or a softer one on the
+same voice cuts the ringing sound over without a click (Punch glides it in
+under the new attack's own edge).
 
 **Occurrences** (`Occ` views): when the step plays, and how.  A new step
 plays `Always`.
@@ -127,7 +148,9 @@ triplets and swing alike).
   fill button (the drumlogue's buttons do not reach a unit).
 - **Decay** (the lane in view): longer or shorter than each instrument's
   own, in 20 steps either way (`Dcy +5`).  It moves the family's own
-  decay knob, `Dkay` (Noise: `Rel`), from each instrument's shipped value.
+  decay knob, `Dkay` (Noise: `Rel`), from each instrument's shipped value;
+  a step's level adds its own steps (`Vel 16` four shorter … `Vel 127` two
+  longer: [the levels](#view-what-the-step-knobs-edit)).
 - **Tone/Lvl** (the lane in view): in the `Lane` and `Occ` views, the lane's
   Tone, Brachetti's tilt (`Tone+0.5`; −1.0 to +3.0).  In the `Vlane` views,
   the lane's level (`Lvl 80%`), which balances the two lanes.  The one knob
@@ -229,10 +252,11 @@ from step 1; changing Slots or the Limit checks every step again.
 ## The sound
 
 - **Every instrument plays as in Brachetti**, at its shipped settings, but
-  for one voice per lane and what the lane's Decay, Tone and the step's
-  Punch change.  Braquetti strikes Brachetti's own engines, built in, and
-  its host test checks a hit sample for sample against Brachetti's engine
-  (at Vel 64 and 127, with Punch, at the lane's level).
+  for one voice per lane and what the lane's Decay and Tone and the step's
+  level (its Punch and Decay) change.  Braquetti strikes Brachetti's own
+  engines, built in, and its host test checks a hit sample for sample
+  against Brachetti's engine (at Vel 16, 64 and 127 and Punch 3, with the
+  level's Punch and Decay on the engine's knobs, at the lane's level).
 - **One voice per lane.**  A lane's new hit fades its previous one (in about
   10 ms), as Brachetti does with its Poly at 1: each lane is like a drum
   machine's track.  A long tail (a gong, a timpani, a ride) rings until the
@@ -430,6 +454,7 @@ part: muted, it sends Braquetti no gates and Braquetti plays nothing.
 | 4 | `T-BarCrd` (5) | the meter on a pattern that ran |
 | 5 | `T-Ratch3` (7) | the meter on the densest strikes |
 | 6 | `T-Timpni` (6), or `T-BarCrd` if run 2 stopped; the drumlogue's other parts unmuted, playing a busy pattern; two minutes | Braquetti beside the drumlogue's own sounds: `a` |
+| 7 | `T-Poly` (8), half a minute; then in `Vlane A` step 5 (Kick2, `Vel 64`) to `Vel 16`, then to `Punch 3`, half a minute each | the levels, which now set Punch and Decay too: step 1 (`Vel 127`) brighter, a little longer, its attack standing out of the body; step 5 at `Vel 16` softer, darker and shorter, at `Punch 3` harder than step 1.  No click where a hit lands on a louder or softer one still ringing: step 13's flam (a `Vel 48` grace, then `Vel 96`), step 16's `Vel 48` ratchet after step 13 |
 
 If there is time, two the third run did not note: load `T-Poly`, then
 `Pause 2`, then press Play: two bars of silence, then the pattern.  Then
@@ -471,6 +496,14 @@ alone: the instructions per frame of its first 32 ms, less the unit's own
 
 **The budget** (`kCpuBudget`) is 1,800 at Limit 100 %, for the live voices
 together.
+
+**A level's Punch** (from `Vel 80` up) costs its voice 31–36 more while it
+sounds (Kick2, Marmba, Riq, measured as the instruments are), and the unit
+counts it with the voice at `kPunchCost`, 40.  The instruments' costs hold
+none: every one ships its Punch at 0, and they are measured at `Vel 64`.
+The step limits count the instruments only, so two hits with Punch can come
+to 80 over a lowered Limit (at 100 % no pair the limits allow comes near
+it).
 
 **Patterns on this build** (two lanes, one voice each; the average in
 cycles per frame with `cpu_cycles.sh`, the heaviest block in instructions
@@ -535,13 +568,28 @@ Tone/Lvl, CPU and Limit.
 | `test/cpu_cycles.sh`, `test/cpu_blocks.sh` | The CPU model: the average, the heaviest blocks |
 | `test/instrument_costs.sh` | Every instrument's cost: `limits.h`'s table (re-run it when Brachetti's instruments or `unit.cc`'s strike change) |
 | `test/soak.cc`, `test/soak.sh` | A pattern for minutes of audio, host or ARM: NaN, subnormals, render time, voices |
+| `test/level_check.py` | The levels on a ringing voice: does a change of level click? (below) |
 
 ## Tests
 
 ```
 test/run_tests.sh          # host, address and undefined-behaviour sanitizers
 ARM=1 test/run_tests.sh    # ARM build (the SDK's flags), under qemu-arm
+test/level_check.py        # does a change of level click? (about 80 s)
 ```
+
+`level_check.py` strikes every instrument twice on one voice, as a lane
+does, at pairs of levels (`Vel 127>Vel 16`, `Punch 3>Vel 64` …) and gaps of
+30–600 ms, through each family unit's own engine
+([`strike_roll.cpp`](../tools/brachetti_equiv/strike_roll.cpp)), and reads
+the second hit's attack above 6 kHz against the same hit on a silent voice
+plus the first hit's ring.  Many instruments already click when struck
+again at all ([`restrike_check.py`](../tools/brachetti_equiv/restrike_check.py)),
+so each pair is struck with the levels' velocities alone too: it fails
+where the levels' Punch and Decay make a restrike more than 3 dB worse
+than that.  It reads the level table from `seq_core.h` and `unit.cc`, so
+it checks what the unit ships.  Run it after changing the level table or
+the shared Punch (`brc::Punch`).
 
 - `core_test`: the sequencer on a small catalog of its own:
   - instruments, clamped at the family's ends; turns counted from either
@@ -576,11 +624,15 @@ ARM=1 test/run_tests.sh    # ARM build (the SDK's flags), under qemu-arm
 - `unit_test`: the whole unit through its drumlogue callbacks:
   - the panel and the presets, every text within 8 characters;
   - a hit sample for sample against Brachetti's engine with the same history
-    (Poly 1, as the unit): at Vel 64 on the bar's accent, Vel 127, Punch 3,
-    and at 50 % level (on ARM, with `-ffast-math`, within −90 dB per
-    render: two source files may round a float differently);
+    (Poly 1, as the unit): at Vel 64 on the bar's accent; at Vel 127,
+    Punch 3 and Vel 16, the engine given the level's Punch and Decay; and at
+    50 % level (on ARM, with `-ffast-math`, within −90 dB per render: two
+    source files may round a float differently);
+  - a level's Punch counted with its voice in the CPU load; its Decay left
+    alone on the Kernel and the Cymbal, its Punch not;
   - Decay and Tone on the family's own knobs, an offset that never builds
-    up; the Punch back to its shipped value on the next hit;
+    up; the Punch and the Decay back to their shipped values on the next
+    hit;
   - the Rainstk, whose sound starts 9 ms after its strike;
   - one voice per lane; silence right after a reset; one family per lane;
     both lanes on one step, neither faded;

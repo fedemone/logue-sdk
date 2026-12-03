@@ -97,6 +97,12 @@ public:
     }
 
     bool  IsActive() const    { return m_active && m_recipe; }
+    // Does either kettle still ring?  (A strike's Punch glides on a ringing one.)
+    bool  Sounding() const {
+        for (int v = 0; v < kVoices; ++v)
+            if (m_vc[v].tuned && !m_vc[v].is_silent) return true;
+        return false;
+    }
     float RefDrive() const    { return m_ref_drive; }
     float RootNote() const    { return m_recipe ? m_recipe->root_note : 60.0f; }
     float NoiseCoefHi() const { return m_recipe ? m_recipe->noise_coef_hi : 0.5f; }

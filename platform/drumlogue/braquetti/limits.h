@@ -68,6 +68,16 @@ constexpr uint16_t kCost[kCostFamilies][kCostPrograms] = {
     { 510,  510,  480,  560,  400,  530,  430},  // Cordiera
 };
 
+// What a voice costs on top while its hit carries Punch (a level from Vel 80
+// up: seq_core.h, kLevelPunch): brc::Punch's curve, and what it measures of
+// the ring and the attack for the next strike's glide.  Measured as kCost is
+// (one strike, its first 32 ms, test/cpu_blocks.sh), Vel 127 against Vel
+// 64: Kick2 +31, Marmba +32, Riq +34; rounded up to 10.  kCost holds none:
+// every instrument ships its Punch at 0.  The unit counts it with the voice
+// against the budget; the step limits count the instruments only, so two
+// hits with Punch can come to twice this over a lowered Limit.
+constexpr int kPunchCost = 40;
+
 // The cost of a step code (program + 1; 0: nothing).  An instrument the
 // table does not have (Brachetti grew; catalog_test fails until it is
 // measured) counts as the whole budget: it plays alone.

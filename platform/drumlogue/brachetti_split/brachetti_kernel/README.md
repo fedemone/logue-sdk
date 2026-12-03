@@ -17,7 +17,7 @@ This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel.
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
 | Presets | 2 |
 | Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 13056 · .rodata 31272 · .data.rel.ro 176 · .data 4 · .bss 31296 (two copies: the ring-over) |
+| ARM size (cross-built, `arm_size.sh`) | .text 13824 · .rodata 31272 · .data.rel.ro 176 · .data 4 · .bss 31392 (two copies: the ring-over) |
 
 ## Presets
 

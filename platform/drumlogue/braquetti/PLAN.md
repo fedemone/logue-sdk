@@ -102,8 +102,9 @@ are in the table under the findings.
 | 27 | Limit's text `100% L41` showed whole when its digits were narrow, as `100% L..` otherwise.  FileProbe's tone is heard with the sequencer stopped (finding 19 again: the audio runs stopped) | Limit shows the Limit alone; the late blocks moved to the CPU knob, whose readings stay within 8 characters, mostly digits |
 
 The readings (CPU: mean / heaviest block since Stop, in per cent of a
-block; Limit's `L`: blocks late since Stop).  "Muted" and "unmuted" are as
-noted; the muted readings (1–2 %) look like Braquetti not playing at all:
+block; Limit's `L`: blocks late since Stop).  "Muted": the Multi part
+(Braquetti's) muted, the drumlogue's other parts still playing; so the
+muted readings (1–2 %) are Braquetti with no gates, playing nothing:
 
 | Run | Loaded | CPU muted | CPU unmuted | `L` | Heard |
 |---|---|---|---|---|---|
@@ -268,23 +269,48 @@ every other 12-step pass.  Stop restarts both lanes at step 1, pass 1.
 
 ### Level (the Vlane views)
 
-The level each step strikes at.  A turn right is louder.
+How hard each step is struck.  A turn right is harder.
 
-| Text | Velocity | Punch | |
-|---|---|---|---|
-| `Vel 16`, `Vel 32`, `Vel 48` | 16, 32, 48 | shipped | ghost and soft notes |
-| `Vel 64` | 64 | shipped | the default: the drumlogue's normal trig |
-| `Vel 80` … `Vel 112` | 80, 96, 112 | shipped | |
-| `Vel 127` | 127 | shipped | the level Brachetti voices every instrument at |
-| `Punch 1`, `Punch 2`, `Punch 3` | 127 | +33, +66, +100 | a harder transient |
+| Text | Velocity | Punch | Decay steps | |
+|---|---|---|---|---|
+| `Vel 16`, `Vel 32`, `Vel 48` | 16, 32, 48 | shipped | −4, −3, −1 | ghost and soft notes |
+| `Vel 64` | 64 | shipped | 0 | the default: the drumlogue's normal trig |
+| `Vel 80`, `Vel 96`, `Vel 112` | 80, 96, 112 | +5, +10, +15 | 0, +1, +1 | |
+| `Vel 127` | 127 | +20 | +2 | the level Brachetti voices every instrument at |
+| `Punch 1`, `Punch 2`, `Punch 3` | 127 | +40, +70, +100 | +2 | a harder transient |
 
-Velocity drives each physical model's excitation: louder and brighter, as
-an accent on Brachetti.  Punch is each family's own Punch knob (all twelve
-have one; the transient shaper of `brachetti_common/voice_layers.h`), which
-a voice reads at its strike: Braquetti sets it just before that hit, and
-the next strike's Program set restores the shipped value.  So it shapes
-that hit only, never a sound already ringing.  The lanes' balance is the
-lane's level, on the Tone/Lvl knob in the Vlane views.
+A harder strike is not only louder (asked after the third run: should a
+level not change punch and decay too?).  Three things make it different:
+
+- **Velocity** drives each physical model's excitation, and every family
+  already voices it beyond loudness: a stiffer mallet on the modal
+  families, more thump and snap on the Kick, more slap on the Tom, more
+  crack on the Snare, a tighter, longer buzz on the Cordiera, a sharper
+  impulse on the Kernel, a longer, brighter ring on the Cymbal, a brighter
+  noise on Noise, a brighter strike starting higher on Lippa and Pizzico.
+- **Punch**, each family's own Punch knob (all twelve have one; the
+  transient shaper of `brachetti_common/voice_layers.h`), added to the
+  instrument's shipped value (0 on every instrument) from `Vel 80` up: the
+  attack stands further out of the body.
+- **Decay**, in the lane's Decay steps (1/40 of the family's `Dkay` or
+  `Rel` range) and added to the lane's: a soft hit rings shorter, a hard one
+  longer.  Not on the Kernel (a `Dkay` change rebuilds the Timpani's bank
+  of modes over the next blocks, on the costliest instrument: finding 25),
+  nor on the Cymbal (its velocity already lengthens and brightens the ring).
+
+Braquetti sets both knobs at every strike, from the instrument's shipped
+values, so a level shapes its own hit only.  But each family plays at Poly
+1, so a hit re-strikes the voice that still rings, and the Punch is a gain
+over the whole voice: a Punch hit's lowered body jumped back to full gain
+under the next hit, a click (on most families; worst on BrcLippa's
+MmFloor, `Punch 3` then `Vel 16`: ~100 times the top end of a clean
+restrike).  `brc::Punch` now glides
+the ringing voice to the new hit's curve, under the new attack's own edge
+(the shared library's README); `test/level_check.py` checks every
+instrument at pairs of levels.  Punch also costs its voice ~30 instructions
+per frame while it sounds: the unit counts `kPunchCost` (README.md, "CPU").
+The lanes' balance is the lane's level, on the Tone/Lvl knob in the Vlane
+views.
 
 ### Occurrence (the Occ views)
 
@@ -537,7 +563,9 @@ answers it could have given (the first one came):
 - [x] **Two lanes** (this design): View (Lane, Vlane, Occ), levels with punch, occurrences, passes and Slots, the start pause (presets), ratchets and flam, Decay, Tone and the level, the step rules across two Slots, page 6 with the CPU meter and the Limit; tests (host, ARM); the CPU model of ratchets; README.
 - [x] **Hardware: the two-lane build**, third run (findings 22–27): presets and pattern files work; `T-Timpni` stopped the audio.
 - [x] `T-Timpni`'s heaviest blocks (4,607 → 3,306 on the model): the Program only when it changes; the Kernel's re-select guard, no rebuild on a hand-back, and its restrike click (findings 25–26); the meter's CPU time, the audio thread's scheduling, diagnostic pattern files 4–7.
+- [x] **A level shapes the hit, not only its loudness**: Punch from `Vel 80` up and Decay steps (not on the Kernel and the Cymbal); `brc::Punch` glides a ringing voice to the new hit's curve (the Punch levels clicked on a restrike); a voice's Punch counted in the budget (`kPunchCost`); `test/level_check.py`.
 - [ ] **Hardware, fourth run** (README.md, "The next hardware test"): `T-Timpni` on this build, read on the new meter.
+- [ ] The engines' own clicks when a ringing voice is struck again (Poly 1, so on every repeated hit of a lane), whatever the levels' knobs: `level_check.py`'s velocities alone read the restrike's top end at up to ~150 times a clean one on the Tom (DjmBass, `Vel 127` then `Vel 16` 30 ms apart), ~50 on the Cymbal (Gong) and the Bar (SltDrLo, StelPan), ~44 on the Kick, ~37 on World (BerimHi), ~7 on Cordiera (Spring); at most 3.3 on the other six.  They live in the family engines (each unit plays them so at Poly 1), as the Kernel's did (finding 26): to be heard in the fourth run, then fixed engine by engine.
 - [x] Pattern files read when the unit loads, as presets 9–16; four test patterns as presets 5–8 and as files; the format, the reader (reasons for a refusal) and the writer (`pattern_file.h`), host-tested; the format in the user guide.
 - [ ] The Pattern (names) and Action knobs: load, save, at any time (findings 18–20).
 - [ ] Calibrate the budget on the meter's CPU time (after the fourth run).
@@ -548,11 +576,11 @@ answers it could have given (the first one came):
 | File | What it holds |
 |---|---|
 | `seq_core.h` | `brq::Sequencer<Catalog, Policy>`: two lanes × 16 steps, each with an instrument, a level and an occurrence; Slots, passes, the Fill switch, the start pause; the knobs (steps, Family, Slots, Decay, Tone/Lvl read as turns; View and Fill absolute; one family per lane; a step or an occurrence the Policy refuses; the four overview bitmaps; 8-character texts); the restore guard; the clock (one gate per step, the accent re-aligns the bar, a reset restarts), which returns the hits with their ratchets and the flam's grace; `HitQueue`, the lock-free hand-off from gates to the audio thread.  No constructor, no heap, no clock of its own |
-| `limits.h` | `brq::CpuLimits`, the Policy: each instrument's measured cost (`kCost`), the budget and the Limit, the four step rules, the steps that meet across two Slots |
+| `limits.h` | `brq::CpuLimits`, the Policy: each instrument's measured cost (`kCost`) and a Punch's (`kPunchCost`), the budget and the Limit, the four step rules, the steps that meet across two Slots |
 | `catalog.h` | The lanes' families and instruments, read from Brachetti's family table (`../brachetti/brachetti_synth.h`); including it brings Brachetti's engines in.  Defaults: lane A Kick, lane B Snare |
 | `pattern_file.h` | `brq::PatternFile<Catalog>`: reads `braquetti_pattern_X.json` into a `Pattern` by names (no heap, no exceptions; a refusal with its reason) and writes one |
 | `test_patterns.h`, `patterns/` | The four test patterns, as built-in text and as files 0–3, and four diagnostic patterns as files 4–7 (`T-Timpni` taken apart); `test/make_test_patterns.cc` writes them all |
 | `unit.cc`, `header.c`, `family_headers.c` | The unit (README.md, "Files") |
-| `test/` | `core_test`, `catalog_test`, `unit_test` (`run_tests.sh`, host and ARM); the CPU model (`cpu_bench.cpp`, `lane_setup.h`, `cpu_cycles.sh`, `cpu_blocks.sh`, `instrument_costs.sh`); the soak (`soak.sh`) |
+| `test/` | `core_test`, `catalog_test`, `unit_test` (`run_tests.sh`, host and ARM); the CPU model (`cpu_bench.cpp`, `lane_setup.h`, `cpu_cycles.sh`, `cpu_blocks.sh`, `instrument_costs.sh`); the soak (`soak.sh`); the levels on a ringing voice (`level_check.py`) |
 
 Next: the fourth hardware run (TODO).

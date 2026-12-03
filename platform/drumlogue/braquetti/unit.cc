@@ -229,6 +229,16 @@ int32_t s_base_punch[kNumFamilies];
 uint8_t s_knob_decay[kNumFamilies];
 uint8_t s_knob_punch[kNumFamilies];
 uint8_t s_knob_tone[kNumFamilies];
+// The families whose Decay a step's level moves (seq_core.h, kLevelDecay):
+// not the Kernel, where a Dkay change rebuilds the bank of modes over the
+// next blocks, on the costliest instrument there is (PLAN.md, finding 25),
+// nor the Cymbal, whose velocity already lengthens and brightens its ring.
+// By Brachetti's family names.
+static const char* const kLevelDecaySkip[] = {"Kernel", "Cymbal"};
+bool    s_level_decay[kNumFamilies];
+// Whether the family's last hit carries Punch (its knob not at 0): its voice
+// then costs brq::kPunchCost more.
+bool    s_punch_on[kNumFamilies];
 
 #ifdef BRAQUETTI_HOST_TEST
 // The strikes, for test/unit_test.cc: each hit and the frame it struck at.
@@ -254,13 +264,15 @@ int total_live_voices() {
 
 // A voice of family i counts at its instrument's cost, or at the costlier
 // of the two while the previous instrument may still ring: one voice per
-// lane fades it within ~10 ms of the strike (8 blocks).
+// lane fades it within ~10 ms of the strike (8 blocks).  Its hit's Punch
+// adds brq::kPunchCost.
 constexpr uint8_t kFadeBlocks = 8;
 int voice_cost(int i) {
+    const int punch = s_punch_on[i] ? brq::kPunchCost : 0;
     const int a = brq::cost(i, s_code[i]);
-    if (s_age[i] >= kFadeBlocks) return a;
+    if (s_age[i] >= kFadeBlocks) return a + punch;
     const int b = brq::cost(i, s_prev_code[i]);
-    return a > b ? a : b;
+    return (a > b ? a : b) + punch;
 }
 
 // The voices sounding, at their instruments' cost.
@@ -283,8 +295,8 @@ int older_voices(int i) {
 // The struck family's own voice is replaced by the strike (Poly 1), so it
 // is not counted.  A hit of this step is never faded: the step limits keep
 // the step within the budget, so if only those sound the strike goes ahead.
-void make_room(int family, int code) {
-    const int need = brq::cost(family, code);
+void make_room(int family, int code, bool punch) {
+    const int need = brq::cost(family, code) + (punch ? brq::kPunchCost : 0);
     for (int guard = 0; guard < 24; ++guard) {
         const int others = load() - live(family) * voice_cost(family);
         if (others + need <= brq::budget()) break;
@@ -299,8 +311,8 @@ void make_room(int family, int code) {
     }
 }
 
-// One hit, on the audio thread: Program, the lane's Tone and Decay, the
-// step's Punch, then the gate at the step's velocity.
+// One hit, on the audio thread: Program, the lane's Tone, the lane's and the
+// level's Decay, the level's Punch, then the gate at the level's velocity.
 void strike(const brq::Hit& h) {
     const int fi = h.family;
     const Family& f = kFamilies[fi];
@@ -312,7 +324,7 @@ void strike(const brq::Hit& h) {
         s_prev_code[fi] = 0;                  // nor anything ringing on
     }
     s_gain_target[fi] = target;
-    make_room(fi, code);
+    make_room(fi, code, s_base_punch[fi] + h.punch != 0);   // the base: the last instrument's (0 on every one)
     const bool changed = code != s_code[fi];
     if (changed) {
         s_prev_code[fi] = s_code[fi];
@@ -339,12 +351,15 @@ void strike(const brq::Hit& h) {
     if (s_knob_decay[fi] != kNoKnob) {
         const unit_param_t& p = f.hdr->params[s_knob_decay[fi]];
         const int span = int(p.max) - int(p.min);
-        const int v = s_base_decay[fi] + s_seq.decay(h.lane) * span / (2 * brq::kDecayMax);
+        const int steps = s_seq.decay(h.lane) + (s_level_decay[fi] ? h.decay : 0);
+        const int v = s_base_decay[fi] + steps * span / (2 * brq::kDecayMax);
         f.set(f.engine, s_knob_decay[fi], brq::clampi(v, p.min, p.max));
     }
     if (s_knob_punch[fi] != kNoKnob) {
         const unit_param_t& p = f.hdr->params[s_knob_punch[fi]];
-        f.set(f.engine, s_knob_punch[fi], brq::clampi(s_base_punch[fi] + h.punch, p.min, p.max));
+        const int v = brq::clampi(s_base_punch[fi] + h.punch, p.min, p.max);
+        f.set(f.engine, s_knob_punch[fi], v);
+        s_punch_on[fi] = v != 0;
     }
     f.gate_on(f.engine, h.velocity);
 #ifdef BRAQUETTI_HOST_TEST
@@ -463,6 +478,10 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t* desc) {
         if (s_knob_decay[i] == kNoKnob) s_knob_decay[i] = find_knob(f.hdr, "Rel");
         s_knob_punch[i] = find_knob(f.hdr, "Punch");
         s_knob_tone[i] = find_knob(f.hdr, "Tone");
+        s_level_decay[i] = true;
+        s_punch_on[i] = false;
+        for (const char* skip : kLevelDecaySkip)
+            if (std::strcmp(f.name, skip) == 0) s_level_decay[i] = false;
         s_gain[i] = s_gain_target[i] = 1.0f;
         s_code[i] = s_prev_code[i] = 0;
         s_age[i] = kAgeMax;
