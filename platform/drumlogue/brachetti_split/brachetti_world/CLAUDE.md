@@ -75,7 +75,7 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 20496 · .rodata 3516 · .data.rel.ro 84 · .data 4 · .bss 21296).
+  (shipped: .text 24104 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42720).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .` (needs
   qemu-user; not yet measured).
 

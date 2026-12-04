@@ -1,0 +1,22 @@
+{
+  "format": "braquetti-pattern", "version": 1,
+  "number": 3,
+  "name": "Poly",
+  "fill": "Off",
+  "lanes": [
+    { "family": "Kick", "slots": 16, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["Kick2", "---", "---", "---", "Kick2", "---", "---", "---",
+                "Kick2", "---", "Kick2", "---", "Kick2", "---", "---", "Kick2"],
+      "level": ["Vel 127", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64", "Vel 64",
+                "Vel 64", "Vel 64", "Vel 80", "Vel 64", "Vel 96", "Vel 64", "Vel 64", "Vel 48"],
+      "occur": ["Always", "Always", "Always", "Always", "Always", "Always", "Always", "Always",
+                "3 of 4", "Always", "Fill4", "Always", "Flam", "Always", "Always", "Ratch2"] },
+    { "family": "Noise", "slots": 12, "volume": 80, "decay": 0, "tone": 0,
+      "inst":  ["HHat-C", "HHat-C", "HHat-C", "Clap", "HHat-C", "HHat-C", "Shaker", "HHat-C",
+                "HHat-C", "HHat-C", "HHat-C", "Clap", "---", "---", "---", "---"],
+      "level": ["Vel 96", "Vel 48", "Vel 80", "Vel 112", "Vel 48", "Vel 80", "Vel 64", "Vel 48",
+                "Vel 96", "Vel 48", "Vel 80", "Vel 96", "Vel 64", "Vel 64", "Vel 64", "Vel 64"],
+      "occur": ["Always", "Always", "Always", "Fill4", "Always", "Always", "FillON", "Always",
+                "Always", "Always", "Always", "3 of 4", "Always", "Always", "Always", "Always"] }
+  ]
+}

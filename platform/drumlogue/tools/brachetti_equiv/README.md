@@ -277,9 +277,10 @@ all IDENTICAL.
 
 ### Known differences
 
-Two, both reachable only by **re-selecting the preset that is already
+Three are reachable only by **re-selecting the preset that is already
 selected while one of its voices still rings** — the original's `LoadPreset`
-then rewrites that ringing voice's per-voice state from the preset tables:
+then rewrites that ringing voice's per-voice state from the preset tables,
+or (the kernel) configures the kernel again:
 
 - **Kick:** the original writes Kick's `snare_wire_mix` (0.03) into the
   ringing voice, which switches on a faint snare-wire layer on a kick drum.
@@ -287,12 +288,26 @@ then rewrites that ringing voice's per-voice state from the preset tables:
 - **Shaker:** the original re-strikes the ringing voice's modal bank at its
   config mix, bringing back the woodblock "tok" the preset removed.  The noise
   unit has no modal bank.
+- **Timpni, Taiko:** the original configures the kernel again, rebuilding
+  every mode and silencing both kettles; the kernel unit leaves them ringing,
+  as every family leaves its voices (a ring-over hands an instrument back to
+  the copy that played it last this way, which Braquetti's lanes do).
 
-`run_equiv.sh` therefore never re-selects Kick or Shaker while they ring.  To
-show that these writes are the ONLY differences, a scratch copy of the
-original was made with just those two writes skipped (snare-wire writes only
-for snare presets, no modal re-strike on noise presets); the kick and noise
-units are bit-identical to it on every render with re-selects included.
+`run_equiv.sh` therefore never re-selects Kick, Shaker, Timpni or Taiko while
+they ring.  To show that these are the ONLY differences, a scratch copy of the
+original was made with just those writes skipped (snare-wire writes only
+for snare presets, no modal re-strike on noise presets, no second kernel
+`Configure`); the kick, noise and kernel units are bit-identical to it on
+every render with re-selects included.
+
+One is a voicing change, which the unit can switch off:
+
+- **The kernel's restrike:** a kettle struck while it still rings gets no
+  attack bloom (BrcKernel README, "Presets").  The original's bloom scaled
+  the whole bank and ducked the ring, a click (`restrike_check.py kernel`:
+  5.8x on Timpani 150 ms apart).  `run_equiv.sh` and `arm_equiv.sh` build the
+  kernel unit with `-DBRC_KERNEL_ORIGINAL_RESTRIKE`, its switch back to the
+  original's, so everything else is still compared.
 
 ### The NEON paths, on ARM
 
@@ -456,13 +471,11 @@ moves a little between toolchains; data sections are exact):
 | cymbal | 11,136 | 684 | 11,936 | 292 | 24,420 → 24,552 |
 | noise | 7,500 | 300 | 992 | 292 | 8,672 → 9,144 |
 
-(These are the restructuring's figures.  With the presets added after the
-split, each unit's README carries its current sizes; BrcWorld measures
-.text 20,496 · .rodata 3,516 · .data 4 · .bss 21,296, the 16 KB of wire
-delay lines in `.bss`; BrcLippa .text 23,492 · .rodata 2,400 · .data 4 ·
-.bss 52,784, its 48 KB of loop and all-pass delay lines in `.bss`; BrcPizzico
-.text 19,492 · .rodata 1,508 · .data 4 · .bss 51,824, the same lines; BrcCordiera
-.text 23,172 · .rodata 2,652 · .data 4 · .bss 36,048.)
+(These are the restructuring's figures.  Each unit's README carries its
+current sizes: since then the presets added after the split, the ring-over
+(every engine twice) and the shared layers have grown them.  BrcWorld,
+BrcLippa, BrcPizzico and BrcCordiera keep their delay lines (the wires, the
+loops and their all-passes) in `.bss`, one bank per ring-over copy.)
 
 (The totals include `.data.rel.ro`.)  The restructuring moved the preset
 tables from `.data` to `.rodata` (`static const`): the original's notes
@@ -577,7 +590,11 @@ voice, 30-600 ms apart, and compares the second strike's high frequencies
 with the same strike on a silent voice plus the ring: a restrike that clicks
 stands out (BrcLippa's MmFloor did, 2.9x; `./restrike_check.py lippa
 pizzico`).  It builds [`strike_roll.cpp`](strike_roll.cpp), which renders any
-unit's output for a series of strikes.
+unit's output for a series of strikes; `ROLL_HITS` gives each strike its own
+velocity and knob offsets from the preset's own values (`"127/19=100@-100:100;16"`:
+Vel 127 with knob 19 +100, then Vel 16 with the knobs as loaded), as
+Braquetti's step levels set them.  Braquetti's
+[`test/level_check.py`](../../braquetti/test/level_check.py) drives it that way.
 A knob a unit relabels goes in [`aliases.txt`](aliases.txt), so `run_equiv.sh`
 keeps comparing it.  Python 3 with numpy is needed
 for `compare_dumps.py`; the ARM scripts need

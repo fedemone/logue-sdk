@@ -88,6 +88,13 @@ public:
 
     inline void LoadPreset(uint8_t idx) {
         if (idx >= kNumPresets) return;   // before anything is written
+        // Re-selecting the preset the kernel already plays leaves its kettles
+        // ringing, as the voice engines leave their voices (brachetti_common/
+        // modal_synth.h): the knobs go back to the preset's, but the kernel is
+        // not configured again, which would rebuild every mode at once and
+        // silence both kettles.  A ring-over hands an instrument back this way
+        // to the copy that played it last (Braquetti: a Timpani after a Taiko).
+        const bool again = (idx == m_preset_idx) && m_kernel.IsActive();
         m_preset_idx = idx;
         m_params[k_paramProgram] = idx;
         const int16_t* row = kPresetKnobs[idx];
@@ -100,8 +107,10 @@ public:
         // the master drive the shipped Gain column produces; the master stage
         // divides it back out, so the shipped preset is transparent.
         const float ref_drive = brc::knob::gain_drive(row[k_paramGain]);
-        m_kernel.Configure(kRecipes[idx], ref_drive);
-        m_tone_lp = 0.0f;
+        if (!again) {
+            m_kernel.Configure(kRecipes[idx], ref_drive);
+            m_tone_lp = 0.0f;
+        }
         refresh_kernel_mods();
     }
 
@@ -164,9 +173,11 @@ public:
         // strike impulse and the knock.
         const float vel = m_common.velocity.apply(brc::midi_velocity(velocity));
         const float ratio = exp2f(((float)note - m_kernel.RootNote()) * 0.0833333333f);
-        m_kernel.Trigger(note, ratio, vel);
         // The kernel's two kettles share one output, so Punch shapes the unit
-        // from each strike (a strike on the other kettle restarts it).
+        // from each strike (a strike on the other kettle restarts it), gliding
+        // from the gain a ringing kettle plays at (brc::Punch::restrike).
+        m_punch.restrike(m_kernel.Sounding(), vel);
+        m_kernel.Trigger(note, ratio, vel);
         m_punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 8.0f, 30.0f);
     }
 

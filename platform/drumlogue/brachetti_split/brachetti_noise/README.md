@@ -17,7 +17,7 @@ This unit holds the pure-noise voices: Clap, Shaker and the closed hi-hat (HHat-
 | Engine | shaped noise exciter + AM gating (`ENGINE_NOISE`) |
 | Presets | 8 (3 from the original, 5 added) |
 | Knobs | 18 |
-| ARM size (cross-built, `arm_size.sh`) | .text 7636 · .rodata 728 · .data 992 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 11416 · .rodata 716 · .data.rel.ro 76 · .data 2624 · .bss 292 |
 
 ## Presets
 

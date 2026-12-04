@@ -118,7 +118,7 @@ credits, the presets and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23492 · .rodata 2400 · .data.rel.ro 80 · .data 4 · .bss 52784).
+  (shipped: .text 26476 · .rodata 2416 · .data.rel.ro 112 · .data 4 · .bss 105696).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

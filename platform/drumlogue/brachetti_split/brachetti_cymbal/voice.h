@@ -502,7 +502,7 @@ struct VoiceState {
         fade     = 1.0f;     // a re-struck slot is no longer fading
         fade_mul = 1.0f;
         tone_lp  = 0.0f;
-        punch.reset();
+        punch.restrike(is_active && cymbal.active, current_velocity);   // a ringing cymbal glides to the new curve
         cymbal.active = false;
     }
 

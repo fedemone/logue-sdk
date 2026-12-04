@@ -30,7 +30,7 @@ If you do not agree with these terms, do not download, build, install, or use an
 * Plug the USB cable to the Drumlogue (switched off) and to the PC
 * Power on the Drumlogue keeping pressed the "record" button until a new window appear on the PC
 * Browse to Unit folder
-* Drop the *.drmlogunit files into the appropriate folder:
+* Drop the *.drmlgunit files into the appropriate folder:
 * - reverb: Luce al Neon, Neon Labirinto
   - delay: Tribale
   - master FX: Omnipress, Porta Cassette
@@ -65,6 +65,11 @@ platform, `docker/`, `tools/`) are listed under [Repository Structure](#reposito
     - [LuceAlNeon](platform/drumlogue/reverb_light/README.md) — reverb, five parallel paths: design and user guide.
     - [delay_tribal](platform/drumlogue/delay_tribal/README.md) (Tribale) — delay, a percussion micro-ensemble.  [`TODO.md`](platform/drumlogue/delay_tribal/TODO.md): hardware findings, fixes and open items.
     - Each synth and effect above also carries a `README_<NAME>.md`: an identical copy of its `README.md`.
+  - **In development** (not yet tested on hardware)
+    - [Braquetti](platform/drumlogue/braquetti/README.md) — a two-lane step sequencer playing Brachetti's twelve families on the Multi part, in time with the drumlogue's sequencer: each step with its instrument, level (velocity, punch) and occurrence (flam, ratchets, `3 of 4`, fills), lanes of 1–16 steps for polyrhythms, a start pause, Decay and Tone per lane; pattern files (`braquetti_pattern_X.json`, by names, read as presets) and four built-in test patterns as presets; its limits (one family and one voice per lane; a step too heavy for the CPU shows `!!!`), its CPU meter, its tests.  The two-lane build ran on hardware: presets and pattern files work, and of its four test patterns one (`T-Timpni`) stopped the audio; this build addresses it and has not run yet.  [`PLAN.md`](platform/drumlogue/braquetti/PLAN.md): what SeqProbe and Braquetti's runs showed on the drumlogue, the design, what is done and what is missing.
+  - **Test units** (installed on the drumlogue, make no music)
+    - [SeqProbe](platform/drumlogue/seq_probe/README.md) (`seq_probe`) — **finished** (its answers are in [Braquetti's PLAN.md](platform/drumlogue/braquetti/PLAN.md)): for the planned parallel sequencer, it measured on the device how the panel redraws, what a program load and the sequencer send, the audio thread, and file access at boot; how to install it, what to do if it does not appear (with [SeqProbeLite](platform/drumlogue/seq_probe_lite/), the same probe without bitmap knobs or files), the step-by-step test and its Result list.
+    - [FileProbe](platform/drumlogue/file_probe/README.md) (`file_probe`) — **finished** (its answers are in [Braquetti's PLAN.md](platform/drumlogue/braquetti/PLAN.md)): for Braquetti's pattern files, it measured on the drumlogue whether a unit can write and read a file while the drumlogue runs, sequencer stopped and playing, in `Programs` and `Programs/Braquetti`, and whether that stalls the audio.  Answer: at any time, without disturbing the audio, straight in `Programs` (a subfolder is not kept in step with USB); the readings, run by run, are in its README.
   - **Host tools**
     - [`tools/level_meter`](platform/drumlogue/tools/level_meter/README.md) — what a synth unit puts on the bus, measured on the host.
     - [`tools/stack_meter`](platform/drumlogue/tools/stack_meter/README.md) — what a synth unit does with stacked hits.

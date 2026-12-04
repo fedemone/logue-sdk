@@ -71,12 +71,12 @@ struct VoiceBase {
 
     // The base part of a voice's reset on every strike.
     void reset_base() {
+        punch.restrike(is_active && mag_env > kSquelchThreshold, current_velocity);   // before mag_env starts over
         mag_env  = 0.0f;
         fade     = 1.0f;     // a re-struck slot is no longer fading
         fade_mul = 1.0f;
         exciter.restart();
         tone_lp  = 0.0f;
-        punch.reset();
     }
 
     force_inline bool fading() const { return is_active && fade_mul < 1.0f; }

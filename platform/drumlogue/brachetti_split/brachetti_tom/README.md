@@ -17,7 +17,7 @@ This unit holds toms and hand drums on the membrane modal bank: the original's D
 | Engine | membrane modal bank + boom + strike-transient layer (`ENGINE_MEMBRANE`) |
 | Presets | 32 (7 from the original, 25 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 17272 · .rodata 7420 · .data 4352 · .bss 292 (the engine twice: ring-over) |
+| ARM size (cross-built, `arm_size.sh`) | .text 19432 · .rodata 7436 · .data.rel.ro 208 · .data 4768 · .bss 292 (the engine twice: ring-over) |
 
 ## Presets
 

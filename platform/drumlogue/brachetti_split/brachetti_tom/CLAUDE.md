@@ -96,7 +96,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 15820 · .rodata 7292 · .data.rel.ro 176 · .data 2048 · .bss 292).
+  (shipped: .text 19432 · .rodata 7436 · .data.rel.ro 208 · .data 4768 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

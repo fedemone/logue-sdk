@@ -55,6 +55,21 @@ README.md lists the presets and what every knob does.
   old copy's full kettle damped to its skeleton by the new instrument's
   strike (`ModalDrumKernel::FullBanks` / `DampOldestFull`, the same fill
   damping as `HandOverBank`); `ring_budget_check.sh` must pass.
+  `LoadPreset` of the preset already loaded does not `Configure` the kernel
+  again (that rebuilds every mode and silences both kettles): the ring-over
+  hands an instrument back to the copy that played it last this way.  Nor
+  does the hand-back rebuild the modes: it copies the other instrument's
+  knobs, then loads the preset's own, and `ContinueRebuild` compares the
+  base mods once a block (`m_base_mods`), so a change undone in between
+  costs nothing.  Keep base-mod changes going through there, not `SetMods`.
+- **Two deliberate differences from the original** (README.md,
+  "Presets"): that re-select guard, and no attack bloom on a kettle that
+  still rings (`ArmStrike`; the bloom scales the whole bank, so on a
+  restrike it ducked the ring: a click, `restrike_check.py kernel`).
+  `run_equiv.sh` and `arm_equiv.sh` build this unit with
+  `-DBRC_KERNEL_ORIGINAL_RESTRIKE` and never re-select, so they still
+  compare everything else bit for bit; `restrike_check.py kernel` must stay
+  at or below 1.3.
 - **Also played by [`brachetti`](../../brachetti/README.md)**, which compiles this
   family's `synth_engine.h` inside a namespace (`fam_<family>`) as one of its
   twelve presets.  So: no bare `::` before a family name, and a new
@@ -86,7 +101,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 11188 · .rodata 31256 · .data.rel.ro 144 · .data 4 · .bss 15696).
+  (shipped: .text 13824 · .rodata 31272 · .data.rel.ro 176 · .data 4 · .bss 31392).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

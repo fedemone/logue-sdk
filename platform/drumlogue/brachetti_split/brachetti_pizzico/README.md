@@ -24,7 +24,7 @@ Punch and master stage.
 | Engine | Karplus-Strong loop + Schroeder all-pass, tension glide (BrcLippa's loop drum) |
 | Presets | 5 strings, each at the exact pitch of its root |
 | Knobs | 24 (the modal units' layout, six slots the unit's own) |
-| ARM size (cross-built, `arm_size.sh`) | .text 19492 · .rodata 1508 · .data.rel.ro 68 · .data 4 · .bss 51824 |
+| ARM size (cross-built, `arm_size.sh`) | .text 22444 · .rodata 1524 · .data.rel.ro 100 · .data 4 · .bss 103776 |
 | CPU (`arm_cpu.sh`) | 809.7 ARM instructions per rendered frame (an instruction count, for comparing this unit with itself) |
 
 ## Presets

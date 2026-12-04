@@ -23,8 +23,9 @@
  * RT-safe: no heap, fixed structure-of-arrays state (16-byte aligned), NEON
  * inner loop with a bit-equivalent scalar fallback.  Coefficient work that
  * moves decay poles (Dkay / Rel / Mterl / Inharm / Partls) is amortised:
- * SetMods() marks the shared base tables dirty and Process() rebuilds a
- * bounded number of modes per block, so knob turns never blow the deadline.
+ * SetMods() records the mods; Process() finds them differing from what the
+ * shared base tables hold and rebuilds a bounded number of modes per block,
+ * so knob turns never blow the deadline.
  */
 
 #include <stdint.h>
@@ -82,6 +83,7 @@ public:
         m_recipe = recipe;
         m_ref_drive = (ref_drive > 0.05f) ? ref_drive : 1.0f;
         m_mods = Mods();
+        m_base_mods = m_mods;
         m_sched_ready = false;
         RebuildBase(0, kMaxModes);
         m_rebuild_pos = m_num_modes_padded;
@@ -95,6 +97,12 @@ public:
     }
 
     bool  IsActive() const    { return m_active && m_recipe; }
+    // Does either kettle still ring?  (A strike's Punch glides on a ringing one.)
+    bool  Sounding() const {
+        for (int v = 0; v < kVoices; ++v)
+            if (m_vc[v].tuned && !m_vc[v].is_silent) return true;
+        return false;
+    }
     float RefDrive() const    { return m_ref_drive; }
     float RootNote() const    { return m_recipe ? m_recipe->root_note : 60.0f; }
     float NoiseCoefHi() const { return m_recipe ? m_recipe->noise_coef_hi : 0.5f; }
@@ -105,18 +113,14 @@ public:
     }
 
     // Mods that move the base tables (decay poles, stretch, density) restart
-    // the amortised rebuild; trigger-time mods take effect on the next hit.
+    // the amortised rebuild at the next block (ContinueRebuild); trigger-time
+    // mods take effect on the next hit.
     void SetMods(const Mods& m) {
-        const bool rebuild = (m.decay_mult    != m_mods.decay_mult)    ||
-                             (m.hf_decay_tilt != m_mods.hf_decay_tilt) ||
-                             (m.stretch       != m_mods.stretch)       ||
-                             (m.density       != m_mods.density);
         // noise_bright is not a rebuild trigger: it is one multiply and two
         // clamps, applied here so a NzFltFrq turn reaches the noise wedge
         // without waiting for some other mod to force a rebuild.
         const bool bright = (m.noise_bright != m_mods.noise_bright);
         m_mods = m;
-        if (rebuild && m_recipe) { m_rebuild_pos = 0; m_sched_ready = false; }
         if (bright && m_recipe) ApplyNoiseBright();
     }
 
@@ -394,10 +398,21 @@ private:
         vc.glide_state = v * kGlideAmount;
         vc.glide_idle = false;
 
-        // The raised-cosine attack bloom (membrane-only swell to peak).
+        // The raised-cosine attack bloom (membrane-only swell to peak).  Not
+        // on a kettle that still rings (a roll, a restrike): the bloom scales
+        // the whole bank, so it would drop the ring under the new strike to
+        // the bloom's floor within a sample, a click (restrike_check.py: 5.8x
+        // on Timpani 150 ms apart, 2.2x on Taiko 30-60 ms apart; without it,
+        // at most 1.0x).  The new strike then rises from the impulse alone.
+        // BRC_KERNEL_ORIGINAL_RESTRIKE puts the original's back (the bloom on
+        // every strike): run_equiv.sh builds it so, to compare the rest.
         vc.atk_len = (int)(r.bloom_ms * 0.001f * m_sr + 0.5f);
         if (vc.atk_len < 1) vc.atk_len = 1;
+#ifdef BRC_KERNEL_ORIGINAL_RESTRIKE
         vc.atk_pos = 0;
+#else
+        vc.atk_pos = vc.is_silent ? 0 : vc.atk_len;
+#endif
 
         vc.silent_blocks = 0;
         vc.is_silent = false;
@@ -409,7 +424,19 @@ private:
 
     // ── Per block ───────────────────────────────────────────────────────────
     // The amortised base rebuild and per-kettle re-derivation, bounded per block.
+    //
+    // The base mods are compared here, once a block, with the ones the tables
+    // hold or are being rebuilt for, not at each SetMods: a change undone
+    // before the next block rebuilds nothing.  A ring-over hand-back does
+    // exactly that (the copy takes the other instrument's knobs, then its own
+    // preset's), and rebuilding all 280 modes there cost ~250 instructions
+    // per frame for six blocks, on top of the strike.
     void ContinueRebuild() {
+        if (BaseModsDiffer(m_mods, m_base_mods)) {
+            m_base_mods = m_mods;
+            m_rebuild_pos = 0;
+            m_sched_ready = false;
+        }
         if (m_rebuild_pos >= m_num_modes_padded) return;
         int end = m_rebuild_pos + kRebuildPerBlock;
         if (end > m_num_modes_padded) end = m_num_modes_padded;
@@ -618,7 +645,7 @@ private:
         if (!m_recipe) return 0;
         int n = m_recipe->num_modes;
         int n0 = n / 5; if (n0 < 8) n0 = 8; if (n0 > n) n0 = n;
-        float d = m_mods.density;
+        float d = m_base_mods.density;
         if (d < 0.0f) d = 0.0f;
         if (d > 1.0f) d = 1.0f;
         int count = n0 + (int)((float)(n - n0) * d + 0.5f);
@@ -673,17 +700,17 @@ private:
             float decay = r.modes[m].decay * r.decay_scale;
 
             // Inharm stretch: spread modes away from the fundamental.
-            if (m_mods.stretch != 0.0f && freq > f0) {
-                freq *= exp2f(m_mods.stretch * log2f(freq / f0) * 0.25f);
+            if (m_base_mods.stretch != 0.0f && freq > f0) {
+                freq *= exp2f(m_base_mods.stretch * log2f(freq / f0) * 0.25f);
             }
             // Mterl tilt: brighter material rings its HF longer (tilt > 0
             // divides HF decay), darker chokes it.
-            if (m_mods.hf_decay_tilt != 0.0f && freq > 700.0f) {
+            if (m_base_mods.hf_decay_tilt != 0.0f && freq > 700.0f) {
                 float oct = log2f(freq * (1.0f / 700.0f));
-                decay *= exp2f(-m_mods.hf_decay_tilt * oct);
+                decay *= exp2f(-m_base_mods.hf_decay_tilt * oct);
             }
             // Dkay/Rel: T60 multiplier = decay-rate divisor.
-            decay /= (m_mods.decay_mult > 0.05f) ? m_mods.decay_mult : 0.05f;
+            decay /= (m_base_mods.decay_mult > 0.05f) ? m_base_mods.decay_mult : 0.05f;
 
             float rr = expf(-decay / m_sr);
             if (rr > 0.99999f) rr = 0.99999f;
@@ -744,6 +771,12 @@ private:
 
     void RetuneVoice(Voice& vc) { DeriveVoiceRange(vc, 0, m_num_modes_padded); }
 
+    // The mods the base tables bake in (RebuildBase).
+    static bool BaseModsDiffer(const Mods& a, const Mods& b) {
+        return a.decay_mult != b.decay_mult || a.hf_decay_tilt != b.hf_decay_tilt ||
+               a.stretch != b.stretch || a.density != b.density;
+    }
+
     // Turn RebuildBase's per-group maxima into the suffix maxima the per-block
     // walk needs, and arm it.  Only valid once the whole table is current, so
     // it is called from the two places that complete a rebuild: Configure (all
@@ -767,6 +800,7 @@ private:
     bool  m_active = false;
     float m_ref_drive = 1.0f;
     Mods  m_mods;
+    Mods  m_base_mods;   // the base mods the tables hold, or are being rebuilt for
 
     int m_num_modes = 0;
     int m_num_modes_padded = 0;

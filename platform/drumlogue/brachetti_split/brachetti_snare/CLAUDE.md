@@ -86,7 +86,7 @@ every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 16708 · .rodata 2160 · .data.rel.ro 80 · .data 2096 · .bss 292).
+  (shipped: .text 19580 · .rodata 2176 · .data.rel.ro 112 · .data 4608 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

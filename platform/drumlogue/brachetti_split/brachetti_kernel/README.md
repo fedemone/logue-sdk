@@ -17,7 +17,7 @@ This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel.
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
 | Presets | 2 |
 | Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 10724 · .rodata 31248 · .data 4 · .bss 15664 |
+| ARM size (cross-built, `arm_size.sh`) | .text 13824 · .rodata 31272 · .data.rel.ro 176 · .data 4 · .bss 31392 (two copies: the ring-over) |
 
 ## Presets
 
@@ -29,7 +29,22 @@ This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel.
 At the knob values each preset ships with, it renders **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI
 notes, stacked strokes, Program changes over ringing voices, Reset / Suspend,
-pitch bend and every knob at its ends and in between (see Verification).
+pitch bend and every knob at its ends and in between (see Verification) —
+but for two changes made on purpose since:
+
+- **A restrike does not duck the ring.**  A kettle struck again while it
+  still rings (a roll; the same note) keeps its ring under the new strike:
+  the attack bloom, which swells a strike in over a few ms, now shapes only
+  a strike on a silent kettle.  The original applied it to the whole bank,
+  ring included, which dropped the ring to the bloom's floor within a sample:
+  a click, 5.8 times a clean restrike's attack on Timpani 150 ms apart and
+  2.2 times on Taiko 30–60 ms apart (`restrike_check.py kernel`; now at most
+  1.0 at every gap).
+- **Re-selecting the preset that plays leaves the kettles ringing**, as on
+  every other family: the knobs return to the preset's, and the kernel is
+  not configured again (which rebuilt all its modes at once and silenced both
+  kettles).  The ring-over hands an instrument back this way to the copy that
+  played it last.
 
 ## Knobs
 
@@ -111,7 +126,11 @@ Equivalence with the original, bit-for-bit on the host:
 cd ../../tools/brachetti_equiv && ./run_equiv.sh ../../brachetti_split/brachetti_kernel
 ```
 
-and the same comparison cross-built for the Cortex-A7 with NEON and
+Both scripts build this unit with `-DBRC_KERNEL_ORIGINAL_RESTRIKE` (the
+original's bloom on every strike) and never re-select a preset that is
+already selected, so everything else is still compared bit for bit
+([Known differences](../../tools/brachetti_equiv/README.md#known-differences)).
+And the same comparison cross-built for the Cortex-A7 with NEON and
 `-ffast-math`, run under qemu (float-rounding-level differences expected):
 
 ```
