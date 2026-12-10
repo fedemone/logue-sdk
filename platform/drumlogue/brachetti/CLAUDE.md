@@ -21,7 +21,8 @@ README.md has the presets, the knob tables and the verification.
   position it tries renders bit for bit as on the family unit, and every
   knob reads back as the family's own value with its display text.
   `arm_brachetti_check.sh` runs it on the ARM build (NEON paths, -90 dB per
-  render; the Gong at Tang +100 is the known exception, see README.md); `multi_load.sh` checks it loaded next to the family units;
+  render; the Gong at Tang +100 and Lippa's SnrHvy at Mterl −10 are the
+  known `-ffast-math` exceptions, bit-identical without it, see README.md); `multi_load.sh` checks it loaded next to the family units;
   `arm_size.sh ../../brachetti` measures it and fails on a GNU-unique symbol.
 - **Family code must compile inside a namespace.**  So in a family unit:
   never qualify a family name with a bare `::` (the class's

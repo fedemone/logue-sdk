@@ -320,6 +320,13 @@ original measures −51 dB in its worst render, [arm_equiv](../tools/brachetti_e
 built for ARM without `-ffast-math`, Brachetti is **bit-identical** to the
 family units on all 14,568 renders, the Gong included.
 
+Since `knob_exp2` became `fastpow2f` (a few more float operations in every
+knob curve), a second case does the same: Lippa's SnrHvy with `Mterl` at
+−10, −33 dB in its worst render.  Which of these two fail depends on how the
+compiler happens to schedule the build (on the build with FlrTom and Tenor,
+2 SnrHvy renders of 15,164 and no Gong).  Without `-ffast-math` all 15,164
+renders are again bit-identical.
+
 **`-ffp-contract=off`.**  This check first found every modal family
 differing on ARM by −30…−50 dB from the first sample: with GCC's default
 contraction, `a*b+c` is fused into one VFMA wherever inlining puts the two
