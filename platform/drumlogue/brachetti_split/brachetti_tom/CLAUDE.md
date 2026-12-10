@@ -49,6 +49,22 @@ README.md lists the presets and what every knob does.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
+  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  A stroke on the note still ringing joins its ring at
+  any age (`strike_voice(note, true, …)`): each mode keeps 0.7 of what rang,
+  summed by energy with the new strike, and the old voice hands over in a free
+  slot, fading as the new stroke's onset ramps in (no dip, no raw mallet
+  impulse). A stroke on the same note within 100 ms is a ratchet's: it glues
+  (the same soft clip, at a 2.0 ceiling), so the limiter does not cut the ring
+  at every stroke. `run_equiv.sh` and `arm_equiv.sh` build with
+  `-DBRC_PLAY_AS_BEFORE`, which turns all of this off, so they still compare
+  with the original; check a change to it against the last commit instead
+  (build `equiv_driver.cpp` both ways, play one script through both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -96,7 +112,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 15820 · .rodata 7292 · .data.rel.ro 176 · .data 2048 · .bss 292).
+  (shipped: .text 20936 · .rodata 7436 · .data.rel.ro 208 · .data 4960 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

@@ -122,7 +122,10 @@ public:
 
     // Strike.  `note` selects / retunes a kettle; `ratio` is the transpose
     // (2^((note - root)/12)); velocity in [0, 1].
-    void Trigger(uint8_t note, float ratio, float velocity) {
+    // level: the strike's own loudness on top of its velocity (the human
+    // touch and the accent: brc::StrikeFeel), on the excitation alone, so a
+    // kettle still ringing keeps its ring at its own level.  1 = as before.
+    void Trigger(uint8_t note, float ratio, float velocity, float level = 1.0f) {
         if (!IsActive()) return;
         // Ceiling 2.0, not 1.0: the Velocity knob can ask for a strike harder
         // than MIDI 127 (bounded to 1.30 there), and clamping it back to 1.0
@@ -133,7 +136,7 @@ public:
         Voice& vc = TakeKettle(note, ratio);
         vc.serial = ++m_trigger_serial;
         HandOverBank(vc);
-        ArmStrike(vc, *m_recipe, v);
+        ArmStrike(vc, *m_recipe, v, level);
     }
 
     // Render `frames` mono samples (transparent-limited, at the approved
@@ -367,10 +370,16 @@ public:
 
 private:
 
-    void ArmStrike(Voice& vc, const ModalDrumRecipe& r, float v) {
+    // Out of line, so it compiles the same in this unit and in Brachetti:
+    // inlined, -ffast-math ordered the products with `level` (v × exc_gain ×
+    // level) differently in the two, and a kettle restruck while it rings
+    // grew that last-bit difference to −70 dB (arm_brachetti_check.sh).  It
+    // runs once per strike.
+    __attribute__((noinline))
+    void ArmStrike(Voice& vc, const ModalDrumRecipe& r, float v, float level) {
         // Excitation: energy scales with velocity, and the impulse SHARPENS
         // with velocity (velocity changes timbre, not just level).
-        vc.exc_gain = v * r.exc_gain;
+        vc.exc_gain = v * r.exc_gain * level;
         const float t = m_mods.vel_sharp * v;
         float len = kExcLenMax - t * (kExcLenMax - kExcLenMin);
         len /= (m_mods.exc_sharp > 0.1f) ? m_mods.exc_sharp : 0.1f;
@@ -382,10 +391,10 @@ private:
         // Broadband knock: velocity curve shaped by vel_knock_exp (a LOWER
         // exponent keeps the hit prominent at soft velocities).
         vc.tr_pos = 0;
-        vc.tr_gain = powf(v, m_mods.vel_knock_exp) * r.knock_gain * m_mods.knock_mult;
+        vc.tr_gain = powf(v, m_mods.vel_knock_exp) * r.knock_gain * m_mods.knock_mult * level;
 
         // Noise wedge: envelope and cutoff back to bright, swept down per hit.
-        vc.noise_env  = v;
+        vc.noise_env  = v * level;
         vc.noise_coef = m_noise_coef_hi_eff;
 
         // Strike pitch glide (head tension): starts sharp, settles.  How far

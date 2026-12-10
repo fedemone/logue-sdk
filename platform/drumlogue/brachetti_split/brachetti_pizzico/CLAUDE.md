@@ -50,6 +50,21 @@ README.md has where they come from, the knobs and the credits;
 - **Nothing shared between units** (`kPresetNames`, `s_loop_lines`,
   `s_ap_lines` at namespace scope, `static`), **no user-defined
   constructors**, **per-sample code `force_inline`**.
+- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
+  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  Each stroke takes the next voice in Poly
+  (`strike_voice(note, false, 0)`), and joins that voice's ring only when it
+  rings the same note (Poly 1, or a fast ratchet), carried and handed over as
+  on the one-drum families (kick, tom, snare). The hand-over copy loses its
+  delay line (`hand_over_lines`); the struck voice keeps it. A stroke on the
+  same note within 100 ms is a ratchet's: it glues (the same soft clip, at a
+  2.0 ceiling), so the limiter does not cut the ring at every stroke. Check a
+  change to it against the last commit (build `equiv_driver.cpp` both ways,
+  play one script through both); `-DBRC_PLAY_AS_BEFORE` turns it all off.
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -70,7 +85,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 19492 · .rodata 1508 · .data.rel.ro 68 · .data 4 · .bss 51824).
+  (shipped: .text 23800 · .rodata 1524 · .data.rel.ro 100 · .data 4 · .bss 103968).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

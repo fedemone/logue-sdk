@@ -28,11 +28,11 @@
 //   knobs.h          knob::decay, knob::mallet_res, knob::mallet_stiff,
 //                    knob::noise_res, knob::percent, knob::release,
 //                    knob::tube_radius, name_at
-//   master_stage.h   MasterStage, tone_tilt
+//   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
-//   voice_layers.h   punch_amount
+//   voice_layers.h   StrikeFeel, punch_amount
 #include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
@@ -63,18 +63,21 @@ public:
 
     // ── The strike ──────────────────────────────────────────────────────────
     void NoteOn(uint8_t note, uint8_t velocity) {
-        VoiceState& v = allocate_voice(note, brc::kRollFuseSec);
+        // A stroke on a note still ringing joins its ring: one drum
+        // (strike_voice; fused inside kRollFuseSec before the join came).
+        VoiceState& v = strike_voice(note, true, brc::kRollFuseSec);
+        const brc::StrikeFeel f = feel(velocity);
         // Buzz-roll continuity: on a fast restrike (a press or buzz roll) the
         // wires are still rattling when the next stroke lands.  Their motion
         // is taken here, before the strike's reset, and given back below —
         // without the crack — so a roll reads as one continuous buzz, not a
         // row of cracks.  The same window as the roll fusion that keeps the
-        // restrike on this ringing slot.
-        const bool wires_in_motion =
-            v.is_active && (v.exciter.current_frame < (uint32_t)(brc::kRollFuseSec * brc::kSampleRate));
+        // restrike on this ringing slot, or any stroke that joins its ring.
+        const bool wires_in_motion = carrying() ||
+            (v.is_active && (v.exciter.current_frame < (uint32_t)(brc::kRollFuseSec * brc::kSampleRate)));
         const SnareWires::Motion motion = v.wires.motion();
 
-        v.start(note, strike_velocity(velocity));
+        v.start(note, f.velocity);
         if (m_preset_idx == k_BrushSnare) brush_dynamics(v);
         shape_exciter(v);
         stage_noise_attack(v);
@@ -92,7 +95,8 @@ public:
         v.onset.trigger(voicing().onset_ms * onset_scale);
         // A wider shell (TubRad) also feeds more energy into the boom.
         v.boom.mix *= strike_modal_bank(v, voicing().modal_mix);
-        v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]));
+        touch_bank(v, f);
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]));
     }
 
     // SNARE: NoteOff does not release the noise.  Real snare wires ring
@@ -106,7 +110,8 @@ public:
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         for (size_t i = 0; i < frames; ++i) {
             const float exciter_sig = v.excite();
             float x = exciter_sig * v.current_velocity;
@@ -128,10 +133,10 @@ public:
             }
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
         }
     }

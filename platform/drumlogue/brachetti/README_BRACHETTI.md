@@ -26,7 +26,7 @@ single-family units it is built from stay available in
 | Presets | 12, one per family |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 155,144 · .rodata 91,536 · .data.rel.ro 3,048 · .data 47,264 · .bss 353,568 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 164,152 · .rodata 91,536 · .data.rel.ro 3,048 · .data 50,144 · .bss 355,616 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -179,6 +179,14 @@ Buzz.
 
 What every knob does in a family is in that family unit's README (*Knobs*).
 
+### Touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+
+**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring; on Kernel it fades over half a second), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** A stroke on the drum families (Kick, Tom, Snare, Cordiera's heads) that lands on a drum still ringing joins its ring instead of restarting it: the ring keeps 70 % of its energy and the new stroke adds to it, so a roll builds and never chokes, whatever Poly is. Bars, plates, strings and World take the next voice, as before, and join a ring only when that voice still rings the same note; a cymbal still ringing is excited again and keeps 75 % of its ring; Kernel's kettles retrigger in place, as before. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had. Each family unit's README has its own details.
+
 ## How it is built
 
 | File | What it holds |
@@ -304,7 +312,7 @@ next strike must play the new instrument) and
 that the common knobs survive a family switch.  Result:
 
 ```
-brachetti: IDENTICAL — 12 families, 35736 renders, 210086 knob read-backs compared with the family units, 36 ring-over cases
+brachetti: IDENTICAL — 12 families, 37480 renders, 219485 knob read-backs compared with the family units, 36 ring-over cases
 ```
 
 `arm_brachetti_check.sh` runs the same check on the ARM build (`-Os
@@ -324,8 +332,13 @@ Since `knob_exp2` became `fastpow2f` (a few more float operations in every
 knob curve), a second case does the same: Lippa's SnrHvy with `Mterl` at
 −10, −33 dB in its worst render.  Which of these two fail depends on how the
 compiler happens to schedule the build (on the build with FlrTom and Tenor,
-2 SnrHvy renders of 15,164 and no Gong).  Without `-ffast-math` all 15,164
-renders are again bit-identical.
+2 SnrHvy renders of 15,164 and no Gong; with the touch, accent and ratchets,
+4 Gong renders, the worst at −26.5 dB, and 3 SnrHvy renders at about −80 dB,
+of 15,280).  Without `-ffast-math` all 15,164 renders are again
+bit-identical.  BrcKernel's strike setup (`ArmStrike`) is kept out of line
+for the same reason: inlined, the products with the touch's level were
+ordered differently here and in the unit, and a kettle struck again while it
+rang grew the last-bit difference to −67 dB.
 
 **`-ffp-contract=off`.**  This check first found every modal family
 differing on ARM by −30…−50 dB from the first sample: with GCC's default

@@ -17,7 +17,8 @@
 // Provides: ModalPresetConfig (a preset's calibrated bank), ModalShape,
 // ModalKnobs, ModalBank (the oscillators, NEON path), shape_modal,
 // strike_modal, nudge_hit_pos (a strike moved toward the rim or the centre),
-// format_mode_count (Partls' display), kMaxModes, kModelRatios, kHitPosFeed.
+// carry_ring (a bank struck again while it rings), format_mode_count
+// (Partls' display), kMaxModes, kModelRatios, kHitPosFeed.
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cstddef>
 #include <cstdint>
@@ -339,6 +340,52 @@ private:
         }
     }
 };
+
+// A bank struck again while it still rings (a ratchet, a roll): `b` has just
+// been struck for the new stroke (init, strike_modal), `old` is the bank as it
+// rang.  The new stroke joins the ring instead of cutting it: each mode takes
+// the phase of the two oscillations added (where they meet out of phase, the
+// new stroke's own), at the level of the two added as energies, the old one
+// damped to kStrikeKeep by the stroke — so a roll neither swells with the
+// strokes' timing nor dips where they cancel.  old_scale and new_scale put
+// the two on the voice's output gain (StrikeFeel: the louder of the two
+// strikes'), so neither jumps.  The oscillator pair (y1 = y[n], y2 = y[n-1],
+// k = 2 cos w) of a cosine of amplitude A at phase t holds A cos t and
+// A cos(t - w): A sin t = (y2 - y1 cos w) / sin w gives A (exact math: once
+// per mode and strike; the old ring's amplitude under its own k, which a
+// strike's glide may have moved).  The voice's onset ramp then fades the
+// whole bank in again: ModalSynth::finish_strike hands the old voice over
+// to a spare slot to ring under it.
+inline void carry_ring(ModalBank& b, const ModalBank& old, float old_scale, float new_scale) {
+    // Each mode sounds as env × the bank's mix: the old ring on the new mix.
+    if (old.active && b.mix > 0.0f) old_scale *= old.mix / b.mix;
+    for (int i = 0; i < kMaxModes; ++i) {
+        if (!b.mode_on(i)) continue;
+        const float an = b.env[i] * new_scale;
+        b.env[i] = an;
+        if (!old.active || !old.mode_on(i)) continue;
+        const float c  = 0.5f * b.k[i];
+        const float s2 = 1.0f - c * c;
+        const float co = 0.5f * old.k[i];
+        const float so = 1.0f - co * co;
+        if (!(s2 > 0.0f) || !(so > 0.0f)) continue;
+        const float eo = old.env[i] * old_scale;
+        const float qo = (old.y2[i] - old.y1[i] * co) / sqrtf(so);
+        const float ao = eo * sqrtf(old.y1[i] * old.y1[i] + qo * qo);
+        const float a  = sqrtf((kStrikeKeep * ao) * (kStrikeKeep * ao) + an * an);
+        // The phase: the two oscillations added, on the new stroke's k.
+        const float y1 = eo * old.y1[i] + an * b.y1[i];
+        const float y2 = eo * old.y2[i] + an * b.y2[i];
+        const float q  = (y2 - y1 * c) / sqrtf(s2);
+        const float r  = sqrtf(y1 * y1 + q * q);
+        b.env[i] = a;
+        if (r > kSilence * a) {
+            const float inv_r = 1.0f / r;
+            b.y1[i] = y1 * inv_r;
+            b.y2[i] = y2 * inv_r;
+        }
+    }
+}
 
 // What the Partls knob shows: the mode count its position gives the current
 // preset (the knob offsets the preset's own count, clamped to 2..6).

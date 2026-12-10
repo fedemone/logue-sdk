@@ -27,6 +27,24 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
+  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  Each stroke takes the next voice in Poly
+  (`strike_voice(note, false, 0)`), and joins that voice's ring only when it
+  rings the same note (Poly 1, or a fast ratchet), carried and handed over as
+  on the one-drum families (kick, tom, snare). The hand-over copy loses its
+  delay line (`hand_over_lines`); the struck voice keeps it. A stroke on the
+  same note within 100 ms is a ratchet's: it glues (the same soft clip, at a
+  2.0 ceiling), so the limiter does not cut the ring at every stroke.
+  `run_equiv.sh` and `arm_equiv.sh` build with `-DBRC_PLAY_AS_BEFORE`, which
+  turns all of this off but the touch (`kTouchBefore`: this unit always had
+  it), so they still compare with the original; check a change to it against
+  the last commit instead (build `equiv_driver.cpp` both ways, play one script
+  through both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -70,9 +88,12 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   `preset_probe render` does) or compare off-root notes against the same
   code.
 - **The human touch is always on**: `m_touch` (one `brc::HumanTouch` per
-  engine, never reset) varies each strike's velocity (±6 %), level (±0.6 dB,
-  `out_gain` on the voice's output) and hit position (±0.05,
-  `brc::nudge_hit_pos` on the struck bank); ranges `kTouch*` in `constants.h`.
+  engine, never reset; now `ModalSynth`'s, as every family has it) varies each
+  strike's velocity (±6 %), level (±0.6 dB, `out_gain` on the voice's output)
+  and hit position (±0.05, `brc::nudge_hit_pos` on the struck bank); ranges
+  `brc::kTouch*` in `../../brachetti_common/constants.h` (this unit's, which
+  the library took over).  `kTouchBefore` keeps it on under
+  `-DBRC_PLAY_AS_BEFORE`, as the original had it.
   So two renders of a preset match only from the same history: a before /
   after comparison must render both from a fresh unit (as `preset_probe
   render` does), and `brachetti_check.sh` compares Brachetti with this unit
@@ -84,7 +105,7 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23604 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42432).
+  (shipped: .text 25320 · .rodata 3532 · .data.rel.ro 116 · .data 4 · .bss 42912).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .` (needs
   qemu-user; not yet measured).
 

@@ -246,6 +246,16 @@ Reset / Suspend / AllNoteOff / pitch bend mid-ring, and 120 random sessions.
 Both builds are host builds without `-ffast-math`, so any difference at all in
 the output is a real one.
 
+The family units play a few things the original never did: the human touch
+on every strike, the accent past velocity 0.8, a restroke that joins the
+ring it lands on and the ratchet's glue (brachetti_common README:
+`StrikeFeel`, `RollClock`, `ModalSynth::strike_voice`).  `run_equiv.sh` and
+`arm_equiv.sh` therefore build both sides with `-DBRC_PLAY_AS_BEFORE`, under
+which `brc::kPlayAsBefore` turns all of it off (BrcWorld keeps its touch,
+which the original had), so the comparison stays the one it was; the units
+ship with it on.  With the flag, all twelve units rendered bit-identically
+to the commit before those changes (62,627 renders, `--fuzz 150 --seed 5`).
+
 ```
 ./run_equiv.sh ../../brachetti_split/brachetti_kick        # or any of the eight
 ```
@@ -388,7 +398,7 @@ out): two fresh instances of each unit, the same history, one changed while
 a held gate rings — the outputs must stay identical, and the next strike
 must play the new instrument.
 
-Result: `IDENTICAL — 12 families, 35736 renders, 210086 knob read-backs, 36 ring-over cases`.
+Result: `IDENTICAL — 12 families, 37480 renders, 219485 knob read-backs, 36 ring-over cases`.
 
 **The CPU budget.**  [`ring_budget_check.sh`](ring_budget_check.sh) builds
 [`ring_budget_check.cpp`](ring_budget_check.cpp) against every family unit:

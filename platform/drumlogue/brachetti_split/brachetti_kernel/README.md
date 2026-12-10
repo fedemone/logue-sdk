@@ -21,7 +21,7 @@ measured drum.
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
 | Presets | 7 (2 from the original, 5 added) |
 | Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 13200 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31200 |
+| ARM size (cross-built, `arm_size.sh`) | .text 13728 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31232 |
 
 ## Presets
 
@@ -150,6 +150,14 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 `Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, the first 8 ms pass untouched and then the kettles' ring drops (τ 30 ms), down to −15 dB at the top of the knob.  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
 
 It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 11-15 dB with the strike's peak unchanged.  It is `brc::Punch`, shared by all nine units.
+
+### Touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+
+**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder and brighter (Tone up to +6, fading over half a second); the kernel's own soft knee drives its attack. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Rolls.** A stroke on a kettle still ringing retriggers it in place, as before: its ring is kept and the stroke adds to it.
 
 ### Knob review
 

@@ -29,11 +29,11 @@
 //                    knob::mallet_res, knob::mallet_stiff, knob::material,
 //                    knob::percent, knob::release, knob::tube_radius, name_at,
 //                    off_anchor, off_unity
-//   master_stage.h   MasterStage, tone_tilt
+//   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
-//   voice_layers.h   Contact, punch_amount
+//   voice_layers.h   Contact, StrikeFeel, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -65,9 +65,11 @@ public:
 
     // ── The strike ──────────────────────────────────────────────────────────
     void NoteOn(uint8_t note, uint8_t velocity) {
-        // Strokes on the same note inside kRollFuseSec are one pressed roll.
-        VoiceState& v = allocate_voice(note, brc::kRollFuseSec);
-        v.start(note, strike_velocity(velocity));
+        // A stroke on the note still ringing joins its ring: one drum
+        // (strike_voice; fused inside kRollFuseSec before the join came).
+        VoiceState& v = strike_voice(note, true, brc::kRollFuseSec);
+        const brc::StrikeFeel f = feel(velocity);
+        v.start(note, f.velocity);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
@@ -92,6 +94,7 @@ public:
         // The modal body is Kick2's (TubRad stretches it, and retunes the boom
         // in shape_boom).
         strike_modal_bank(v, voicing().modal_mix);
+        touch_bank(v, f);
 
         // The kick's real voice is the boom (808Sub and Kick have no modal
         // bank, and Kick2's sits under the boom), so the knobs mostly go there.
@@ -102,12 +105,13 @@ public:
         shape_attack(v);
         shape_dive(v);
         // The boom is the body: it keeps a 10 ms hit, then drops (τ 25 ms).
-        v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 10.0f, 25.0f);
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]), 10.0f, 25.0f);
     }
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         const float mallet_gain = voicing().mallet_gain;
         for (size_t i = 0; i < frames; ++i) {
             float exciter_sig = v.exciter.process();
@@ -129,10 +133,10 @@ public:
             }
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
         }
     }

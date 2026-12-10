@@ -25,11 +25,11 @@
 // From brachetti_common (its README.md indexes every helper):
 //   dsp_math.h       clampf, knob_exp2
 //   knobs.h          knob::percent, name_at, off_anchor
-//   master_stage.h   MasterStage, tone_tilt
+//   master_stage.h   tone_tilt
 //   modal_bank.h     ModalBank, ModalPresetConfig, kMaxModes
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kRollFuseSec
-//   voice_layers.h   punch_amount
+//   voice_layers.h   StrikeFeel, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -59,8 +59,11 @@ public:
 
     // ── The strike ──────────────────────────────────────────────────────────
     void NoteOn(uint8_t note, uint8_t velocity) {
-        VoiceState& v = allocate_voice(note, roll_window());
-        v.start(note, strike_velocity(velocity));
+        // A stroke on a note still ringing joins its ring: one drum
+        // (strike_voice; fused inside the roll window before the join came).
+        VoiceState& v = strike_voice(note, true, roll_window());
+        const brc::StrikeFeel f = feel(velocity);
+        v.start(note, f.velocity);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
@@ -77,15 +80,17 @@ public:
         if (voicing().chirp_hz > 0.0f) v.chirp.trigger(voicing().chirp_hz);
         // A wider shell (TubRad) also feeds more energy into the boom.
         v.boom.mix *= strike_modal_bank(v, voicing().modal_mix);
+        touch_bank(v, f);
         if (voicing().bank_glide > 0.0f) capture_bank(v);
         trigger_slap(v, note);
         dial_slap(v);
-        v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]));
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]));
     }
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         const float boom_hz = voicing().boom_hz;   // > 0: a tracked (gliding) boom
         const float glide   = voicing().glide;
         const bool  bank_glide = (voicing().bank_glide > 0.0f) && (boom_hz > 0.0f);
@@ -122,10 +127,10 @@ public:
             }
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
         }
     }

@@ -34,9 +34,11 @@ ARCH="-march=armv7-a -mtune=cortex-a7 -marm -mfloat-abi=hard -mfpu=neon-vfpv4"
 OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing -falign-functions=16 \
      -fno-math-errno -fomit-frame-pointer -finline-limit=2000000000 \
      --param max-inline-insns-single=2000000000"
+# BRC_PLAY_AS_BEFORE: as run_equiv.sh (the original has no merge, touch or
+# accent).
 build() {
     arm-linux-gnueabihf-g++ -static -std=gnu++17 $ARCH $OPT -w -I"$1" -I"$1/.." \
-        -I"$drum/common" -DRUNTIME_COMMON_H_ "$here/equiv_driver.cpp" -o "$2"
+        -I"$drum/common" -DRUNTIME_COMMON_H_ -DBRC_PLAY_AS_BEFORE "$here/equiv_driver.cpp" -o "$2"
 }
 build "$orig" "$work/arm_orig"
 build "$family" "$work/arm_$name"

@@ -45,6 +45,20 @@ README.md lists the presets and what every knob does.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
+  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  There is no join: a same-note restroke inside
+  `kRollFuseSec` fuses as before. A stroke on the same note within 100 ms is a
+  ratchet's: it glues (the same soft clip, at a 2.0 ceiling), so the limiter
+  does not cut the ring at every stroke. `run_equiv.sh` and `arm_equiv.sh`
+  build with `-DBRC_PLAY_AS_BEFORE`, which turns all of this off, so they
+  still compare with the original; check a change to it against the last
+  commit instead (build `equiv_driver.cpp` both ways, play one script through
+  both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -87,7 +101,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 8732 · .rodata 700 · .data.rel.ro 44 · .data 1104 · .bss 292).
+  (shipped: .text 11640 · .rodata 716 · .data.rel.ro 76 · .data 2464 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

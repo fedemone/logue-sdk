@@ -29,7 +29,7 @@ recordings.
 | Engine | Karplus-Strong loop + Schroeder all-pass, tension glide, snares on the head's motion |
 | Presets | 8: 3 drums voiced after recordings, Miguel Moreno's 5 |
 | Knobs | 24 (the modal units' layout, six slots the family's own) |
-| ARM size (cross-built, `arm_size.sh`) | .text 23492 · .rodata 2400 · .data.rel.ro 80 · .data 4 · .bss 52784 |
+| ARM size (cross-built, `arm_size.sh`) | .text 27820 · .rodata 2416 · .data.rel.ro 112 · .data 4 · .bss 105888 |
 | CPU (`arm_cpu.sh`) | 945.2 ARM instructions per rendered frame (an instruction count, for comparing this unit with itself); see "Restrikes and CPU on mymembrane~" |
 
 ## Presets
@@ -398,6 +398,14 @@ NzRes 30 %, NzFltr low-pass.
 ### Punch: the transient shaper
 
 `Punch` is a gain curve over each voice, started by its strike.  **Up**, the first 5 ms pass untouched and then the body drops (τ 15 ms), down to −15 dB at the top of the knob.  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.  It never boosts the attack (the unit's peak limiter would take a boost straight back off).  It is `brc::Punch`, shared by all twelve units.
+
+### Touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+
+**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** Each stroke takes the next voice, as before, so a roll rings each stroke out; a stroke that lands on a voice still ringing the same note (Poly 1, or a fast ratchet) joins its ring instead of restarting it — the ring keeps 70 % of its energy and the new stroke adds to it. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had.
 
 ### Knob review
 

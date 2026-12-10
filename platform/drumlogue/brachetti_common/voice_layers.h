@@ -12,7 +12,10 @@
 //   GlideCurve  held, then S-shaped 1 → 0 bend envelope   tom world
 //   Punch       the transient shaper (the Punch knob)    all twelve
 //   Contact     a physical strike: force pulse, knock    kick (Boom)
-//   HumanTouch  per-strike velocity / level / hit jitter world
+//   HumanTouch  per-strike velocity / level / hit jitter all twelve
+//   StrikeFeel  one strike's touch and accent            all twelve
+//   RollClock   which strokes are a ratchet's            all but kernel
+//   carry_boom  a restruck boom keeps ringing            kick tom snare cordiera
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cmath>
 #include <cstdint>
@@ -138,6 +141,27 @@ struct Boom {
         return b;
     }
 };
+
+// A boom struck again while it still rings (a ratchet, a roll): `b` is loaded
+// for the new strike, `old` is the boom as it rang.  The waveform goes on
+// from where it was (the old phase: no click), at the level of the two rings
+// added as energies, the old one damped to kStrikeKeep by the stroke
+// (carry_ring); the boom's attack ramp starts at the old ring's share, so
+// the ring does not dip under the new attack.  old_scale and new_scale put
+// the two on the voice's new output gain (StrikeFeel: the louder of the two
+// strikes'), so neither jumps.
+inline void carry_boom(Boom& b, const Boom& old, float old_scale, float new_scale) {
+    if (!(b.mix > 0.0f)) return;
+    const float an = b.env * new_scale;
+    b.env = an;
+    if (!old.active()) return;
+    const float ao = kStrikeKeep * old.env * old.mix * old.attack_env * old_scale / b.mix;
+    const float a  = sqrtf(ao * ao + an * an);
+    if (!(a > 0.0f)) return;
+    b.phase      = old.phase;
+    b.env        = a;
+    b.attack_env = fmaxf(b.attack_env, ao / a);
+}
 
 // ── Strike transient ────────────────────────────────────────────────────────
 // The broadband attack a modal bank cannot make — a beater click, a stick or
@@ -266,7 +290,7 @@ struct Punch {
     // amount: the knob, −1 .. +1.  hold_ms / body_ms: how long the attack
     // stays untouched and how fast the body then drops (a unit picks them for
     // its family; the defaults suit a stick or hand strike).
-    void trigger(float amount, float hold_ms = 5.0f, float body_ms = 15.0f) {
+    void trigger(float amount, float hold_ms = kPunchHoldMs, float body_ms = kPunchBodyMs) {
         amount = clampf(amount, -1.0f, 1.0f);
         if (amount == 0.0f) { reset(); return; }
         active = true;
@@ -449,5 +473,75 @@ struct HumanTouch {
         return s;
     }
 };
+
+// ── The accent ──────────────────────────────────────────────────────────────
+// How much of an accent a strike is, 0..1, from its velocity after the
+// Velocity knob (so its wham side accents more): 0 up to kAccentFrom, then
+// growing as the square of the way to full velocity.  The drumlogue's
+// sequencer accent arrives as velocity.  (Wham can take a strike past 1:
+// the accent stays full.)
+inline float accent_amount(float velocity) {
+    const float a = clampf((velocity - kAccentFrom) * kAccentSpan, 0.0f, 1.0f);
+    return a * a;
+}
+
+// ── Roll clock ──────────────────────────────────────────────────────────────
+// Which strokes are a roll's (a ratchet's): one on the same note within
+// kRollGlueSec of the one before.  A unit advances it by every block's
+// frames and asks it at every strike; such a stroke's attack is glued
+// (MasterStage::accent at kRollGlue), so the limiter does not duck the ring
+// under every stroke.
+struct RollClock {
+    uint32_t since = 0xFFFFFFFFu;   // samples since the last strike (stops counting past the window)
+    uint8_t  note  = 0;
+
+    bool strike(uint8_t n) {
+        const bool roll = (n == note) && (since < kRollGlueSamples);
+        since = 0;
+        note  = n;
+        return roll;
+    }
+    void advance(size_t frames) { if (since < kRollGlueSamples) since += (uint32_t)frames; }
+    void reset() { since = 0xFFFFFFFFu; }
+};
+
+// ── One strike's feel ───────────────────────────────────────────────────────
+// What the human touch and the accent make of one strike, applied by the
+// family: vel × the strike velocity (before the exciter is shaped), gain ×
+// the voice's output level, hit as nudge_hit_pos on the struck bank, tone
+// added to the Tone knob for this voice, drive into MasterStage::accent (the
+// attack's soft clip).  The accent makes a really hard hit: louder, brighter,
+// and with a dense, driven attack that the limiter does not duck (constants.h,
+// kAccent*).  All neutral (1, 1, 0, 0, 0) when neither is on, and then
+// exactly so: the voice renders bit for bit as without them.
+struct StrikeFeel {
+    float velocity = 0.0f;   // the strike velocity, touch included
+    float gain     = 1.0f;
+    float hit      = 0.0f;
+    float tone     = 0.0f;
+    float drive    = 0.0f;
+};
+
+// velocity: after the Velocity knob.  touch: draw a human touch (always,
+// unless BRC_PLAY_AS_BEFORE and the family had none before).
+inline StrikeFeel strike_feel(HumanTouch& t, float velocity, bool touch) {
+    StrikeFeel f;
+    f.velocity = velocity;
+    if (touch) {
+        const HumanTouch::Strike h = t.roll(kTouchVel, kTouchGainDb, kTouchHit);
+        f.velocity = velocity * h.vel;
+        f.gain     = h.gain;
+        f.hit      = h.hit;
+    }
+    if (!kPlayAsBefore) {
+        const float a = accent_amount(velocity);
+        if (a > 0.0f) {
+            f.gain  *= exp2f(a * kAccentGainDb * kInvDbPerDoubling);
+            f.tone   = a * kAccentTone;
+            f.drive  = a;
+        }
+    }
+    return f;
+}
 
 }  // namespace brc

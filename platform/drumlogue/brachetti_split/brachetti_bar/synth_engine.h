@@ -25,10 +25,10 @@
 // From brachetti_common (its README.md indexes every helper):
 //   dsp_math.h       knob_exp2
 //   knobs.h          name_at
-//   master_stage.h   MasterStage, tone_tilt
+//   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
-//   voice_layers.h   punch_amount
+//   voice_layers.h   StrikeFeel, punch_amount
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -58,8 +58,9 @@ public:
     void NoteOn(uint8_t note, uint8_t velocity) {
         // Every strike stacks: for a sustained bar the overlap IS the sound
         // (a marimba roll), so there is no roll fusion.
-        VoiceState& v = allocate_voice(note, 0.0f);
-        v.start(note, strike_velocity(velocity));
+        VoiceState& v = strike_voice(note, false, 0.0f);   // a slot still ringing the note keeps its ring
+        const brc::StrikeFeel f = feel(velocity);
+        v.start(note, f.velocity);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
@@ -67,13 +68,15 @@ public:
         v.onset.trigger(attack_ms());
         if (voicing().chirp_hz > 0.0f) v.chirp.trigger(voicing().chirp_hz);
         strike_modal_bank(v, voicing().modal_mix);
+        touch_bank(v, f);
         // A bar rings: the body drops more slowly after the hit.
-        v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 5.0f, 30.0f);
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]), 5.0f, 30.0f);
     }
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         for (size_t i = 0; i < frames; ++i) {
             float exciter_sig = v.exciter.process();
             if (v.chirp.active()) exciter_sig += v.chirp.process();
@@ -85,10 +88,10 @@ public:
             }
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
         }
     }

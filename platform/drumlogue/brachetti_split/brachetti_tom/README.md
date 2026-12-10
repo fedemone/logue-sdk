@@ -17,7 +17,7 @@ This unit holds toms and hand drums on the membrane modal bank: the original's D
 | Engine | membrane modal bank + boom + strike-transient layer (`ENGINE_MEMBRANE`) |
 | Presets | 32 (7 from the original, 25 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 17272 · .rodata 7420 · .data 4352 · .bss 292 (the engine twice: ring-over) |
+| ARM size (cross-built, `arm_size.sh`) | .text 20936 · .rodata 7436 · .data.rel.ro 208 · .data 4960 · .bss 292 (the engine twice: ring-over) |
 
 ## Presets
 
@@ -124,6 +124,14 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 `Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, the first 5 ms pass untouched and then the body drops (τ 15 ms), down to −15 dB at the top of the knob.  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
 
 It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 11-15 dB with the strike's peak unchanged.  It is `brc::Punch`, shared by all nine units.
+
+### Touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+
+**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** A stroke on a drum that is still ringing joins its ring instead of restarting it: the ring keeps 70 % of its energy and the new stroke adds to it, so a roll builds as on a real drum (by about 3 dB at most) and never chokes, whatever Poly is. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had.
 
 ### Knob review
 

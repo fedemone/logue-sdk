@@ -40,8 +40,12 @@ name="$(basename "$family")"
 
 # EQUIV_CXXFLAGS: extra flags for the family unit's build only (a unit's switch
 # that turns its own additions off, to compare it with the unit it copied).
+# BRC_PLAY_AS_BEFORE: the family units play without what the original never
+# had — a restrike merged into a ringing voice, the human touch, the accent
+# (brachetti_common/constants.h) — so the two can be compared bit for bit.
+# The original's code does not read it.
 build() {  # <unit-dir> <out> [extra flags]
-    g++ -std=c++17 -O2 -I"$1" -I"$1/.." -I"$drum/common" -DRUNTIME_COMMON_H_ \
+    g++ -std=c++17 -O2 -I"$1" -I"$1/.." -I"$drum/common" -DRUNTIME_COMMON_H_ -DBRC_PLAY_AS_BEFORE \
         -w ${3:-} "$here/equiv_driver.cpp" -o "$2"
 }
 build "$orig" "$work/drv_orig"

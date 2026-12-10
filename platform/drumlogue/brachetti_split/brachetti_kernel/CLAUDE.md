@@ -47,6 +47,22 @@ README.md lists the presets and what every knob does.
   triggered at the end of NoteOn, applied right after `follow_and_gate` (the
   kernel: on the unit's output, in `master()`).  At 0 it is skipped entirely,
   so every preset renders byte-identically; keep it that way.
+- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
+  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  is an accent: up to +6 dB, and a Tone up to 6 brighter that fades over 0.5 s
+  (`m_accent_tone`: Tone is the unit's here).  The touch and the accent scale
+  the strike (`Trigger(…, level)`).  No attack drive (the kernel's own
+  `tanh_knee` already drives a hard hit) and no roll glue (a restroke joins
+  the kettle's ring in `ModalDrumKernel`, as before).  `ArmStrike` stays out
+  of line: inlined, `-ffast-math` ordered its products with the level
+  differently here and in Brachetti, and a restruck kettle grew the last-bit
+  difference past `arm_brachetti_check.sh`'s −90 dB.  `run_equiv.sh` and
+  `arm_equiv.sh` build with `-DBRC_PLAY_AS_BEFORE`, which turns all of this
+  off, so they still compare with the original; check a change to it against
+  the last commit instead (build `equiv_driver.cpp` both ways, play one script
+  through both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -110,7 +126,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 13200 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31200;
+  (shipped: .text 13728 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31232;
   FlrTom's and Tenor's knocks are 27 KB of it).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this

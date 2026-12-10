@@ -132,6 +132,7 @@ public:
             v.on_unit_reset();
         }
         m_master.reset();
+        m_roll.reset();
     }
 
     void Resume() {}
@@ -279,6 +280,7 @@ public:
     // ==========================================================================
     void processBlock(float* __restrict out, size_t frames) {
         MasterStage::clear(out, frames);
+        m_roll.advance(frames);
         const float tone = m_master.tone;   // read once per block
         m_master.release_held(m_voices);
 
@@ -304,6 +306,131 @@ protected:
         if (!(fuse_sec > 0.0f) || !fuses_with(m_voices[m_last_voice], note, fuse_sec))
             m_last_voice = next_voice(m_last_voice, m_common.poly);
         return m_voices[m_last_voice];
+    }
+
+    // ── The strike's feel: merge, human touch, accent ───────────────────────
+    // A unit's NoteOn, with them:
+    //
+    //   Voice& v = strike_voice(note, join, fuse_before);
+    //   const StrikeFeel f = feel(velocity);
+    //   v.start(note, f.velocity);
+    //   ... the family's strike, as before ...
+    //   strike_modal_bank(v, mix);  touch_bank(v, f);
+    //   ... its layers ...
+    //   finish_strike(v, f, punch_amount(knob));   (in place of punch.trigger)
+    //
+    // strike_voice: with `join` (a family that is one drum per note: kick,
+    // tom, snare, cordiera's heads), a stroke on a note still ringing joins
+    // the youngest voice ringing it, however long ago it was struck — a drum
+    // struck again is still one drum: two voices of it would beat against
+    // each other wherever its pitch glides (more Poly only made more of
+    // them), and allocate_voice's fusion cut the ring it re-struck.  Else, or
+    // with no such voice, the next slot round-robin (every strike stacks).
+    // Either way, when the slot struck still rings the same note (a join, or
+    // Poly wrapping onto it), its ring is CARRIED: the bank (carry_ring) and
+    // the boom (carry_boom) add the new stroke to their motion instead of
+    // starting from silence, and the Tone filter's memory stays.  The
+    // voice's onset ramp fades the whole voice in again (it holds the new
+    // stroke's mallet spike down), so the voice as it rang is HANDED OVER:
+    // copied to a free slot, it plays on there under the ramp, fading out as
+    // its exact complement, and the ring goes on unbroken
+    // (VoiceBase::hand_over; with no free slot, the ring dips for the ramp's
+    // few ms).  finish_strike does that once the strike has set the voice up.
+    // BRC_PLAY_AS_BEFORE: exactly allocate_voice(note, fuse_before), and no
+    // carry.
+    Voice& strike_voice(uint8_t note, bool join, float fuse_before) {
+        m_carry.on   = false;
+        m_carry.hand = kNoHand;
+        m_carry.roll = false;
+        if (kPlayAsBefore) return allocate_voice(note, fuse_before);
+        m_carry.roll = m_roll.strike(note);
+        int pick = -1;
+        for (int i = 0; join && i < kNumVoices; ++i) {
+            const Voice& c = m_voices[i];
+            if (c.is_active && !c.fading() && c.current_note == note &&
+                (pick < 0 || c.age() < m_voices[pick].age()))
+                pick = i;
+        }
+        m_last_voice = (pick >= 0) ? (uint8_t)pick : next_voice(m_last_voice, m_common.poly);
+        Voice& v = m_voices[m_last_voice];
+        if (v.is_active && !v.fading() && v.current_note == note) {
+            m_carry.on      = true;
+            m_carry.gain    = v.out_gain;
+            m_carry.tone    = v.accent_tone;
+            m_carry.tone_lp = v.tone_lp;
+            m_carry.vel     = v.current_velocity;
+            m_carry.bank    = v.modal;
+            snap_boom(v, m_carry.boom, 0);
+            for (int i = 0; i < kNumVoices; ++i) {
+                if (!m_voices[i].is_active) {
+                    m_voices[i] = v;
+                    m_voices[i].hand_over(1.0f);   // gone in a sample, unless finish_strike sets its ramp
+                    Unit::hand_over_lines(m_voices[i]);
+                    m_carry.hand = (uint8_t)i;
+                    break;
+                }
+            }
+        }
+        return v;
+    }
+
+    // True between strike_voice and finish_strike when the stroke joins a
+    // ringing voice (a family's own carried layers: wires, loops).
+    bool carrying() const { return m_carry.on; }
+
+    // A unit whose voice holds a delay line its slot owns (BrcLippa's and
+    // BrcPizzico's loops, BrcCordiera's and BrcWorld's wires) cuts it off the
+    // hand-over copy, which would otherwise write the line the struck voice
+    // goes on with: the copy plays on without it (the struck voice carries
+    // it, or the family restarts it as before).  Its slot binds its own line
+    // again at its next strike.
+    static void hand_over_lines(Voice&) {}
+
+    // This strike's human touch and accent (StrikeFeel), from MIDI velocity.
+    // The touch is drawn on every strike, unless BRC_PLAY_AS_BEFORE builds a
+    // family that had none (Unit::kTouchBefore: BrcWorld always had it).
+    StrikeFeel feel(uint8_t midi) {
+        return strike_feel(m_touch, strike_velocity(midi), !kPlayAsBefore || Unit::kTouchBefore);
+    }
+    static constexpr bool kTouchBefore = false;
+
+    // The touch's hit position on the bank just struck.
+    void touch_bank(Voice& v, const StrikeFeel& f) {
+        if (f.hit != 0.0f) nudge_hit_pos(v.modal, f.hit);
+    }
+
+    // The end of a strike: the voice's output gain and Tone offset, the
+    // carried ring and its hand-over (strike_voice), Punch, and the attack's
+    // drive (MasterStage::accent): the accent's, or full for a roll's stroke
+    // (RollClock).  A carried voice plays at the louder of its
+    // two gains, each ring scaled onto it, so a soft stroke never pulls the
+    // ring down by more than the stroke's damping (kStrikeKeep).
+    void finish_strike(Voice& v, const StrikeFeel& f, float punch,
+                       float hold_ms = kPunchHoldMs, float body_ms = kPunchBodyMs) {
+        const float g = MasterStage::kBusGain * f.gain;
+        v.out_gain    = g;
+        v.accent_tone = f.tone;
+        if (m_carry.on) {
+            const float out = fmaxf(g, m_carry.gain);
+            const float so  = m_carry.gain / out;
+            const float sn  = g / out;
+            carry_ring(v.modal, m_carry.bank, so, sn);
+            // Every family plays its boom × the strike velocity.
+            const float vel_ratio = (v.current_velocity > 0.0f) ? m_carry.vel / v.current_velocity : 0.0f;
+            carry_boom_of(v, so * vel_ratio, sn, 0);
+            v.tone_lp     = m_carry.tone_lp;
+            v.accent_tone = fmaxf(f.tone, m_carry.tone);
+            v.out_gain    = out;
+            m_carry.on    = false;
+            if (m_carry.hand != kNoHand) {
+                Voice& h = m_voices[m_carry.hand];
+                if (v.onset.inc > 0.0f && v.onset.env < 1.0f) h.hand_dec = v.onset.inc;
+                else                                          h.is_active = false;   // no ramp to ring under
+            }
+        }
+        v.punch.trigger(punch, hold_ms, body_ms);
+        m_master.accent(f.drive);
+        if (m_carry.roll) m_master.accent(kRollGlue, kRollClip);
     }
 
     // Velocity and strike position (HitPos) shape the exciter before it fires.
@@ -351,7 +478,24 @@ protected:
             v.modal.init(v.current_note, v.current_velocity, ModalShape::from(cfg, cfg.mix));
     }
 
+    // A ringing voice's state as strike_voice found it, for finish_strike.
+    static constexpr uint8_t kNoHand = 0xFF;
+    struct StrikeCarry {
+        bool      on      = false;
+        bool      roll    = false;     // the stroke is a roll's (RollClock): its attack is glued
+        uint8_t   hand    = kNoHand;   // the slot it plays on in (hand-over), or kNoHand
+        float     gain    = 0.0f;   // the voice's output gain as it rang
+        float     tone    = 0.0f;   // its accent's Tone offset
+        float     tone_lp = 0.0f;   // its Tone filter's memory
+        float     vel     = 0.0f;   // its strike velocity (the boom sounds × it)
+        ModalBank bank;
+        Boom      boom;
+    };
+
     Voice             m_voices[kNumVoices];
+    StrikeCarry       m_carry;
+    HumanTouch        m_touch;            // one per engine, never reset (HumanTouch)
+    RollClock         m_roll;             // which strokes are a ratchet's
     uint8_t           m_last_voice = 0;   // the slot the last strike took
     MasterStage       m_master;
     int32_t           m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
@@ -362,6 +506,18 @@ protected:
 
 private:
     Unit& unit() { return static_cast<Unit&>(*this); }
+
+    // The boom, for a voice that has one (C++14: overloads, not if constexpr).
+    template <class V>
+    static auto snap_boom(const V& v, Boom& out, int) -> decltype((void)v.boom, void()) { out = v.boom; }
+    template <class V>
+    static void snap_boom(const V&, Boom&, long) {}
+    template <class V>
+    auto carry_boom_of(V& v, float so, float sn, int) -> decltype((void)v.boom, void()) {
+        carry_boom(v.boom, m_carry.boom, so, sn);
+    }
+    template <class V>
+    void carry_boom_of(V&, float, float, long) {}
 
     static constexpr uint8_t kNoSlot = 0xFF;
 

@@ -16,8 +16,10 @@
 //   x  = punch.apply(x)           the Punch knob's transient shaper (idle at 0)
 //   x  = tone_tilt(x)             if the Tone knob is off 0 (master_stage.h)
 //   x  = (the unit's onset ramp, if it has one)
-//   x  = fade_out(x)              only while a preset change fades it
-//   bus += x * MasterStage::kBusGain
+//   x  = fade_out(x)              only while a preset change fades it, or a
+//                                 hand-over (hand_over) plays it out
+//   bus += x * out_gain           MasterStage::kBusGain × the strike's touch
+//                                 and accent (StrikeFeel)
 //   retire_when_done()
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cstddef>
@@ -55,12 +57,23 @@ struct VoiceBase {
     // skipped entirely.
     float fade     = 1.0f;
     float fade_mul = 1.0f;   // < 1 only while fading out
+    // The hand-over (ModalSynth::strike_voice): a voice struck again while it
+    // rings plays on, as it rang, in a spare slot, fading out linearly by
+    // hand_dec per sample under the new stroke's onset ramp (its exact
+    // complement: the ring goes on at its level while the new stroke fades
+    // in).  0 in normal play and in a preset change's fade.
+    float hand_dec = 0.0f;
 
     Exciter exciter;
 
     float tone_lp = 0.0f;    // Tone tilt EQ memory
     float mag_env = 0.0f;    // level follower for the squelch (α = 0.01, τ ≈ 2 ms)
     Punch punch;             // the transient shaper: the unit triggers it at the strike
+    // Set at the strike (StrikeFeel, voice_layers.h): the voice → bus gain
+    // (MasterStage::kBusGain × the strike's touch and accent level) and the
+    // accent's Tone offset (added to the Tone knob for this voice).
+    float out_gain    = 0.0f;
+    float accent_tone = 0.0f;
 
     void start(uint8_t note, float velocity) {
         is_active        = true;
@@ -74,12 +87,21 @@ struct VoiceBase {
         mag_env  = 0.0f;
         fade     = 1.0f;     // a re-struck slot is no longer fading
         fade_mul = 1.0f;
+        hand_dec = 0.0f;
         exciter.restart();
         tone_lp  = 0.0f;
         punch.reset();
     }
 
     force_inline bool fading() const { return is_active && fade_mul < 1.0f; }
+
+    // Hand this voice over: it fades out linearly by `dec` per sample (the
+    // new stroke's onset increment).  Fading, so it is no longer live.
+    void hand_over(float dec) {
+        fade     = 1.0f;
+        fade_mul = 0.0f;
+        hand_dec = dec;
+    }
 
     // Samples since the strike (which voice is the oldest).
     uint32_t age() const { return (uint32_t)exciter.current_frame; }
@@ -109,6 +131,11 @@ struct VoiceBase {
 
     force_inline float fade_out(float x) {
         if (fade_mul < 1.0f) {
+            if (hand_dec > 0.0f) {
+                fade -= hand_dec;
+                if (!(fade > 0.0f)) { fade = 0.0f; is_active = false; }
+                return x * fade;
+            }
             x *= fade;
             fade *= fade_mul;
             if (fade < 0.001f) is_active = false;

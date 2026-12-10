@@ -24,7 +24,7 @@ Punch and master stage.
 | Engine | Karplus-Strong loop + Schroeder all-pass, tension glide (BrcLippa's loop drum) |
 | Presets | 5 strings, each at the exact pitch of its root |
 | Knobs | 24 (the modal units' layout, six slots the unit's own) |
-| ARM size (cross-built, `arm_size.sh`) | .text 19492 · .rodata 1508 · .data.rel.ro 68 · .data 4 · .bss 51824 |
+| ARM size (cross-built, `arm_size.sh`) | .text 23800 · .rodata 1524 · .data.rel.ro 100 · .data 4 · .bss 103968 |
 | CPU (`arm_cpu.sh`) | 809.7 ARM instructions per rendered frame (an instruction count, for comparing this unit with itself) |
 
 ## Presets
@@ -166,6 +166,14 @@ BassPiz     11.8       .     9.8    10.9     4.1     2.2     6.1       .    13.0
 
 `BuzzTon` is silent until `Buzz` adds a buzz (no preset ships one), and
 `BendTm` is small where a preset's glide is (raise `Bend` first).
+
+### Touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+
+**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** Each stroke takes the next voice, as before, so a roll rings each stroke out; a stroke that lands on a voice still ringing the same note (Poly 1, or a fast ratchet) joins its ring instead of restarting it — the ring keeps 70 % of its energy and the new stroke adds to it. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had.
 
 ## How the presets were voiced
 

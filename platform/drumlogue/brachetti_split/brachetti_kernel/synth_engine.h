@@ -24,7 +24,8 @@
 
 // From brachetti_common (its README.md indexes every helper):
 //   common_knobs.h   CommonKnobs, common_knob_text, is_common_knob
-//   constants.h      kSampleRate
+//   constants.h      kAccentToneOff, kAccentToneSec, kInvSampleRate,
+//                    kPlayAsBefore, kSampleRate
 //   dsp_math.h       clampf, knob_exp2
 //   knobs.h          Anchors, format_hz, format_int, format_percent,
 //                    is_host_knob, kKnobTextSize, knob::clamp_int,
@@ -35,7 +36,7 @@
 //                    knob_text, midi_velocity, seed_host_knobs
 //   master_stage.h   MasterControls, brickwall, tanh_knee, tone_tilt,
 //                    write_stereo
-//   voice_layers.h   Punch, punch_amount
+//   voice_layers.h   HumanTouch, Punch, StrikeFeel, punch_amount, strike_feel
 #include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
@@ -70,6 +71,7 @@ public:
     inline void Reset() {
         m_kernel.Flush();
         m_tone_lp = 0.0f;
+        m_accent_tone = 0.0f;
         m_master.clear_filter();
         m_punch.reset();
     }
@@ -163,10 +165,18 @@ public:
     // retuned synchronously, so the first ring is untouched.
     inline void NoteOn(uint8_t note, uint8_t velocity) {
         // The Velocity knob biases the strike once, here: it drives the
-        // strike impulse and the knock.
-        const float vel = m_common.velocity.apply(brc::midi_velocity(velocity));
+        // strike impulse and the knock.  Then the human touch (velocity and
+        // level) and the accent (level, Tone): brc::StrikeFeel.  The kettles
+        // are linear and a restrike adds to the ring already there.  The
+        // kernel's own limiter is a waveshaping knee that already drives a
+        // hard hit's attack (tanh_knee), so it takes no attack drive.
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, m_common.velocity.apply(brc::midi_velocity(velocity)),
+                                                   !brc::kPlayAsBefore);
         const float ratio = exp2f(((float)note - m_kernel.RootNote()) * 0.0833333333f);
-        m_kernel.Trigger(note, ratio, vel);
+        m_kernel.Trigger(note, ratio, f.velocity, f.gain);
+        // The kettles share one output: the accent's brightness on the unit's
+        // Tone, the hardest recent strike's, fading (kAccentToneSec).
+        m_accent_tone = fmaxf(m_accent_tone, f.tone);
         // The kernel's two kettles share one output, so Punch shapes the unit
         // from each strike (a strike on the other kettle restarts it).
         m_punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 8.0f, 30.0f);
@@ -200,11 +210,12 @@ public:
     // transparent) → transparent peak limiter.  A soft clip would compress the
     // strike back into the body, so there is none.
     inline void processBlock(float* __restrict out, size_t frames) {
-        const float tone = m_master.tone;   // read once per block
         const float drive_rel = m_master.drive / m_kernel.RefDrive();
         for (size_t done = 0; done < frames; ) {
             float mono[kChunk];
             const size_t todo = (frames - done > kChunk) ? kChunk : (frames - done);
+            const float tone = m_master.tone + m_accent_tone;   // the knob plus the accent's
+            fade_accent_tone(todo);
             if (m_kernel.Process(mono, (int)todo)) {
                 for (size_t i = 0; i < todo; ++i) brc::write_stereo(out, done + i, master(mono[i], tone, drive_rel));
             } else {
@@ -218,6 +229,13 @@ public:
 
 private:
     static constexpr size_t kChunk = 64;   // the kernel renders at most this many frames per call
+
+    // The accent's Tone offset fades out (kAccentToneSec), then is exactly 0.
+    void fade_accent_tone(size_t frames) {
+        if (m_accent_tone == 0.0f) return;
+        m_accent_tone *= expf(-(float)frames * brc::kInvSampleRate * (1.0f / brc::kAccentToneSec));
+        if (m_accent_tone < brc::kAccentToneOff) m_accent_tone = 0.0f;
+    }
 
     // ── Master stage ────────────────────────────────────────────────────────
     float master(float x, float tone, float drive_rel) {
@@ -352,5 +370,7 @@ private:
     float               m_noise_mix_anchor  = 0.0f;     // NzMix
     float               m_noise_freq_anchor = 380.0f;   // NzFltFrq, stored units
     brc::Punch          m_punch;    // the Punch knob's transient shaper
+    brc::HumanTouch     m_touch;    // one per engine, never reset (brc::HumanTouch)
+    float               m_accent_tone = 0.0f;   // the accent's Tone offset, fading
     brc::CommonKnobs    m_common;   // Pitch, Velocity (the kernel has no Poly)
 };

@@ -30,7 +30,7 @@ every helper, what it does and which units use it.
 
 | File | What it holds |
 |---|---|
-| `constants.h` | every number the library's code uses that is not a preset's own value: the sample rate, decays, the contact layer's and the human touch's constants (look here before writing a number; see the repository's CODING_GUIDE.md) |
+| `constants.h` | every number the library's code uses that is not a preset's own value: the sample rate, decays, the contact layer's, the human touch's, the accent's and the ratchet's constants (look here before writing a number; see the repository's CODING_GUIDE.md) |
 | `dsp_math.h` | small math: clamps, anchored 2^x, envelope steps, phase increments (it includes `constants.h`) |
 | `common_knobs.h` | the COMMON knobs: pages 1-2, the same slots, names and meaning on all twelve units |
 | `knobs.h` | what a knob means: raw value → DSP value, anchors, the knobs the host owns, Velocity, the played note, display strings |
@@ -62,7 +62,11 @@ lives here, named for what it is and with its unit; a family's own constants
 are in its `constants.h`.  Look here before writing a number into code
 (the repository's `CODING_GUIDE.md` has the rule).  The ones below are the
 platform's and the decays'; the file lists the rest (the hit-position
-clamps, the contact layer's, the human touch's).
+clamps, the contact layer's, the human touch's `kTouch*`, the accent's
+`kAccent*` and its clip curve's `kClip*`, the ratchet's `kRollGlue*` and `kStrikeKeep`, and
+`kPlayAsBefore`, which `-DBRC_PLAY_AS_BEFORE` sets: the equivalence tools
+build with it to play the way the original did — no join, touch, accent or
+roll glue).
 
 ### `dsp_math.h` — small math (and, through `constants.h`, the constants)
 
@@ -121,7 +125,7 @@ unit.
 | `soft_saturate_bus(out, frames, k)` | x / (1 + k·\|x\|) over a bus: soft headroom for stacked voices | cymbal |
 | `write_stereo(out, frame, x)` | a mono sample to both channels | kernel; library |
 | `MasterControls` | the master knobs alone (Tone, Cutoff / Resnc, Gain) for a unit with its own stage | kernel |
-| `MasterStage` | the controls + bus gain, preset trim, preset-change hold, idle guard and the transparent limiter | kick, tom, snare, bar, plate, cymbal, noise, world, lippa, pizzico, cordiera |
+| `MasterStage` | the controls + bus gain, preset trim, preset-change hold, idle guard and the transparent limiter; `accent(amount, ceiling)` arms a soft clip ahead of the limiter for one strike's attack (10 ms, faded over 5 ms), which a hard hit drives and a ratchet's roll glue drives at a 2.0 ceiling — the limiter alone would duck the body after the attack spike, the cut heard in ratchets and the smash missing from accents | kick, tom, snare, bar, plate, cymbal, noise, world, lippa, pizzico, cordiera |
 
 ### `small_filters.h` — one- and two-pole filters
 
@@ -156,7 +160,11 @@ unit.
 | `kNumVoices`, `kRollFuseSec`, `kPresetFadeTauSec`, `kSquelch*` | `voice_base.h` | the voice count, roll window, fade and squelch constants | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `MetalChirp`, `Onset`, `PitchEnv`, `Boom`, `Transient`, `NoiseGate`, `GlideCurve` | `voice_layers.h` | shared voice layers (the table in the file says which family uses which); `GlideCurve` is a held, then S-shaped bend | kick, tom, snare, bar, plate, noise, world, lippa, pizzico, cordiera |
 | `Contact` | `voice_layers.h` | a physical strike: a half-sine force pulse lasting the contact time (a felt beater 3-6 ms, a stick 0.5-1.5 ms; longer = darker by itself), sounded as its thud, a short knock it rings and a little grain only while the two touch — the alternative to the exciter's sub-millisecond mallet tick, which is heard as a digital click where nothing masks it | kick (Boom) |
-| `HumanTouch` | `voice_layers.h` | per-strike jitter, as a player's: `roll()` draws a velocity factor, a level factor (dB) and a hit-position offset, triangular in the family's ranges; one generator per engine (not per voice: alike seeds repeat), never reset, zero state seeds itself (keeps a synth object in `.bss`) | world |
+| `HumanTouch` | `voice_layers.h` | per-strike jitter, as a player's: `roll()` draws a velocity factor, a level factor (dB) and a hit-position offset, triangular in `kTouchVel` (±6 %), `kTouchGainDb` (±0.6 dB) and `kTouchHit` (±0.05), BrcWorld's ranges, which it had before every family did; one generator per engine (not per voice: alike seeds repeat), never reset, zero state seeds itself (keeps a synth object in `.bss`) | kernel, cymbal, noise; library (every modal unit, through `ModalSynth::feel`) |
+| `StrikeFeel`, `strike_feel`, `accent_amount` | `voice_layers.h` | one strike's feel from its velocity: the touch, then the accent — past `kAccentFrom` (0.8: MIDI 102 and up) a hard hit gains up to +6 dB (growing as the square of the way to 1), a brighter Tone for that voice's ring (`kAccentTone`; the kernel's Tone is the unit's, so its accent fades over 0.5 s) and the master's attack drive (`MasterStage::accent`); below it only the touch varies a stroke | all twelve (`StrikeFeel`); kernel, cymbal, noise (`strike_feel`); library |
+| `RollClock` | `voice_layers.h` | which strokes are a ratchet's: the same note again inside `kRollGlueSec` (100 ms) of the last; the engine then glues the stroke (`MasterStage::accent(kRollGlue, kRollClip)`) so the limiter does not cut the ring at every stroke | cymbal, noise; library (`ModalSynth`) |
+| `carry_ring(bank, old, old_scale, new_scale)`, `carry_boom` | `modal_bank.h`, `voice_layers.h` | a restroke on a ringing voice keeps its ring: each mode's (or the boom's) amplitude becomes the energy sum of `kStrikeKeep` (0.7) of what rang and the new strike, at the phase they sum to — a roll grows by at most +2.9 dB, never to the coherent pile-up | library (`ModalSynth::finish_strike`) |
+| `VoiceBase::hand_over(dec)` | `voice_base.h` | the copy of a restruck voice that plays on in a free slot, fading out linearly as the exact complement of the new stroke's onset ramp, so the mallet's raw impulse never passes and the ring never dips | library (`ModalSynth::strike_voice`) |
 | `Punch`, `punch_amount` | `voice_layers.h` | the Punch knob's transient shaper: a gain curve from the strike — up, the attack passes and the body drops after it (never a boost: the master limiter would take it back); down, a softened attack; off at 0 (every voice has one in `VoiceBase`) | all twelve |
 | `model_name`, `model_noise_band_mix`, the Model enum | `models.h` | the Model knob | noise, lippa, pizzico; library |
 | `ModalPresetConfig`, `ModalBank` | `modal_bank.h` | a preset's calibrated bank; the bank itself (NEON path) | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
@@ -169,8 +177,17 @@ unit.
 | `live_voices`, `fade_out_oldest`, `VoiceBase::age` | `voice_base.h` | the voice budget across a ring-over: voices ringing and not fading; the oldest of them out with the preset-change fade | library (`ModalSynth`), noise, cymbal |
 
 `ModalSynth` also hands its units these building blocks for their `NoteOn`:
-`strike_velocity`, `allocate_voice`, `shape_exciter`, `modal_knobs`,
-`strike_modal_bank` and `load_modal_bank`.
+`strike_velocity`, `allocate_voice`, `strike_voice`, `feel`, `touch_bank`,
+`finish_strike`, `carrying`, `shape_exciter`, `modal_knobs`,
+`strike_modal_bank` and `load_modal_bank`.  `strike_voice(note, join,
+fuse_before)` picks the voice: with `join` (a family that is one drum per
+note: kick, tom, snare, Cordiera's heads) a stroke on the note still ringing
+joins its ring at any age; without it (bars, plates, strings, World) the
+next voice in Poly is struck, joining only when that voice rings the same
+note.  A joined voice's ring is carried by `finish_strike` (`carry_ring`,
+`carry_boom`) and its copy hands over in a free slot; a unit whose voice
+owns a delay line cuts it off the copy (`hand_over_lines`: BrcLippa,
+BrcPizzico, BrcCordiera, BrcWorld).
 
 ### The original's support headers
 

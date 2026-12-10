@@ -44,6 +44,23 @@ README.md has the engines, the knobs, the voicing and the credits.
 - **Nothing shared between units** (`kPresetNames`, `s_wire_lines` at
   namespace scope, `static`), **no user-defined constructors**, **per-sample
   code `force_inline`**.
+- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
+  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  A stroke on the note still ringing joins its ring at
+  any age (`strike_voice(note, true, …)`): each mode keeps 0.7 of what rang,
+  summed by energy with the new strike, and the old voice hands over in a free
+  slot, fading as the new stroke's onset ramps in (no dip, no raw mallet
+  impulse). Berimbau, a string, takes the next voice instead
+  (`strike_voice(note, false, 0)`).  The wire's line is cut off the hand-over
+  copy (`hand_over_lines`). A stroke on the same note within 100 ms is a
+  ratchet's: it glues (the same soft clip, at a 2.0 ceiling), so the limiter
+  does not cut the ring at every stroke. Check a change to it against the last
+  commit (build `equiv_driver.cpp` both ways, play one script through both);
+  `-DBRC_PLAY_AS_BEFORE` turns it all off.
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -64,7 +81,7 @@ README.md has the engines, the knobs, the voicing and the credits.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23172 · .rodata 2652 · .data.rel.ro 76 · .data 4 · .bss 36048).
+  (shipped: .text 30776 · .rodata 2668 · .data.rel.ro 108 · .data 4 · .bss 72416).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 1072.1 ARM instructions per rendered frame).
 - Knobs: `../../tools/brachetti_equiv/knob_liveness.py cordiera`.
