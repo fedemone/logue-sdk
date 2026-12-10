@@ -1178,10 +1178,17 @@ static void test_channels_are_balanced() {
 }
 
 // Hall routing (PILL=5, the cinema preset): the early reflections are there —
-// a large share of the first 100 ms after the pre-delay — and they differ
-// between the two sides (the same reflections in both would sum to a comb,
-// which is heard as flanging); a stage left idle and entered again starts
-// from silence rather than replaying what it last heard.
+// they fill the first 40 ms after the pre-delay, before the network's first
+// echo (its channel 0 line, 42 ms), where PILL=3 has nothing yet — and the
+// first 100 ms differ between the two sides (the same reflections in both
+// would sum to a comb, which is heard as flanging; the network's first echo
+// is the same in both speakers unless the hall's output all-passes part it);
+// a stage left idle and entered again starts from silence rather than
+// replaying what it last heard.
+//
+// The reflections' share was once taken against the whole 3 s render (54 %
+// in the first 100 ms); that measured how short the tail was as much as how
+// loud the reflections were, and cinema's tail is meant to carry the hit now.
 static void test_hall_reflections() {
     printf("\n[hall] PILL=5 adds decorrelated early reflections\n");
     char buf[160];
@@ -1189,23 +1196,26 @@ static void test_hall_reflections() {
         int ovr[k_total]; allDefaults(ovr);
         Render r = render(k_cinema, ovr, 3.0f, false);
         const int hit = (int)(0.05f * SR) + (int)(k_presets[k_cinema][k_pre_delay] * 0.001f * SR);
-        double early = 0, all = 0, lr = 0, ll = 0, rr = 0;
-        for (int i = hit; i < (int)r.L.size(); i++) {
-            const double e = (double)r.L[i] * r.L[i] + (double)r.R[i] * r.R[i];
-            all += e;
-            if (i < hit + (int)(0.1f * SR)) {
-                early += e;
-                lr += (double)r.L[i] * r.R[i]; ll += (double)r.L[i] * r.L[i]; rr += (double)r.R[i] * r.R[i];
-            }
-        }
-        const double share = early / (all + 1e-30), corr = lr / sqrt(ll * rr + 1e-30);
-        snprintf(buf, sizeof(buf), "(%.0f%% of the energy in the first 100 ms)", 100.0 * share);
-        check(share > 0.3, "the reflections carry the first 100 ms", buf);
-        snprintf(buf, sizeof(buf), "(L/R correlation over the first 100 ms: %.2f)", corr);
-        check(fabs(corr) < 0.5, "the reflections differ between the sides", buf);
-
         int off[k_total]; allDefaults(off); off[k_pill] = k_pillar_full;
         Render f = render(k_cinema, off, 3.0f, false);
+
+        const int first = hit + (int)(0.04f * SR), early = hit + (int)(0.1f * SR);
+        double e40 = 0, e100 = 0, f40 = 0, f100 = 0, lr = 0, ll = 0, rr = 0;
+        for (int i = hit; i < early; i++) {
+            const double e = (double)r.L[i] * r.L[i] + (double)r.R[i] * r.R[i];
+            const double g = (double)f.L[i] * f.L[i] + (double)f.R[i] * f.R[i];
+            e100 += e; f100 += g;
+            if (i < first) { e40 += e; f40 += g; }
+            lr += (double)r.L[i] * r.R[i]; ll += (double)r.L[i] * r.L[i]; rr += (double)r.R[i] * r.R[i];
+        }
+        const double share = e40 / (e100 + 1e-30), bare = f40 / (f100 + 1e-30);
+        const double corr = lr / sqrt(ll * rr + 1e-30);
+        snprintf(buf, sizeof(buf), "(%.0f%% of the first 100 ms in its first 40, %.0f%% on PILL=3)",
+                 100.0 * share, 100.0 * bare);
+        check(share > 0.1 && bare < 0.01, "the reflections come before the tail's first echo", buf);
+        snprintf(buf, sizeof(buf), "(L/R correlation over the first 100 ms: %.2f)", corr);
+        check(fabs(corr) < 0.5, "the first 100 ms differ between the sides", buf);
+
         double diff = 0, ref = 0;
         for (int i = 0; i < (int)f.L.size(); i++) { diff += fabs(f.L[i] - r.L[i]); ref += fabs(r.L[i]); }
         snprintf(buf, sizeof(buf), "(PILL=3 vs 5 on cinema: %.0f%% of the output differs)", 100.0 * diff / (ref + 1e-30));

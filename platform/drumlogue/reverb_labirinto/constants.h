@@ -112,16 +112,22 @@ enum pillar_t : int {
 #define HALL_ER_TAPS  16
 #define HALL_AP_SIZE  1024              // each diffuser's line (the longest is 611 samples)
 #define HALL_AP_MASK  (HALL_AP_SIZE - 1)
-#define HALL_AP_COUNT 8                 // 2 per side on the reflections, 4 on the tail's input
+#define HALL_AP_COUNT 12                // 2 per side on the reflections, 4 on the tail's input,
+                                        // 2 per side on the tail's output
 // The reflections' level against the tail, and their air absorption
-// (1 - e^(-2 pi 5500 / 48000)).
-#define HALL_ER_LEVEL (0.8f)
-// cinema's wet trim (its colour is wood's, but its level is its own).
-#define CINEMA_MAKEUP (3.5f)
+// (1 - e^(-2 pi 5500 / 48000)).  0.6: the reflections fuse the hit into the
+// room, the tail carries it (0.8 put the reflections ahead, a hall heard
+// from the front row).
+#define HALL_ER_LEVEL (0.6f)
+// cinema's wet trim (its colour is wood's, but its level is its own): puts its
+// peak on a hit where the other presets' are (the level check in the tests).
+#define CINEMA_MAKEUP (2.5f)
 #define HALL_ER_LP    (0.51324f)
 // How the network's input is made in hall routing: the source, and the
-// reflections (which is what makes the tail bloom).
-#define HALL_SRC_SEND (0.6f)
-#define HALL_ER_SEND  (0.25f)
+// reflections (which is what makes the tail bloom).  Fed this hot, the tail
+// fills the gaps between the hits and glues them into one performance
+// (0.6 / 0.25 left them standing apart, the hall far behind them).
+#define HALL_SRC_SEND (1.2f)
+#define HALL_ER_SEND  (0.9f)
 // Below this the hall blend counts as off and the stage does not run.
 #define HALL_BLEND_OFF (0.0001f)

@@ -127,9 +127,21 @@ static const float k_hall_er_gain_r[HALL_ER_TAPS] = {
     0.27278f, 0.19673f, 0.14143f, 0.14783f, 0.15387f, 0.12197f, 0.06836f, 0.05342f};
 // The diffusers: 2.9 / 4.3 ms (left), 3.3 / 4.9 ms (right), then 4.77, 3.59,
 // 12.73 and 9.31 ms in series on the tail's input (Dattorro's input
-// diffusion lengths, with his 0.75 / 0.625 gains).
-static const uint32_t k_hall_ap_delay[HALL_AP_COUNT] = {139, 206, 158, 235, 229, 172, 611, 447};
-static const float    k_hall_ap_gain[HALL_AP_COUNT]  = {0.6f, 0.6f, 0.6f, 0.6f, 0.75f, 0.75f, 0.625f, 0.625f};
+// diffusion lengths, with his 0.75 / 0.625 gains), then 5.5 / 8.3 ms (left)
+// and 6.5 / 9.5 ms (right) on the tail's output.
+//
+// Why the output needs its own: the network's taps sum each bank after the
+// Hadamard, and the one injected channel whose column reaches either output on
+// the first pass (channel 0) reaches both alike, so the tail's first echo,
+// 42 ms after its input, is the same in both speakers — 0.89 L/R correlation
+// over 40-100 ms on a stick click, a centred slap the drums sit on.  Fed as
+// hot as cinema feeds it, that echo is as loud as the reflections.  Two
+// all-passes a side, different on each, take it to 0.2 and below, and the
+// tail after it from -0.3..-0.5 (in anti-phase) to about 0.
+static const uint32_t k_hall_ap_delay[HALL_AP_COUNT] = {139, 206, 158, 235, 229, 172, 611, 447,
+                                                        263, 397, 311, 457};
+static const float    k_hall_ap_gain[HALL_AP_COUNT]  = {0.6f, 0.6f, 0.6f, 0.6f, 0.75f, 0.75f, 0.625f, 0.625f,
+                                                        0.6f, 0.6f, 0.6f, 0.6f};
 static_assert(4325 < HALL_ER_SIZE && 611 < HALL_AP_SIZE, "hall lines too short for their taps");
 
 static_assert(PINGPONG_MAX_MS * 0.001f * PINGPONG_MAX_SPREAD * 48000.0f + 64.0f
@@ -206,7 +218,7 @@ static const int32_t k_presets[k_preset_number][k_total] = {
     // 5: cinema  - a scoring stage for drums (hall routing, PILL=5): 3 s mid,
     //    lows x1.3 and highs x0.41 either side of 900 Hz, the wood colour's
     //    gentle low-pass (~7 kHz here), 22 ms pre-delay, early reflections
-    {k_cinema,    68,  80,    1,   90,  140,   50,    5,    0,   22,  10,  180,    0},
+    {k_cinema,    82,  80,   20,   90,  140,   50,    5,    0,   22,  10,  180,    0},
 };
 
 // ============================================================================
@@ -1244,8 +1256,12 @@ public:
         while (samplesProcessed < numSamples) {
             const int remaining = numSamples - samplesProcessed;
             if (remaining >= NEON_LANES) {
-                process4Samples(inL + samplesProcessed, inR + samplesProcessed,
-                                outL + samplesProcessed, outR + samplesProcessed);
+                if (hallBlend > HALL_BLEND_OFF)
+                    process4Samples<true>(inL + samplesProcessed, inR + samplesProcessed,
+                                          outL + samplesProcessed, outR + samplesProcessed);
+                else
+                    process4Samples<false>(inL + samplesProcessed, inR + samplesProcessed,
+                                           outL + samplesProcessed, outR + samplesProcessed);
                 samplesProcessed += NEON_LANES;
             } else {
                 processPartial(inL + samplesProcessed, inR + samplesProcessed,
@@ -1995,6 +2011,14 @@ private:
     /* Main Processing Loop */
     /*===========================================================================*/
 
+    // Compiled twice: with the hall stage (kHall, PILL = 5 or fading to or
+    // from it) and without.  One function with the stage's two calls in it
+    // cost the five presets that never take them 1 % — the calls alone change
+    // how the rest of the function keeps its registers — and the copy without
+    // them is what those presets ran before the stage existed.  The caller
+    // picks on hallBlend; see hallOn below for the one block where that
+    // differs from what this function would have picked.
+    template <bool kHall>
     void process4Samples(const float* inL, const float* inR,
                          float* outL, float* outR) {
 
@@ -2094,9 +2118,13 @@ private:
 
         // Hall routing (PILL=5): the reflections, and what feeds the network.
         // Off (hallBlend 0) the network is fed delayedMono exactly as before.
+        // The caller chose the instantiation on hallBlend before this block's
+        // wake-up check, which can snap hallBlend (snapGains): a PILL change
+        // made while the unit sat silent then takes effect one block (four
+        // samples) later than the snap, which nothing can hear.
         float32x4_t netIn = delayedMono;
         float32x4_t hallL = vdupq_n_f32(0.0f), hallR = vdupq_n_f32(0.0f);
-        const bool hallOn = (hallBlend > HALL_BLEND_OFF);
+        const bool hallOn = kHall;
         if (hallOn) processHall4(delayedMono, netIn, hallL, hallR);
         else        hallRunning = false;
 
@@ -2381,10 +2409,12 @@ private:
         wetL = vmulq_f32(wetL, mk);
         wetR = vmulq_f32(wetR, mk);
 
-        // The hall's reflections, after WIDE: they are decorrelated already.
+        // Hall routing: the tail decorrelated a side, and the reflections,
+        // after WIDE (they are decorrelated already).
         if (hallOn) {
-            wetL = vaddq_f32(wetL, hallL);
-            wetR = vaddq_f32(wetR, hallR);
+            const float32x4x2_t o = hallOutput4(wetL, wetR, hallL, hallR);
+            wetL = o.val[0];
+            wetR = o.val[1];
         }
 
         // Output ceiling. This is a send effect: whatever the user does to TIME
@@ -2452,8 +2482,10 @@ private:
      * gets what the network is fed (crossfaded from p by hallBlend), and erL /
      * erR the reflections, already at their output level × hallBlend.
      *
-     * Out of line on purpose: inlined, it made process4Samples bigger for
-     * every preset, and the five that never run it paid 1-3 % for the space.
+     * Only the hall copy of process4Samples calls it.  It was put out of line
+     * when there was one copy (inlined, the five presets that never run it
+     * paid 1-3 % for the space); inlined into the hall copy it would save
+     * cinema 0.4 %, so it stays as it is.
      *
      * A stage that sat idle holds whatever it heard when it stopped — maybe
      * seconds ago — so it starts from silence whenever it starts again.
@@ -2502,6 +2534,33 @@ private:
         erR = vmulq_n_f32(eR, h * HALL_ER_LEVEL);
     }
 
+    /**
+     * The hall's output, after WIDE and the makeup: the tail through two
+     * all-passes a side (see k_hall_ap_delay for why), then the reflections
+     * added.  Runs after processHall4 in the same block, so it writes its
+     * lines at the position that one did; out of line like that one.
+     *
+     * The crossfade over a PILL change is on the all-passes' input, not their
+     * output: the stage starts with empty lines under a tail that is already
+     * ringing, and each line's first sample comes back out a whole delay
+     * later.  Faded at the output, that return is a step of the tail's full
+     * level times hallBlend by then (22 % of level entering PILL 5 on the click
+     * test); faded at the input, it returns at the level hallBlend had when it
+     * went in, which is about nothing.
+     */
+    __attribute__((noinline))
+    float32x4x2_t hallOutput4(float32x4_t wetL, float32x4_t wetR, float32x4_t erL, float32x4_t erR) {
+        const uint32_t w = hallPos - NEON_LANES;
+        const float h = hallBlend;
+        const float32x4_t xL = vmulq_n_f32(wetL, h), xR = vmulq_n_f32(wetR, h);
+        const float32x4_t dL = hallAllpass4(9, hallAllpass4(8, xL, w), w);
+        const float32x4_t dR = hallAllpass4(11, hallAllpass4(10, xR, w), w);
+        float32x4x2_t o;
+        o.val[0] = vaddq_f32(vaddq_f32(vsubq_f32(wetL, xL), dL), erL);
+        o.val[1] = vaddq_f32(vaddq_f32(vsubq_f32(wetR, xR), dR), erR);
+        return o;
+    }
+
     /*===========================================================================*/
     /* Remainder frames                                                          */
     /*===========================================================================*/
@@ -2534,7 +2593,8 @@ private:
         const int pdp0 = preDelayWritePos;
         const uint32_t hp0 = hallPos;
 
-        process4Samples(padL, padR, tmpL, tmpR);
+        if (hallBlend > HALL_BLEND_OFF) process4Samples<true>(padL, padR, tmpL, tmpR);
+        else                            process4Samples<false>(padL, padR, tmpL, tmpR);
 
         writePos = (wp0 + n) & BUFFER_MASK;
         // The hall's lines share one write counter; wind it back the same way
