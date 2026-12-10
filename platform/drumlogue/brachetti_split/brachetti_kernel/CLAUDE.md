@@ -2,9 +2,9 @@
 
 `brachetti_kernel` (`BrcKernel` on the drumlogue) is one of the eight per-
 family units split out of the 40-preset original `brachetti` unit (now on the `original_brachetti` branch).  It holds Timpani
-and Taiko on the dense coupled-resonator drum kernel, four presets added
-after the split (Odaiko and GrCassa on the same tables, FlrTom and Tenor on
-tables measured from tom recordings), and nothing else.
+and Taiko on the dense coupled-resonator drum kernel, five presets added
+after the split (Odaiko and GrCassa on the same tables, FlrTom, Tenor and
+DkTenor on tables measured from tom recordings), and nothing else.
 README.md lists the presets and what every knob does.
 
 ## Before changing anything
@@ -81,7 +81,7 @@ README.md lists the presets and what every knob does.
   (`modal_drum_kernel.h`, tables in `modal_drum_data.h`) with its own master
   stage.  NoteOff, GateOff, AllNoteOff and PitchBend do nothing — the kettles
   ring out under their measured decays; Reset / Suspend silence them.
-- **The added presets (2-5)**, Odaiko, GrCassa, FlrTom and Tenor, have no
+- **The added presets (2-6)**, Odaiko, GrCassa, FlrTom, Tenor and DkTenor, have no
   counterpart in the original: `run_equiv.sh` names them and compares the
   other two.  Each has a recipe of its own in `presets.h`; check a change to
   them against themselves (build `equiv_driver.cpp` against the last commit
@@ -97,6 +97,12 @@ README.md lists the presets and what every knob does.
   modes carry a measured polarity (negative `amp`), so anything reading a
   mode's level takes `fabsf(amp)`.  The strike glide is per recipe
   (`glide_amount`, `glide_decay`): the other four keep 0.10 and 45/s.
+  DkTenor plays FlrTom's table.  Both ring only its first 36 modes and let
+  the noise wedge play the band above (the higher modes rang as steady
+  tones, the "synth" ring); `glide_damp`, `amp_tilt` and `material_hz` are
+  recipe fields whose 0 / 0 / 700 leave the other presets exactly as they
+  were.  FlrTom's wedge and `glide_damp` were fitted against the recording
+  band by band (README): refit if you change either.
 - Only one kettle runs a full bank at a time (the aggregate cost bound in
   `modal_drum_kernel.h`): two full banks measured ~110 µs/block, about twice
   what is known to run on the drumlogue.
@@ -104,7 +110,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 12988 · .rodata 60336 · .data.rel.ro 512 · .data 4 · .bss 31200;
+  (shipped: .text 13200 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31200;
   FlrTom's and Tenor's knocks are 27 KB of it).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this

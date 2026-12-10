@@ -982,8 +982,11 @@ struct ModalDrumRecipe {
     float root_note;       // MIDI note of the drum's dominant sustained partial (= shipped preset Note; Timpani 165.5 Hz -> E3/52)
     float glide_amount;    // strike pitch glide: every mode starts this much sharp per unit velocity ...
     float glide_decay;     // ... and settles at this rate (1/s; 1/tau)
+    float glide_damp;      // extra decay rate (1/s) per unit of glide: the head loses energy fastest while the strike still stretches it (0 = none)
+    float amp_tilt;        // mode levels x 2^(-amp_tilt x octaves above mode 0): a darker drum (0 = the table's own balance)
+    float material_hz;     // Mterl tilts the decay of the modes above this (Hz, the table's own frequency)
 };
 
-static const ModalDrumRecipe kTimpaniRecipe = { kTimpaniModes, 280, kTimpaniTransient48, 3360, 0.14f, 0.45f, 1.0f, 4.0f, 0.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 52.0f, 0.10f, 45.0f };
+static const ModalDrumRecipe kTimpaniRecipe = { kTimpaniModes, 280, kTimpaniTransient48, 3360, 0.14f, 0.45f, 1.0f, 4.0f, 0.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 52.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f };
 
-static const ModalDrumRecipe kTaikoRecipe   = { kTaikoModes, 71, kTaikoTransient48, 3360, 0.11f, 0.30f, 10.0f, 16.0f, 0.12f, 0.18f, 2.8f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f, 0.10f, 45.0f };
+static const ModalDrumRecipe kTaikoRecipe   = { kTaikoModes, 71, kTaikoTransient48, 3360, 0.11f, 0.30f, 10.0f, 16.0f, 0.12f, 0.18f, 2.8f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f };

@@ -4,8 +4,8 @@
 stroke into the tables [BrcKernel](../../brachetti_split/brachetti_kernel/README.md)
 plays: a bank of two-pole resonators (frequency, level and decay rate per
 mode), the recorded "knock" the resonators do not supply, and the gains that
-balance the two.  It made `modal_drum_data_toms.h`, behind the `FlrTom` and
-`Tenor` presets.  Timpani's and Taiko's tables (`modal_drum_data.h`) came from
+balance the two.  It made `modal_drum_data_toms.h`, behind the `FlrTom`,
+`Tenor` and `DkTenor` presets.  Timpani's and Taiko's tables (`modal_drum_data.h`) came from
 an earlier pipeline that is not in this repository.
 
 Needs Python 3 with numpy and scipy.
@@ -97,3 +97,14 @@ A preset's recipe in `presets.h` takes the table's root note, glide and
 gains.  The gains are then scaled together until a velocity-127 strike at the
 preset's root peaks at ~0.95, like the other presets; `out_gain` is 0.961 as
 for Timpani.  The family's checks are in its `CLAUDE.md`.
+
+A recipe need not play the whole table.  The fill, and measured modes high up
+where a tom's spectrum is really a noise-like wash, ring as steady separate
+tones that sound synthetic: FlrTom and DkTenor play only `LowTom`'s first 36
+modes (to 610 Hz) and let the kernel's noise wedge play the band above.  The
+recipe's other fields shape what the table gives: `glide_damp` (an extra
+decay while the strike still stretches the head), `amp_tilt` (the modes
+tilted down per octave: DkTenor's darker drum) and `material_hz` (where
+`Mterl` starts acting: below a short table's top mode).  FlrTom's wedge and
+`glide_damp` were fitted against the recording itself, band by band
+(BrcKernel's README).

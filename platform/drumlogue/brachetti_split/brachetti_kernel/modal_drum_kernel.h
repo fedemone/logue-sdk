@@ -463,15 +463,32 @@ private:
 
     // The strike's pitch glide, retuned once per block (trig out of the inner
     // loop).  Once settled, snap to exact tuning and stop.
+    //
+    // With the recipe's glide_damp, every mode also decays faster while the
+    // head is stretched: glide_damp x glide (1/s) on top of its own rate, so
+    // the extra loss follows the glide and ends with it (the last call puts
+    // the poles back exactly as derived).  A recipe at 0 skips it entirely.
     void GlideRetune(Voice& vc) {
         if (vc.glide_idle) return;
         const float gm = vc.ratio * (1.0f + vc.glide_state);
-        for (int m = 0; m < m_num_modes_padded; ++m) {
-            const float th = m_base_theta[m] * gm;
-            const float rr = (m >= m_skeleton_padded) ? (m_base_r[m] * vc.fill_damp) : m_base_r[m];
-            vc.a1[m] = (th < kThetaMax) ? 2.0f * rr * cosf(th) : 0.0f;
+        const bool settled = (vc.glide_state < 1e-5f);
+        if (m_recipe->glide_damp > 0.0f) {
+            const float extra = settled ? 1.0f : expf(-m_recipe->glide_damp * vc.glide_state / m_sr);
+            for (int m = 0; m < m_num_modes_padded; ++m) {
+                const float th = m_base_theta[m] * gm;
+                float rr = (m >= m_skeleton_padded) ? (m_base_r[m] * vc.fill_damp) : m_base_r[m];
+                rr *= extra;
+                vc.a1[m] = (th < kThetaMax) ? 2.0f * rr * cosf(th) : 0.0f;
+                vc.a2[m] = rr * rr;
+            }
+        } else {
+            for (int m = 0; m < m_num_modes_padded; ++m) {
+                const float th = m_base_theta[m] * gm;
+                const float rr = (m >= m_skeleton_padded) ? (m_base_r[m] * vc.fill_damp) : m_base_r[m];
+                vc.a1[m] = (th < kThetaMax) ? 2.0f * rr * cosf(th) : 0.0f;
+            }
         }
-        if (vc.glide_state < 1e-5f) vc.glide_idle = true;
+        if (settled) vc.glide_idle = true;
     }
 
     // One kettle for one block, added into mono[]; returns its peak.
@@ -672,15 +689,19 @@ private:
             float freq  = r.modes[m].freq;
             float amp   = r.modes[m].amp;
             float decay = r.modes[m].decay * r.decay_scale;
+            // The recipe's tilt, on the table's own frequencies (before the
+            // Inharm stretch, so that knob moves pitches, not levels).
+            if (r.amp_tilt != 0.0f && freq > f0) amp *= exp2f(-r.amp_tilt * log2f(freq / f0));
 
             // Inharm stretch: spread modes away from the fundamental.
             if (m_mods.stretch != 0.0f && freq > f0) {
                 freq *= exp2f(m_mods.stretch * log2f(freq / f0) * 0.25f);
             }
             // Mterl tilt: brighter material rings its HF longer (tilt > 0
-            // divides HF decay), darker chokes it.
-            if (m_mods.hf_decay_tilt != 0.0f && freq > 700.0f) {
-                float oct = log2f(freq * (1.0f / 700.0f));
+            // divides HF decay), darker chokes it, above the recipe's corner
+            // (700 Hz; FlrTom's and DkTenor's modes stop at 610 Hz).
+            if (m_mods.hf_decay_tilt != 0.0f && freq > r.material_hz) {
+                float oct = log2f(freq * (1.0f / r.material_hz));
                 decay *= exp2f(-m_mods.hf_decay_tilt * oct);
             }
             // Dkay/Rel: T60 multiplier = decay-rate divisor.

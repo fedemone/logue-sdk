@@ -54,7 +54,8 @@ enum Preset : uint8_t {
     k_GranCassa,        // 3  added: concert bass drum, Timpani's modes 16 semitones down under a felt beater
     k_FloorTom,         // 4  added: floor tom, measured from a loose-headed tom recording
     k_Tenor,            // 5  added: tenor drum, measured from a tight-headed tom recording
-    kNumPresets         // 6  count
+    k_DarkTenor,        // 6  added: a darker tenor drum with more boom, on the floor tom's measured drum
+    kNumPresets         // 7  count
 };
 
 // What the Program knob shows: this family's own preset names, in this unit's
@@ -71,6 +72,7 @@ static const char* const kPresetNames[] = {
     "GrCassa",  // added: cinematic low drum
     "FlrTom",   // added: cinematic floor tom
     "Tenor",    // added: cinematic tenor drum
+    "DkTenor",  // added: cinematic tenor drum, darker, with more boom
 };
 static_assert(sizeof(kPresetNames) / sizeof(kPresetNames[0]) == kNumPresets, "one name per preset");
 
@@ -100,7 +102,8 @@ static constexpr int16_t kPresetKnobs[kNumPresets][k_lastParamIndex] = {
     {   2,  34,   0,   1,   0,1999,  71,   5, 300,  40,   0,   0,   1, 160,  15,  10,  30,   0,  18,   0,  45, 600},   // 2: Odaiko
     {   3,  36,   0,   1,   0,1999,  71,   4, 200,  20,   0,  40,   2, 170,  18,   5,  20,   1,  18,   0,  20, 200},   // 3: GrCassa
     {   4,  41,   0,   1,   0,1999,  71,   4, 300,  40,   0,  40,   2, 140,  15,  10,  30,   0,  16,   0,   1, 380},   // 4: FlrTom
-    {   5,  50,   0,   1,   0,1999,  71,   4, 350,  35,   0,  40,   2, 100,  15,  10,  30,   0,  14,   0,   1, 380}    // 5: Tenor
+    {   5,  50,   0,   1,   0,1999,  71,   4, 350,  35,   0,  40,   2, 100,  15,  10,  30,   0,  14,   0,   1, 380},   // 5: Tenor
+    {   6,  48,   0,   1,   0,1999,  71,   4, 300,  40,   0,  40,   2, 140,  15,  10,  30,   0,  16,   0,   1, 380}    // 6: DkTenor
 };
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
@@ -157,21 +160,40 @@ static const brc::HostKnob kHostKnobs[] = {
 // glide and the balance of the two gains.  root_note is the pitch the main
 // partial settles at; the gains are the measured ones scaled together so a
 // velocity-127 strike at the preset's root peaks at ~0.95.  No bloom (the
-// measured knock is the attack) and no noise wedge (NzMix adds one, as on
-// Timpani).
+// measured knock is the attack).
 //  * FlrTom (root 41, F2, 87 Hz): a loose-headed tom (Tom2-004-CloseRoom,
 //    settling at 121.6 Hz) 5.7 semitones down.  Its pitch drops 65 % over
-//    ~82 ms at full velocity, as measured: the floor tom's "boww".
+//    ~82 ms at full velocity, as measured: the floor tom's "boww".  Only the
+//    table's first 36 modes (to 610 Hz) ring: above that a mode rings as a
+//    steady tone where the recording has a noise-like wash, so the noise
+//    wedge plays it instead (bright to dark over ~1 s).  glide_damp 8.5: the
+//    head loses energy fastest while it is still stretched.  The wedge and
+//    glide_damp were fitted to the recording band by band (four bands,
+//    eight windows from 0 to 1.5 s: mean gap 1.5 dB, 3.2 with the whole
+//    table and no wedge).  material_hz 250: Mterl tilts the modes above
+//    250 Hz, since none rings above 610 (700 on the others).
 //  * Tenor (root 50, D3, 147 Hz): a tight-headed tom (Tom1-001-CloseRoom,
 //    233 Hz) 8 semitones down: a bigger shell, little glide (10 %), a
-//    bright stick attack.  Its attack peak depends on the pitch (the knock
-//    and the modes add or cancel): at the root they partly cancel, so its
-//    gains are higher, and the kernel's limiter shaves the attack at other
-//    pitches (by up to ~8 dB at Pitch +9).
-static const ModalDrumRecipe kOdaikoRecipe    = { kTaikoModes,    71, kTaikoTransient48,   3360, 0.11f, 0.36f,  2.5f, 28.0f, 0.12f, 0.10f, 1.6f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f, 0.10f, 45.0f };
-static const ModalDrumRecipe kGranCassaRecipe = { kTimpaniModes, 100, kTimpaniTransient48, 3360, 0.14f, 0.15f,  1.0f, 12.0f, 0.00f, 0.04f, 1.5f, 0.150000f, 0.007352f, 2.0f, 0.961f, 52.0f, 0.10f, 45.0f };
-static const ModalDrumRecipe kFloorTomRecipe  = { kLowTomModes,   84, kLowTomTransient48,  3360, 0.13312f, 0.92514f, 1.0f, 0.0f, 1.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 46.73f, 0.650f, 12.16f };
-static const ModalDrumRecipe kTenorRecipe     = { kHighTomModes,  81, kHighTomTransient48, 3360, 0.10283f, 1.67699f, 1.0f, 0.0f, 1.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 58.00f, 0.100f, 8.48f };
+//    bright stick attack.  No noise wedge (NzMix adds one, as on Timpani).
+//    Its attack peak depends on the pitch (the knock and the modes add or
+//    cancel): at the root they partly cancel, so its gains are higher, and
+//    the kernel's limiter shaves the attack at other pitches (by up to ~8 dB
+//    at Pitch +9).
+//  * DkTenor (root 48, C3, 131 Hz): the darker tenor drum with more boom.
+//    Tenor's own drum cannot give it (its main partial sits in a cluster of
+//    close modes that beat its low ring away in ~0.4 s), so it plays
+//    FlrTom's drum 1.3 semitones up from the recording, with less glide
+//    (30 %: a tighter head), the modes tilted down 9 dB per octave above
+//    the fundamental (amp_tilt 1.5), a quarter of the stick's knock and a
+//    darker wedge (material_hz 250, as FlrTom).  Against Tenor, over the
+//    first 300 ms and relative to the 150-600 Hz band: under 150 Hz +5 dB,
+//    0.6-2 kHz -20 dB, 2-8 kHz -15 dB; the low band rings ~2x longer
+//    (0.9 s to -30 dB, Tenor 0.43).
+static const ModalDrumRecipe kOdaikoRecipe    = { kTaikoModes,    71, kTaikoTransient48,   3360, 0.11f, 0.36f,  2.5f, 28.0f, 0.12f, 0.10f, 1.6f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f };
+static const ModalDrumRecipe kGranCassaRecipe = { kTimpaniModes, 100, kTimpaniTransient48, 3360, 0.14f, 0.15f,  1.0f, 12.0f, 0.00f, 0.04f, 1.5f, 0.150000f, 0.007352f, 2.0f, 0.961f, 52.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f };
+static const ModalDrumRecipe kFloorTomRecipe  = { kLowTomModes,   36, kLowTomTransient48,  3360, 0.13599f, 0.94509f, 1.0f, 0.0f, 1.00f, 0.12f, 6.6f, 0.63f, 0.05f, 0.56f, 0.961f, 46.73f, 0.650f, 12.16f, 8.5f, 0.0f, 250.0f };
+static const ModalDrumRecipe kTenorRecipe     = { kHighTomModes,  81, kHighTomTransient48, 3360, 0.10283f, 1.67699f, 1.0f, 0.0f, 1.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 58.00f, 0.100f, 8.48f, 0.0f, 0.0f, 700.0f };
+static const ModalDrumRecipe kDarkTenorRecipe = { kLowTomModes,   36, kLowTomTransient48,  3360, 0.31831f, 0.55305f, 1.0f, 0.0f, 1.00f, 0.12f, 6.6f, 0.35f, 0.05f, 0.56f, 0.961f, 46.73f, 0.300f, 12.16f, 8.5f, 1.5f, 250.0f };
 
 // The kernel recipe behind each preset: the approved standalone renders
 // (105_timp_wedge / 110_taiko_wedge; see modal_drum_data.h), then the added
@@ -182,5 +204,6 @@ static const ModalDrumRecipe* const kRecipes[kNumPresets] = {
     &kOdaikoRecipe,
     &kGranCassaRecipe,
     &kFloorTomRecipe,
-    &kTenorRecipe
+    &kTenorRecipe,
+    &kDarkTenorRecipe
 };
