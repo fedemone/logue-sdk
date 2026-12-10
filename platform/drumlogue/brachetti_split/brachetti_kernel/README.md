@@ -9,17 +9,18 @@ original unit stays as it is; see [Brachetti family](../../tools/brachetti_equiv
 for the whole set and the tools that check them.
 
 This unit holds Timpani and Taiko on the dense coupled-resonator drum kernel,
-and two cinematic low drums added after the split, Odaiko and GrCassa, built
-from the same measured tables.
+and four cinematic drums added after the split: Odaiko and GrCassa, built
+from the same measured tables, and FlrTom and Tenor, measured from tom
+recordings of their own.
 
 | | |
 |---|---|
 | Unit name on the drumlogue | `BrcKernel` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42724B6E` ('BrKn') |
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
-| Presets | 4 (2 from the original, 2 added) |
+| Presets | 6 (2 from the original, 4 added) |
 | Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 12904 · .rodata 31372 · .data.rel.ro 320 · .data 4 · .bss 31200 |
+| ARM size (cross-built, `arm_size.sh`) | .text 12988 · .rodata 60336 · .data.rel.ro 512 · .data 4 · .bss 31200 |
 
 ## Presets
 
@@ -29,10 +30,13 @@ from the same measured tables.
 | 1 | Taiko | 41 | taiko: the same kernel with a noise wedge for the broadband decay |
 | 2 | Odaiko | 34 | added — the great taiko of a trailer hit: Taiko's modes a fifth down (58 Hz), ringing ~2.5× longer (T60 ~3 s), a slower bloom, a heavier knock, a long dark air |
 | 3 | GrCassa | 36 | added — concert bass drum (gran cassa): Timpani's modes 16 semitones down (66 Hz) under a felt beater, with a dark rumble; its first 100 modes only (below) |
+| 4 | FlrTom | 41 | added — floor tom: a loose-headed tom measured from a recording, 5.7 semitones down (87 Hz); a big strike pitch drop (65 % over ~80 ms at full velocity), a stick attack |
+| 5 | Tenor | 50 | added — tenor drum: a tight-headed tom measured from a recording, 8 semitones down (147 Hz); little glide, a bright stick attack, a shorter ring than FlrTom |
 
-The two added presets have no counterpart in the original: each is a recipe
-of its own in `presets.h` (`kOdaikoRecipe`, `kGranCassaRecipe`) on the
-measured tables of the other two, transposed by its root column.  GrCassa
+The four added presets have no counterpart in the original: each is a recipe
+of its own in `presets.h`.  Odaiko and GrCassa (`kOdaikoRecipe`,
+`kGranCassaRecipe`) play the measured tables of the other two, transposed by
+their root column.  GrCassa
 plays only the first 100 of Timpani's 280 modes (the 56 measured ones, 99.8 %
 of the energy, and the fill up to 4.4 kHz): transposed down and under a felt
 beater the rest of the fill moved no octave band by 1 dB, and with all 280 a
@@ -41,6 +45,25 @@ Program change between GrCassa and Timpani put two full banks in play
 stopped the drumlogue's audio).  At 100 it costs what Taiko → Timpani does
 (~2,940 against ~2,840), and GrCassa struck twice ~940 against Timpani's
 ~2,080; Odaiko costs what Taiko does (~770).
+
+FlrTom and Tenor (`kFloorTomRecipe`, `kTenorRecipe`) play tables of their
+own, `modal_drum_data_toms.h`, measured from two tom recordings of the
+original's reference samples by
+[`tools/kernel_tables/kernel_table.py`](../../tools/kernel_tables/README.md):
+the modes up to 1.5 kHz with their levels, decays and polarity, a
+third-octave fill above them, the knock (the recording's first 70 ms less
+the modes) and the strike's pitch glide (84 and 81 resonators).  At the
+recording's own pitch each matches it within 2.5 dB (FlrTom) and 2.8 dB
+(Tenor) per third-octave band and time window (the median gap; the tool's
+README lists the known ones).  The glide is a recipe field
+(`glide_amount`, `glide_decay`) since they came: a loose tom bends far more
+than a kettle, and the other four keep the constants they had (0.10, 45/s).
+The gains put a velocity-127 strike at the root on ~0.95 like the others.
+Tenor's attack peak depends on the pitch, because its knock and its modes add
+or cancel: at the root they partly cancel, so the kernel's limiter takes up
+to ~8 dB off the attack at other pitches (at Pitch +9).  Struck twice each
+costs ~735 cycles per frame, and a Program change between either and any
+other preset at most ~2,780 (FlrTom → Timpani), under Taiko → Timpani.
 
 At the knob values each preset ships with, the original two render **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI
@@ -101,7 +124,7 @@ It never boosts the attack.  The unit ends in a peak limiter that already takes 
 
 ### Knob review
 
-Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani, which ships no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot is blank: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Gain` is drive re-anchored so the shipped value is transparent.
+Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani, FlrTom and Tenor, which ship no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot is blank: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Gain` is drive re-anchored so the shipped value is transparent.
 
 Measured with [`knob_liveness.py`](../../tools/brachetti_equiv/knob_liveness.py), which moves each knob to both ends on every preset and scores how much the sound changes.
 
@@ -141,6 +164,7 @@ cd ../../tools/brachetti_equiv && ./arm_equiv.sh ../../brachetti_split/brachetti
 | `presets.h` | the 20-knob layout, the presets and the kernel recipe behind each |
 | `modal_drum_kernel.h` | the drum: two kettles of up to 280 resonators, the knock, the noise wedge, the bloom, the pitch glide, mode retirement |
 | `modal_drum_data.h` | the measured mode tables and recorded transients (generated) |
+| `modal_drum_data_toms.h` | FlrTom's and Tenor's tables, generated by [`kernel_table.py`](../../tools/kernel_tables/README.md) |
 | `synth_engine.h` | the knobs → the kernel's modifiers, and the unit's own master stage |
 
 The parts every family unit shares — the knob helpers, the REFERENCE ANCHORS, the Velocity knob, note routing and the master stage (the kernel uses its knob half and runs its own limiter) — are in [`brachetti_common`](../../brachetti_common/), whose README has the rules for changing them.

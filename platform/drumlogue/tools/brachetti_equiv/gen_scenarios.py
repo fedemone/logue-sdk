@@ -88,11 +88,11 @@ def main():
         their_init = {p[0]: p[3] for p in parse_list(a.compare_with)[1]}
         boot = [(p[0], p[3]) for p in params
                 if p[0] != "Program" and their_init.get(alias.get(p[0], p[0]), p[3]) != p[3]]
-    else:
-        boot = []
         if own:
             sys.stderr.write("knobs of the family's own, left out of the comparison: %s\n"
                              % ", ".join(p[0] for p in own))
+    else:
+        boot = []
     knobs = [p for p in params if p[0] != "Program"]
     out = []
     cur = [None]

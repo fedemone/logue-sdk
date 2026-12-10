@@ -149,7 +149,7 @@ public:
             expf(-r.noise_decay / m_sr),
             expf(-r.noise_sweep_hz / m_sr),
             r.noise_level * m_mods.noise_mult + m_mods.noise_add,
-            expf(-kGlideDecay / m_sr),
+            expf(-r.glide_decay / m_sr),
         };
 
         for (int vi = 0; vi < kVoices; ++vi) {
@@ -176,8 +176,6 @@ private:
     static constexpr float kLimThr = 0.85f;
     static constexpr float kExcLenMin = 2.0f;    // samples (velocity-sharpened)
     static constexpr float kExcLenMax = 10.0f;
-    static constexpr float kGlideAmount = 0.10f; // strike pitch-glide depth
-    static constexpr float kGlideDecay  = 45.0f; // 1/s
     static constexpr float kThetaMax = 0.45f * 2.0f * kPi;   // keep poles < 0.45·sr
 
     // ── Mode retirement ────────────────────────────────────────────────────
@@ -390,8 +388,11 @@ private:
         vc.noise_env  = v;
         vc.noise_coef = m_noise_coef_hi_eff;
 
-        // Strike pitch glide (head tension): starts sharp, settles.
-        vc.glide_state = v * kGlideAmount;
+        // Strike pitch glide (head tension): starts sharp, settles.  How far
+        // and how fast is the drum's own (the recipe's): a loose tom bends a
+        // lot (FlrTom: 65 % at full velocity, tau 82 ms, measured), a kettle
+        // little.
+        vc.glide_state = v * r.glide_amount;
         vc.glide_idle = false;
 
         // The raised-cosine attack bloom (membrane-only swell to peak).
@@ -696,7 +697,9 @@ private:
             // however hard it was struck: P·r^n < eps  →  n = ln(eps/P)/ln(r).
             // Neither r nor amp depends on the kettle's transpose ratio (that
             // is the point of the base tables), so one schedule serves both.
-            const float peak = amp * kPeakPerAmp * m_recipe->exc_gain;
+            // |amp|: a measured table may give a mode its polarity (FlrTom,
+            // Tenor: a mode's sign at the strike and the listening point).
+            const float peak = fabsf(amp) * kPeakPerAmp * m_recipe->exc_gain;
             int n_die;
             if (peak <= kRetireEps) {
                 n_die = 0;                       // never audible in the first place
