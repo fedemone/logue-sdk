@@ -9,6 +9,7 @@
 //   env_mul           per-sample multiplier of a geometric envelope (exact expf)
 //   phase_inc         radians per sample of an oscillator at a frequency
 //   wrap_phase        keep a phase inside one turn
+//   as_written        a value the compiler may not regroup arithmetic through
 //   preset_column_in  compile-time check on a preset-table column
 //
 // The library is header-only C++14 (the drumlogue SDK builds units with
@@ -25,6 +26,20 @@
 namespace brc {
 
 inline float clampf(float x, float lo, float hi) { return fmaxf(lo, fminf(hi, x)); }
+
+// x, unchanged, but the compiler can no longer see what it was computed from,
+// so it cannot regroup the arithmetic around it.  Under -ffast-math GCC turns
+// a chain of multiplies (x^50 as x32·x16·x2) into __builtin_powi, and at -Os
+// that becomes a call to libgcc's __powisf2, a loop of ~21 instructions where
+// the seven multiplies as written are seven.  Costs no instruction.
+force_inline float as_written(float x) {
+#if defined(__arm__)
+    asm("" : "+t"(x));
+#elif defined(__x86_64__)
+    asm("" : "+x"(x));
+#endif
+    return x;
+}
 
 // A table value below `unset` means "not given": use the fallback.  (Voicing
 // tables leave a column 0 where the default applies.)

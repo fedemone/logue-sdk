@@ -54,6 +54,7 @@
 #endif
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 #if defined(__arm__) || defined(__aarch64__)
 #include <arm_neon.h>
 #endif
@@ -1022,6 +1023,9 @@ float sqrtsum2bett(const float dx, const float dy) {
 
 /** This the famous Fast inverse square root code from Quake III!
  * https://en.wikipedia.org/wiki/Fast_inverse_square_root
+ * One Newton step: up to 0.175 % low.  The bits are moved with memcpy into
+ * an int32_t: the original read them through a `long`, which is 8 bytes on a
+ * 64-bit host (undefined behaviour, garbage in host builds).
  */
 static inline __attribute__((optimize("Ofast"), always_inline))
 float Q_rsqrt( float number )
@@ -1031,20 +1035,233 @@ float Q_rsqrt( float number )
     number = 1.0e-9f;
   }
 
-	long i;
+	int32_t i;
 	float x2, y;
 	const float threehalfs = 1.5F;
 
 	x2 = number * 0.5F;
 	y  = number;
-	i  = * ( long * ) &y;                       // evil floating point bit level hacking
-	i  = 0x5f3759df - ( i >> 1 );               // what the fuck?
-	y  = * ( float * ) &i;
+	memcpy(&i, &y, sizeof(i));                  // the float's bits
+	i  = 0x5f3759df - ( i >> 1 );               // the exponent halved and negated
+	memcpy(&y, &i, sizeof(y));
 	y  = y * ( threehalfs - ( x2 * y * y ) );   // 1st iteration
 //	y  = y * ( threehalfs - ( x2 * y * y ) );   // 2nd iteration, this can be removed
 
 	return y;
 }
+
+/*===========================================================================*/
+/* Square root, inverse square root, reciprocal: NEON estimates.             */
+/*===========================================================================*/
+
+/**
+ * @name    NEON reciprocal / square-root estimates
+ *
+ * The Cortex-A7 has no vector divide or square root: VDIV.F32 and VSQRT.F32
+ * are scalar and take ~14 cycles each.  NEON's VRECPE / VRSQRTE give an
+ * 8-bit estimate in one instruction and VRECPS / VRSQRTS one Newton step
+ * each; after two steps, measured over every float in [1, 4) and 1e-30..1e30
+ * (tools/brachetti_equiv/float_math_test.cpp, under qemu-arm):
+ *   fast_recipf  worst 1.98 ulp, mean -0.040 ulp, the correctly rounded result 59 %
+ *   fast_rsqrtf  worst 2.20 ulp, mean -0.037 ulp, 62 %
+ *   fast_sqrtf   worst 1.98 ulp, mean -0.032 ulp, 61 %
+ * (a bias of a few hundredths of an ulp, low).  The four-lane versions give
+ * the same bits as the scalar ones.  Four lanes cost what one lane does.
+ *
+ * Where the error is tolerated: a gain, a level, a normalisation, a limiter.
+ * Not inside a recursion's coefficient (an oscillator's 2 cos w, a pole
+ * radius): there a 1-ulp difference compounds every sample.
+ *
+ * Without NEON (the host builds) the scalar functions are 1.0f / x,
+ * 1.0f / sqrtf(x) and sqrtf(x), so host and device agree to about 2 ulp.
+ *   fast_recipf(x)    1 / x            x != 0
+ *   fast_rsqrtf(x)    1 / sqrt(x)      x > 0
+ *   fast_sqrtf(x)     sqrt(x)          x >= 0 (0 gives 0)
+ *   fast_recip4 / fast_rsqrt4 / fast_sqrt4   the same on four lanes (NEON)
+ * @{
+ */
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+static inline __attribute__((always_inline))
+float32x4_t fast_recip4(float32x4_t x) {
+  float32x4_t r = vrecpeq_f32(x);
+  r = vmulq_f32(r, vrecpsq_f32(x, r));
+  r = vmulq_f32(r, vrecpsq_f32(x, r));
+  return r;
+}
+static inline __attribute__((always_inline))
+float32x4_t fast_rsqrt4(float32x4_t x) {
+  float32x4_t r = vrsqrteq_f32(x);
+  r = vmulq_f32(r, vrsqrtsq_f32(vmulq_f32(x, r), r));
+  r = vmulq_f32(r, vrsqrtsq_f32(vmulq_f32(x, r), r));
+  return r;
+}
+/** sqrt(x) = x / sqrt(x), the second Newton step folded into the product:
+ *  x r2 = (x r1) (3 - (x r1) r1) / 2.  Written out so every build multiplies
+ *  in this order (under -ffast-math GCC would otherwise regroup x (r1 s) its
+ *  own way, differently here and in the scalar copy).  A lane at 0 gives 0
+ *  (its estimate is infinite). */
+static inline __attribute__((always_inline))
+float32x4_t fast_sqrt4(float32x4_t x) {
+  const float32x4_t r0 = vrsqrteq_f32(x);
+  const float32x4_t r1 = vmulq_f32(r0, vrsqrtsq_f32(vmulq_f32(x, r0), r0));
+  const float32x4_t xr1 = vmulq_f32(x, r1);
+  const float32x4_t s = vmulq_f32(xr1, vrsqrtsq_f32(xr1, r1));
+  return vbslq_f32(vcgtq_f32(x, vdupq_n_f32(0.0f)), s, vdupq_n_f32(0.0f));
+}
+/* The scalar versions run on two lanes of a D register: the value stays in
+   the NEON/VFP register file (no transfer to the integer core). */
+static inline __attribute__((always_inline))
+float fast_recipf(float x) {
+  const float32x2_t v = vdup_n_f32(x);
+  float32x2_t r = vrecpe_f32(v);
+  r = vmul_f32(r, vrecps_f32(v, r));
+  r = vmul_f32(r, vrecps_f32(v, r));
+  return vget_lane_f32(r, 0);
+}
+static inline __attribute__((always_inline))
+float fast_rsqrtf(float x) {
+  const float32x2_t v = vdup_n_f32(x);
+  float32x2_t r = vrsqrte_f32(v);
+  r = vmul_f32(r, vrsqrts_f32(vmul_f32(v, r), r));
+  r = vmul_f32(r, vrsqrts_f32(vmul_f32(v, r), r));
+  return vget_lane_f32(r, 0);
+}
+static inline __attribute__((always_inline))
+float fast_sqrtf(float x) {
+  const float32x2_t v = vdup_n_f32(x);
+  const float32x2_t r0 = vrsqrte_f32(v);
+  const float32x2_t r1 = vmul_f32(r0, vrsqrts_f32(vmul_f32(v, r0), r0));
+  const float32x2_t xr1 = vmul_f32(v, r1);
+  const float s = vget_lane_f32(vmul_f32(xr1, vrsqrts_f32(xr1, r1)), 0);
+  return (x > 0.0f) ? s : 0.0f;
+}
+#else
+static inline __attribute__((always_inline))
+float fast_recipf(float x) { return 1.0f / x; }
+static inline __attribute__((always_inline))
+float fast_rsqrtf(float x) { return 1.0f / sqrtf(x); }
+static inline __attribute__((always_inline))
+float fast_sqrtf(float x) { return (x > 0.0f) ? sqrtf(x) : 0.0f; }
+#endif
+/** @} */
+
+/*===========================================================================*/
+/* Cosine and sine on [0, pi]: as accurate as cosf for tuning, NEON x4.      */
+/*===========================================================================*/
+
+/**
+ * @name    cos_0_pi, cos_sin_0_pi
+ *
+ * For x in [0, pi/2]: cos x = 1 - v, v = 1 - cos x = x^2 Q(x^2) (the
+ * versine), Q the degree-5 fit of (1 - cos x) / x^2 on [0, 0.9 pi] (relative
+ * error 3.7e-9).  Above pi/2 the same on pi - x (formed with pi split in two
+ * floats, so it is exact to about an ulp): cos x = v - 1.  v is accurate
+ * RELATIVE to itself, so where cos is near +-1 the result rounds as cosf
+ * does, and sin x = sqrt(v (2 - v)) is accurate where it is small.
+ *
+ * Written for oscillator coefficients (2 r cos w).  What matters there is
+ * the frequency the coefficient gives, dw = dcos / sin w.  Measured against
+ * the true cosine over [1e-5, pi] (tools/brachetti_equiv/float_math_test.cpp):
+ *   x < 0.3          the same float as correctly rounded cos in 99 % (the rest
+ *                    one ulp off, near-halfway roundings): no worse than cosf
+ *   0.3 .. 2.83      frequency error under 4e-7 (0.0007 cent); the rounding
+ *                    of cosf itself: 3.4e-7
+ *   2.83 .. pi       the same float in 98.7 %: no worse than cosf
+ *   sin (cos_sin)    relative error under 3e-7 (with fast_sqrtf)
+ * The scalar and the NEON versions do the same operations in the same order,
+ * so a host build and the device compute the same bits (the sine's square
+ * root aside: 2 ulp, fast_sqrtf).  About 20 operations for four lanes,
+ * against a cosf call per value (a range reduction and a double-precision
+ * polynomial).  Not periodic: [0, pi] only.
+ * @{
+ */
+#define COS_0_PI_C0  5.000000000e-01f
+#define COS_0_PI_C1 -4.166665301e-02f
+#define COS_0_PI_C2  1.388868550e-03f
+#define COS_0_PI_C3 -2.479122486e-05f
+#define COS_0_PI_C4  2.731535460e-07f
+#define COS_0_PI_C5 -1.822139772e-09f
+#define COS_0_PI_HALF  1.57079632679f
+#define COS_0_PI_PI_HI 3.14159274101f      /* (float)pi */
+#define COS_0_PI_PI_LO -8.74227766e-08f    /* pi - (float)pi */
+/* x, unchanged, but opaque to the optimiser: -ffast-math would regroup
+   (PI_HI - x) + PI_LO into (PI_HI + PI_LO) - x, and PI_LO vanishes into
+   PI_HI.  Costs no instruction. */
+static inline __attribute__((always_inline))
+float cos_0_pi_pin(float x) {
+#if defined(__arm__)
+  __asm__("" : "+t"(x));
+#elif defined(__x86_64__)
+  __asm__("" : "+x"(x));
+#endif
+  return x;
+}
+/** 1 - cos x for x in [0, pi/2] (fit valid to 0.9 pi). */
+static inline __attribute__((always_inline))
+float versin_0_pi(float x) {
+  const float u = x * x;
+  float q = COS_0_PI_C5;
+  q = q * u + COS_0_PI_C4;
+  q = q * u + COS_0_PI_C3;
+  q = q * u + COS_0_PI_C2;
+  q = q * u + COS_0_PI_C1;
+  q = q * u + COS_0_PI_C0;
+  return u * q;
+}
+/** cos x and sin x, x in [0, pi]. */
+static inline __attribute__((always_inline))
+void cos_sin_0_pi(float x, float* c, float* s) {
+  const int upper = (x > COS_0_PI_HALF);
+  const float v = versin_0_pi(upper ? cos_0_pi_pin(COS_0_PI_PI_HI - x) + COS_0_PI_PI_LO : x);
+  *c = upper ? v - 1.0f : 1.0f - v;
+  *s = fast_sqrtf(v * (2.0f - v));
+}
+/** cos x, x in [0, pi]. */
+static inline __attribute__((always_inline))
+float cos_0_pi(float x) {
+  const int upper = (x > COS_0_PI_HALF);
+  const float v = versin_0_pi(upper ? cos_0_pi_pin(COS_0_PI_PI_HI - x) + COS_0_PI_PI_LO : x);
+  return upper ? v - 1.0f : 1.0f - v;
+}
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+static inline __attribute__((always_inline))
+float32x4_t versin_0_pi4(float32x4_t x) {
+  const float32x4_t u = vmulq_f32(x, x);
+  float32x4_t q = vdupq_n_f32(COS_0_PI_C5);
+  q = vmlaq_f32(vdupq_n_f32(COS_0_PI_C4), q, u);
+  q = vmlaq_f32(vdupq_n_f32(COS_0_PI_C3), q, u);
+  q = vmlaq_f32(vdupq_n_f32(COS_0_PI_C2), q, u);
+  q = vmlaq_f32(vdupq_n_f32(COS_0_PI_C1), q, u);
+  q = vmlaq_f32(vdupq_n_f32(COS_0_PI_C0), q, u);
+  return vmulq_f32(u, q);
+}
+/* The versine of x folded into [0, pi/2] (pi - x above it), and the mask of
+   the lanes that were folded. */
+static inline __attribute__((always_inline))
+float32x4_t versin_folded4(float32x4_t x, uint32x4_t* upper) {
+  *upper = vcgtq_f32(x, vdupq_n_f32(COS_0_PI_HALF));
+  float32x4_t r = vsubq_f32(vdupq_n_f32(COS_0_PI_PI_HI), x);
+  __asm__("" : "+w"(r));   /* as cos_0_pi_pin */
+  r = vaddq_f32(r, vdupq_n_f32(COS_0_PI_PI_LO));
+  return versin_0_pi4(vbslq_f32(*upper, r, x));
+}
+static inline __attribute__((always_inline))
+float32x4_t cos_0_pi4(float32x4_t x) {
+  uint32x4_t upper;
+  const float32x4_t v = versin_folded4(x, &upper);
+  const float32x4_t one = vdupq_n_f32(1.0f);
+  return vbslq_f32(upper, vsubq_f32(v, one), vsubq_f32(one, v));
+}
+static inline __attribute__((always_inline))
+void cos_sin_0_pi4(float32x4_t x, float32x4_t* c, float32x4_t* s) {
+  uint32x4_t upper;
+  const float32x4_t v = versin_folded4(x, &upper);
+  const float32x4_t one = vdupq_n_f32(1.0f);
+  *c = vbslq_f32(upper, vsubq_f32(v, one), vsubq_f32(one, v));
+  *s = fast_sqrt4(vmulq_f32(v, vsubq_f32(vdupq_n_f32(2.0f), v)));
+}
+#endif
+/** @} */
 
 
 /** Fast but imprecise approximation for the euclidean distance

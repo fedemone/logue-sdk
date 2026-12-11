@@ -33,6 +33,8 @@
 namespace brc {
 
 constexpr int kMaxModes = 6;
+// The bank's arrays hold two NEON groups of four lanes; lanes 6 and 7 stay 0.
+constexpr int kModeLanes = 8;
 
 // Library constant tables are namespace-scope `static` (internal linkage):
 // as static locals of inline functions GCC would make them STB_GNU_UNIQUE,
@@ -41,6 +43,8 @@ constexpr int kMaxModes = 6;
 static const float kModeIdleDecay[kMaxModes] = {0.9990f, 0.9985f, 0.9980f, 0.9975f, 0.9970f, 0.9965f};
 // HitPos: how strongly a strike off the anchor position feeds each mode.
 static const float kHitPosFeed[kMaxModes] = {1.55f, 1.35f, 2.40f, 3.60f, 4.80f, 6.00f};
+// Each mode's weight in the bank's output (mode 1 at full level), in lanes.
+alignas(16) static const float kModeOutWeight[kModeLanes] = {1.0f, 0.6f, 0.45f, 0.28f, 0.18f, 0.12f, 0.0f, 0.0f};
 
 // One preset's calibrated bank.  Modes 5 and 6 are optional (mode_count 5-6);
 // a ratio of 0 for them means "derive from mode 4".
@@ -185,11 +189,13 @@ struct ModalBank {
     uint8_t  count      = 0;      // modes ringing (2-6)
     float    mix        = 0.0f;
     uint32_t norm_count = 0;      // drift-control clock
-    float    k[kMaxModes]     = {};
-    float    y1[kMaxModes]    = {};
-    float    y2[kMaxModes]    = {};
-    float    env[kMaxModes]   = {};
-    float    decay[kMaxModes] = {0.9990f, 0.9985f, 0.9980f, 0.9975f, 0.9970f, 0.9965f};
+    // kModeLanes wide, 16-byte aligned, for the NEON path: lanes 6 and 7 are
+    // never written and stay 0, so they ring at exactly 0.
+    alignas(16) float k[kModeLanes]     = {};
+    alignas(16) float y1[kModeLanes]    = {};
+    alignas(16) float y2[kModeLanes]    = {};
+    alignas(16) float env[kModeLanes]   = {};
+    alignas(16) float decay[kModeLanes] = {0.9990f, 0.9985f, 0.9980f, 0.9975f, 0.9970f, 0.9965f};
 
     void reset() {
         active = false;
@@ -259,33 +265,35 @@ struct ModalBank {
     }
 
     // One sample of the bank, already weighted mode by mode (mode 2 at 0.6,
-    // then 0.45, 0.28, 0.18, 0.12).  Switches itself off once every ringing
-    // mode is below kSilence.
+    // then 0.45, 0.28, 0.18, 0.12: kModeOutWeight).  Switches itself off once
+    // every ringing mode is below kSilence.
+    //
+    // On NEON the modes run four to a vector: modes 1-4 always, modes 5-6 (in
+    // a second vector) when the bank has them.  A mode that is not ringing has
+    // k = y1 = y2 = env = 0 from init(), so its lane stays exactly 0 and adds
+    // nothing; each ringing mode's oscillator and envelope are the scalar
+    // path's arithmetic, lane by lane.  Only the final sum adds the weighted
+    // modes in another order (a rounding-level difference, on the output only:
+    // nothing feeds it back).
     force_inline float process() {
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
-        float32x2_t k12  = {k[0], k[1]};
-        float32x2_t y112 = {y1[0], y1[1]};
-        float32x2_t y212 = {y2[0], y2[1]};
-        float32x2_t yn12 = vsub_f32(vmul_f32(k12, y112), y212);
-        y2[0] = y1[0];
-        y2[1] = y1[1];
-        y1[0] = vget_lane_f32(yn12, 0);
-        y1[1] = vget_lane_f32(yn12, 1);
-        if (count > 2) {
-            float32x2_t k34  = {k[2], k[3]};
-            float32x2_t y134 = {y1[2], y1[3]};
-            float32x2_t y234 = {y2[2], y2[3]};
-            float32x2_t yn34 = vsub_f32(vmul_f32(k34, y134), y234);
-            y2[2] = y1[2];
-            y2[3] = y1[3];
-            y1[2] = vget_lane_f32(yn34, 0);
-            y1[3] = vget_lane_f32(yn34, 1);
+        const bool six = (count > 4);
+        const float32x4_t y1a = vld1q_f32(y1);
+        float32x4_t yna = vsubq_f32(vmulq_f32(vld1q_f32(k), y1a), vld1q_f32(y2));
+        vst1q_f32(y2, y1a);
+        vst1q_f32(y1, yna);
+        float32x4_t ynb = vdupq_n_f32(0.0f);
+        if (six) {
+            const float32x4_t y1b = vld1q_f32(y1 + 4);
+            ynb = vsubq_f32(vmulq_f32(vld1q_f32(k + 4), y1b), vld1q_f32(y2 + 4));
+            vst1q_f32(y2 + 4, y1b);
+            vst1q_f32(y1 + 4, ynb);
         }
 #else
         step(0); step(1);
         if (count > 2) { step(2); step(3); }
-#endif
         if (count > 4) { step(4); step(5); }
+#endif
 
         // Drift control: every 128 samples, renormalise any oscillator whose
         // amplitude has crept above 1.2 (float rounding over long tails).
@@ -295,8 +303,35 @@ struct ModalBank {
                 renormalise(2); renormalise(3);
                 if (count > 4) { renormalise(4); renormalise(5); }
             }
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            yna = vld1q_f32(y1);
+            if (six) ynb = vld1q_f32(y1 + 4);
+#endif
         }
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+        float32x4_t ea = vld1q_f32(env);
+        float32x4_t out = vmulq_f32(vmulq_f32(yna, ea), vld1q_f32(kModeOutWeight));
+        ea = vmulq_f32(ea, vld1q_f32(decay));
+        vst1q_f32(env, ea);
+        float32x4_t loud = ea;
+        if (six) {
+            float32x4_t eb = vld1q_f32(env + 4);
+            out = vaddq_f32(out, vmulq_f32(vmulq_f32(ynb, eb), vld1q_f32(kModeOutWeight + 4)));
+            eb = vmulq_f32(eb, vld1q_f32(decay + 4));
+            vst1q_f32(env + 4, eb);
+            loud = vmaxq_f32(loud, eb);
+        }
+        const float32x2_t o2 = vadd_f32(vget_low_f32(out), vget_high_f32(out));
+        const float sum = vget_lane_f32(vpadd_f32(o2, o2), 0);
+        float32x2_t l2 = vmax_f32(vget_low_f32(loud), vget_high_f32(loud));
+        l2 = vpmax_f32(l2, l2);
+        if (vget_lane_f32(l2, 0) < kSilence) {   // every lane below: every mode
+            active = false;
+            count = 0;
+        }
+        return sum;
+#else
         const float m1 = y1[0] * env[0];
         const float m2 = y1[1] * env[1];
         float m3 = 0.0f, m4 = 0.0f, m5 = 0.0f, m6 = 0.0f;
@@ -323,6 +358,7 @@ struct ModalBank {
             count = 0;
         }
         return sum;
+#endif
     }
 
 private:

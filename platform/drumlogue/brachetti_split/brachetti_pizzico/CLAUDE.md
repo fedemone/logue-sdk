@@ -85,7 +85,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23800 · .rodata 1524 · .data.rel.ro 100 · .data 4 · .bss 103968).
+  (shipped: .text 23424 · .rodata 1536 · .data.rel.ro 100 · .data 4 · .bss 104480).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

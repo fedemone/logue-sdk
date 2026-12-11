@@ -77,6 +77,7 @@ roll glue).
 | `kSilence` | 1e-5: below this a layer counts as finished | kick, plate, world, lippa, pizzico, cordiera; library |
 | `clampf(x, lo, hi)` | clamp, as `fmaxf(lo, fminf(hi, x))` | kick, tom, kernel, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `or_default(value, unset, fallback)` | a voicing-table value, or the fallback when the table leaves it unset (below `unset`) | snare, plate, lippa, pizzico, cordiera |
+| `as_written(x)` | returns x, but `-ffast-math` may not regroup across it (an empty `asm` on ARM and x86-64): pins the order of a product or sum where it must stay as written | library (`pow50`) |
 | `knob_exp2(x)` | 2^x for anchored knob curves: `fastpow2f` (under 0.007 %, unbiased), but exactly 1.0 at 0 | all twelve; library |
 | `env_mul(tau, sr)` | per-sample multiplier of a geometric envelope with time constant tau (exact `expf`) | cymbal; library |
 | `phase_inc(hz)` | radians per sample of an oscillator at hz | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
@@ -145,6 +146,7 @@ unit.
 | `lcg_unit(state)` | one step of an LCG, as a float in [0, 1) | cymbal |
 | `PinkFilter` | white → pink noise (Paul Kellet's refined filter) | cymbal |
 | `crackle(x)`, `kCrackleMean`, `kCrackleGain` | sparse crackle from uniform noise: x⁵⁰, its mean off and its RMS on white noise's (mymembrane~'s snares, Miguel Moreno, pd-mkmr, BSD-3-Clause) | lippa, pizzico, cordiera |
+| `pow50(x)` | x⁵⁰ as six squarings and two products, pinned with `as_written`: the product order GCC used to call `__powisf2` for at `-Os` (84 cycles per frame), so the result is bit for bit the same | lippa; library (`crackle`) |
 
 ### The voice
 
@@ -167,7 +169,8 @@ unit.
 | `VoiceBase::hand_over(dec)` | `voice_base.h` | the copy of a restruck voice that plays on in a free slot, fading out linearly as the exact complement of the new stroke's onset ramp, so the mallet's raw impulse never passes and the ring never dips | library (`ModalSynth::strike_voice`) |
 | `Punch`, `punch_amount` | `voice_layers.h` | the Punch knob's transient shaper: a gain curve from the strike — up, the attack passes and the body drops after it (never a boost: the master limiter would take it back); down, a softened attack; off at 0 (every voice has one in `VoiceBase`) | all twelve |
 | `model_name`, `model_noise_band_mix`, the Model enum | `models.h` | the Model knob | noise, lippa, pizzico; library |
-| `ModalPresetConfig`, `ModalBank` | `modal_bank.h` | a preset's calibrated bank; the bank itself (NEON path) | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
+| `ModalPresetConfig`, `ModalBank` | `modal_bank.h` | a preset's calibrated bank; the bank itself (NEON path: modes 1-4 in one vector, 5-6 in a second when the preset has them; the renormalisation stays scalar, every 128 samples) | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
+| `kModeLanes`, `kModeOutWeight` | `modal_bank.h` | the bank's arrays padded to two vectors (8), and each mode's output weight (the two padding lanes 0) | library (`ModalBank`) |
 | `shape_modal`, `strike_modal`, `ModalShape`, `ModalKnobs`, `format_mode_count` | `modal_bank.h` | the knobs on the bank, before and at the strike; Partls' display | library (`ModalSynth`) |
 | `nudge_hit_pos(bank, offset)` | `modal_bank.h` | a strike moved toward the rim (+) or the centre (−), in HitPos units: HitPos's own mapping, which `strike_modal` now calls (the same arithmetic, so no unit moved) | world (the human touch); library |
 | `ModalLayout`, `kModalHostKnobs`, `kFamilyKnob`, `ModalSynth` | `modal_synth.h` | the 24-knob layout (the common pages, then the standard dedicated set) and the engine of the eight modal units | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
@@ -196,6 +199,8 @@ BrcPizzico, BrcCordiera, BrcWorld).
 | `FastSVF` (TPT state-variable filter) | `filter.h` | plate (Tick's hat filter); library (noise filter, master Cutoff) |
 | `FastEnvelope`, `ENV_*` | `envelope.h` | library (the exciter's envelopes) |
 | `fastexpf`, `fastsinf`, `fasterpowf`, `fastersinfullf`, `fastertanhf`, `fasterpow2f`, `fastercosfullf`, … | `float_math.h` | cymbal, kick; library.  For a knob's response or an envelope sweep only: tuning and decay coefficients use exact `expf` / `cosf` / `exp2f` |
+| `fast_recipf`, `fast_rsqrtf`, `fast_sqrtf` and their four-lane `_4` versions | `float_math.h` | NEON's estimate plus two Newton steps (worst ~2 ulp; the exact operation without NEON) | library (`cos_sin_0_pi`) |
+| `cos_0_pi`, `cos_sin_0_pi`, `cos_0_pi4`, `cos_sin_0_pi4` | `float_math.h` | cos (and sin) on [0, π], as close to cos as `cosf` is: the one approximation allowed for a tuning coefficient (`float_math_test.cpp` has the measurements) | kernel |
 
 ## Using and adding helpers
 

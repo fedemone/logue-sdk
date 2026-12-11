@@ -17,7 +17,7 @@ This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick)
 | Engine | membrane modal bank + boom oscillator + thump layer (`ENGINE_MEMBRANE`, kick block) |
 | Presets | 4 (3 from the original, 1 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 23336 · .rodata 1244 · .data.rel.ro 96 · .data 5312 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 22984 · .rodata 1280 · .data.rel.ro 96 · .data 5888 · .bss 292 |
 
 ## Presets
 
@@ -45,8 +45,10 @@ thud, a 95 Hz knock with a 70 ms T60 (the head's punch) and a touch of grain
 while beater and head touch; `NzMix` ships 8 (was 25).  The share of the
 first 40 ms above 800 Hz fell from −18 to −25 dB, the tail and the 36 Hz
 pitch unchanged.  The original three leave `mallet_gain` 1 and `contact_ms` 0
-(their code paths untouched: `run_equiv.sh` IDENTICAL).  Boom costs ~1,100
-cycles per frame struck four times (`unit_cycles.sh`; 808Sub ~990).
+(their code paths untouched: `run_equiv.sh` IDENTICAL).  Boom costs ~1,160
+cycles per frame struck four times (`unit_cycles.sh`; 808Sub ~1,060; Kick2,
+the one preset with a modal bank, ~1,410 since the bank's NEON path, from
+~1,670).
 
 At the knob values each preset ships with, the original three render **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI

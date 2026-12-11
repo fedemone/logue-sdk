@@ -26,7 +26,7 @@ single-family units it is built from stay available in
 | Presets | 12, one per family |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 164,152 · .rodata 91,536 · .data.rel.ro 3,048 · .data 50,144 · .bss 355,616 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 162,168 · .rodata 91,544 · .data.rel.ro 3,048 · .data 52,928 · .bss 357,728 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -266,6 +266,19 @@ Two causes, both fixed:
   checks it after every strike, on all twelve families and on Brachetti's
   family switch.
 
+Later, NEON lowered every family that rings a mode bank: four modes per
+vector, and in the kernel four samples per pass (the families' own READMEs
+have the details).  Brachetti still costs what each family unit does:
+
+| `unit_cycles.sh` | before | now (Brachetti / family unit) |
+|---|---|---|
+| Kernel GrCassa → Timpani (the heaviest case) | 3,030 | 1,269 / 1,266 |
+| Kernel Timpani ×2 | 2,135 | 779 / 775 |
+| Cordiera ×4 | 1,971 | 1,583 / 1,579 |
+| Kick ×4 | 1,673 | 1,417 / 1,413 |
+| Snare ×4, Program change, ×4 | 1,579 | 1,433 / 1,429 |
+| Bar ×4 | 1,094 | 823 / 819 |
+
 The drumlogue may call the knob and preset callbacks from another thread
 than the audio: a preset load sets the new engine up completely and then
 publishes it with one atomic store; the audio thread picks it up at its next
@@ -281,7 +294,7 @@ build drumlogue/brachetti
 The product is `brachetti.drmlgunit`; copy it to the drumlogue's
 `Units/Synths` folder.  **Tested on hardware**: it loads and plays every
 family (at 106 KB of code, and at 120 KB with ringing on).  With the
-per-sample code inlined in every family it is 153 KB of code and about 400 KB
+per-sample code inlined in every family it is 158 KB of code and about 400 KB
 of memory (`.data` + `.bss`).
 
 ## Verification

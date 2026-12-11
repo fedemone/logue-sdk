@@ -68,7 +68,17 @@ functions where it can.
   | `fasterpow2f` | 2.7-3.0 % LOW for \|x\| ≤ 0.05 (≈ −0.25 dB), ±2-3 % elsewhere | a zero-mean random level through it comes out quieter on average |
   | `fastpow2f` | under 0.007 % worst, −0.002 % mean over [−10, 10]; 1.00002 at 0 | unbiased: the choice for a knob curve (one division, so per strike or per block, not per sample).  Until this round it added Mineiro's offset for every x and was up to 30 % high for positive fractions (+6.7 % at 0.1, +29.7 % at 0.5); the fix left every non-positive input bit-identical |
   | `fasterSqrt` | a few % (one bit-shift estimate) | fine for a rough level normalisation |
-  | `Q_rsqrt` | reinterprets a float through `long` (8 bytes on the 64-bit host) | undefined behaviour, garbage in host builds: do not use |
+  | `Q_rsqrt` | one Newton step, ~0.2 % | Brachetti's copy reads the float through `int32_t` and `memcpy`; the other eight copies still use `long` (8 bytes on the 64-bit host): undefined behaviour, garbage in host builds |
+  | `fast_recipf` / `fast_recip4` | worst 1.98 ulp, mean −0.04 ulp (every float in [1, 4), 1e-30…1e30, on ARM) | NEON's `vrecpe` estimate plus two Newton steps: about 6 cycles against a division's 14, four lanes at once |
+  | `fast_rsqrtf` / `fast_rsqrt4` | worst 2.20 ulp, mean −0.04 ulp | `vrsqrte` plus two Newton steps |
+  | `fast_sqrtf` / `fast_sqrt4` | worst 1.98 ulp, mean −0.03 ulp; exactly 0 at 0 | x times the reciprocal square root |
+  | `cos_0_pi`, `cos_sin_0_pi` (+ four-lane `_4`) | as close to cos as `cosf` is: the same float as correctly rounded cos in 99 % below 0.3 and in 98.7 % above 2.83; between, a frequency error under 4e-7 (`cosf`'s own rounding: 3.4e-7); the sine within 3e-7 | a degree-5 polynomial in x² (no table, no branch), for x in [0, π] only.  The one approximation accurate enough for a ringing coefficient: the Brachetti kernel tunes its modes with it (it differs from the `cosf` build at −74 dB, the phase drift of equally rounded long-ringing modes) |
+
+  `float_math_test.cpp` (in `tools/brachetti_equiv`) sweeps all of these;
+  run it after changing any of them, on the host and on ARM (its header has
+  both commands).  The NEON versions are only in Brachetti's copy
+  (`brachetti_common/float_math.h`); without NEON they fall back to the
+  exact operation.
 
 - **For small arguments a short polynomial is both fast and exact enough**:
   `exp2_near0` (Brachetti's `dsp_math.h`) is the series of 2^x to its cubic
@@ -106,6 +116,22 @@ A division costs about 14 cycles on the Cortex-A7, a multiplication one.
   processed four samples at a time, because the four reads come from
   earlier blocks (NeonLabirinto's hall all-passes: 15 % → 2 % over its
   heaviest preset).
+- **A bank of resonators is parallel across modes and serial in time**:
+  four modes per NEON vector, and four samples per pass kept in registers
+  (the kernel's `RingBank4`, the shared `ModalBank`).  Two groups of four
+  modes in one pass hide the multiply's latency on the in-order Cortex-A7
+  (one group stalls on its own result).  Run the bank first for the block
+  into a buffer, then the per-sample code that reads it.  Loop only over the
+  modes still alive (`live_hi`), not the whole table.
+- **Under `-ffast-math` NEON intrinsics do not fix the order of the
+  arithmetic**: GCC's `arm_neon.h` writes `vaddq_f32` as `a + b`, so it may
+  regroup `(a + b) + c`.  Where the order matters (a sum that must equal
+  the scalar code's, or `π − x` split in two parts, which fast-math folds
+  into one), pin the intermediate with an empty `asm` (`AddInOrder` in the
+  kernel; `brc::as_written` for a scalar float).
+- **At `-Os` GCC turns a chain of multiplies into a call** (`__powisf2` for
+  x⁵⁰: 84 cycles per frame in Lippa).  Write the squarings out and pin them
+  (`brc::pow50`).
 - **Mirror a ring buffer's start past its end** so a four-sample read never
   wraps.
 - **Put a rarely used path out of line** (`__attribute__((noinline))`), so it
@@ -171,8 +197,14 @@ unit by unit:
    anchor moved by up to 3.9 % toward its intended curve.  Still to do: a
    listening pass on hardware.
 4. **`float_math.h`**: done for `fastpow2f`'s positive-fraction error (all
-   nine copies); left: `Q_rsqrt`'s `long`.
+   nine copies), and for `Q_rsqrt`'s `long` in Brachetti's copy; left:
+   `Q_rsqrt` in the other eight, and the NEON reciprocal, square-root and
+   cosine functions, which only Brachetti's copy has.
 5. **NeonLabirinto**: the older routing comparisons still written as numbers
    (`pillar_ == 1`) → `k_pillar_*`; the blend rails (`0.0001f`, `0.9999f`).
 6. **The units with a `constants.h` already** (EffeMD, OmniPress,
    delay_tribal, EffeESP32): audit their functions against these rules.
+7. **NEON, still serial**: World's tambourine jingles (15 resonators, one at
+   a time, only while a jingle preset sounds); every voice's envelopes and
+   filters (serial in time, and each voice is its own object: four voices
+   per vector would need the voices stored lane by lane).

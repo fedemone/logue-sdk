@@ -29,7 +29,7 @@ those units' own presets, with the two additions off.
 | Engine | modal head + snare-wire resonators driven by the head; stiff Karplus-Strong wire + gourd |
 | Presets | 7 |
 | Knobs | 24 (BrcSnare's layout) |
-| ARM size (cross-built, `arm_size.sh`) | .text 30776 · .rodata 2668 · .data.rel.ro 108 · .data 4 · .bss 72416 |
+| ARM size (cross-built, `arm_size.sh`) | .text 30040 · .rodata 2688 · .data.rel.ro 108 · .data 4 · .bss 72992 |
 | CPU (`arm_cpu.sh`) | 1072.1 ARM instructions per rendered frame (an instruction count, for comparing this unit with itself) |
 
 ## Presets

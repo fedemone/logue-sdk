@@ -21,7 +21,7 @@ measured drum.
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
 | Presets | 7 (2 from the original, 5 added) |
 | Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 13728 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31232 |
+| ARM size (cross-built, `arm_size.sh`) | .text 15676 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31232 |
 
 ## Presets
 
@@ -44,9 +44,8 @@ of the energy, and the fill up to 4.4 kHz): transposed down and under a felt
 beater the rest of the fill moved no octave band by 1 dB, and with all 280 a
 Program change between GrCassa and Timpani put two full banks in play
 (~3,690 cycles per frame on `unit_cycles.sh`, above the 3,366 that once
-stopped the drumlogue's audio).  At 100 it costs what Taiko → Timpani does
-(~2,940 against ~2,840), and GrCassa struck twice ~940 against Timpani's
-~2,080; Odaiko costs what Taiko does (~770).
+stopped the drumlogue's audio).  At 100 it costs what Taiko → Timpani does.
+The table under *CPU* has every preset's cost.
 
 FlrTom and Tenor (`kFloorTomRecipe`, `kTenorRecipe`) play tables of their
 own, `modal_drum_data_toms.h`, measured from two tom recordings of the
@@ -89,15 +88,41 @@ Tenor, over the first 300 ms and relative to its 150-600 Hz band: under
 the modes above 250 Hz (`material_hz`; 700 Hz on the others), since none
 rings above 610.
 
-Struck twice, FlrTom and DkTenor each cost ~535 cycles per frame and Tenor
-~730; a Program change between any of the three and any other preset costs
-at most ~2,770 (Tenor → Timpani; FlrTom → Timpani and DkTenor → Timpani
-~2,750-2,760), under Taiko → Timpani (~2,840).
+Struck twice, FlrTom costs about what DkTenor and Tenor do, and a Program
+change from any of the three to Timpani costs less than Taiko → Timpani
+(the table under *CPU*).
 
 At the knob values each preset ships with, the original two render **bit-identically** to
-the same preset in the original `brachetti` — through the sequencer gate, MIDI
-notes, stacked strokes, Program changes over ringing voices, Reset / Suspend,
-pitch bend and every knob at its ends and in between (see Verification).
+the same preset in the original `brachetti` when built as before
+(`-DBRC_PLAY_AS_BEFORE`: no human touch or accent, the exact `cosf` tuning) —
+through the sequencer gate, MIDI notes, stacked strokes, Program changes over
+ringing voices, Reset / Suspend and pitch bend (see Verification).  A knob
+moved off its shipped value follows the repaired `knob_exp2` curve, which
+differs from the original's by up to 3.9 %.  The shipped build tunes its
+modes with `cos_0_pi`, as accurate as `cosf`: −74 dB from the `cosf` build.
+
+### CPU
+
+Estimated Cortex-A7 cycles per frame (`unit_cycles.sh`; a model, not the
+device's clock: Timpani struck twice, ~2,080 before the NEON bank, is known
+to run on the drumlogue).  The bank now rings four samples per NEON pass
+and the retune computes four cosines at once (*NEON* in CLAUDE.md):
+
+| | before | now |
+|---|---|---|
+| Timpani ×2 | 2,131 | 775 |
+| Taiko ×2 | 780 | 438 |
+| Odaiko ×2 | 795 | 454 |
+| GrCassa ×2 | 968 | 498 |
+| FlrTom ×2 | 540 | 364 |
+| Tenor ×2 | 755 | 366 |
+| DkTenor ×2 | 554 | 378 |
+| Timpani → FlrTom (Program change while it rings, then ×2) | 1,953 | 870 |
+| Taiko → Timpani | 2,917 | 1,236 |
+| GrCassa → Timpani (the heaviest) | 3,026 | 1,266 |
+| FlrTom → Timpani | 2,772 | 1,200 |
+| Tenor → Timpani | 2,853 | 1,149 |
+| DkTenor → Timpani | 2,785 | 1,213 |
 
 ## Knobs
 

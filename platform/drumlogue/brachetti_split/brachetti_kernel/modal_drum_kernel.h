@@ -52,6 +52,7 @@ public:
     static const int kMaxModes        = 280;  // timp_wedge table (multiple of 4)
     static const int kVoices          = 2;    // two kettles
     static const int kRebuildPerBlock = 48;   // modes re-based per Process() call
+    static const int kMaxBlock        = 64;   // the bank renders this many samples at a time
 
     // Live sound-design modifiers, all anchored so that zero deltas reproduce
     // the recipe (= the approved render) exactly.  Pitch is NOT a mod: the
@@ -477,13 +478,21 @@ private:
     // head is stretched: glide_damp x glide (1/s) on top of its own rate, so
     // the extra loss follows the glide and ends with it (the last call puts
     // the poles back exactly as derived).  A recipe at 0 skips it entirely.
+    //
+    // Only the modes still ringing (below live_hi) are retuned: a retired mode
+    // is silent and zeroed, and comes back only with a strike, which sets
+    // live_hi back to the whole bank and re-arms the glide, so the next call
+    // retunes it before it rings again.
     void GlideRetune(Voice& vc) {
         if (vc.glide_idle) return;
+        const int live = vc.live_hi;
         const float gm = vc.ratio * (1.0f + vc.glide_state);
         const bool settled = (vc.glide_state < 1e-5f);
+#if defined(BRC_PLAY_AS_BEFORE)
+        // The original's arithmetic (exact cosf), for the comparisons with it.
         if (m_recipe->glide_damp > 0.0f) {
             const float extra = settled ? 1.0f : expf(-m_recipe->glide_damp * vc.glide_state / m_sr);
-            for (int m = 0; m < m_num_modes_padded; ++m) {
+            for (int m = 0; m < live; ++m) {
                 const float th = m_base_theta[m] * gm;
                 float rr = (m >= m_skeleton_padded) ? (m_base_r[m] * vc.fill_damp) : m_base_r[m];
                 rr *= extra;
@@ -491,21 +500,65 @@ private:
                 vc.a2[m] = rr * rr;
             }
         } else {
-            for (int m = 0; m < m_num_modes_padded; ++m) {
+            for (int m = 0; m < live; ++m) {
                 const float th = m_base_theta[m] * gm;
                 const float rr = (m >= m_skeleton_padded) ? (m_base_r[m] * vc.fill_damp) : m_base_r[m];
                 vc.a1[m] = (th < kThetaMax) ? 2.0f * rr * cosf(th) : 0.0f;
             }
         }
+#else
+        // cos_0_pi (float_math.h): the frequency each coefficient gives is
+        // within 0.0007 cent of cosf's, four modes per NEON operation.  The
+        // skeleton and the fill differ only in the pole scale (fill_damp);
+        // live_hi and the skeleton bound are multiples of 4.
+        const bool damp = (m_recipe->glide_damp > 0.0f);
+        const float extra = (damp && !settled) ? expf(-m_recipe->glide_damp * vc.glide_state / m_sr) : 1.0f;
+        const int skel = (live < m_skeleton_padded) ? live : m_skeleton_padded;
+        RetuneModes(vc, 0, skel, gm, 1.0f, extra, damp);
+        RetuneModes(vc, skel, live, gm, vc.fill_damp, extra, damp);
+#endif
         if (settled) vc.glide_idle = true;
     }
 
-    // One kettle for one block, added into mono[]; returns its peak.
+#if !defined(BRC_PLAY_AS_BEFORE)
+    // GlideRetune's coefficients for modes [begin, end): the pole radius
+    // r = base_r · fill (· extra, with glide_damp), a1 = 2 r cos(theta · gm),
+    // and a2 = r² only with glide_damp (without it a2 never moves).
+    void RetuneModes(Voice& vc, int begin, int end, float gm, float fill, float extra, bool damp) {
+        int m = begin;
+#if defined(MODAL_DRUM_NEON)
+        const float32x4_t vgm = vdupq_n_f32(gm), vmax = vdupq_n_f32(kThetaMax);
+        const float32x4_t two = vdupq_n_f32(2.0f), zero = vdupq_n_f32(0.0f);
+        for (; m + 4 <= end; m += 4) {
+            const float32x4_t th = vmulq_f32(vld1q_f32(&m_base_theta[m]), vgm);
+            float32x4_t rr = vmulq_n_f32(vld1q_f32(&m_base_r[m]), fill);
+            if (damp) rr = vmulq_n_f32(rr, extra);
+            const float32x4_t a1 = vmulq_f32(vmulq_f32(two, rr), cos_0_pi4(th));
+            vst1q_f32(&vc.a1[m], vbslq_f32(vcltq_f32(th, vmax), a1, zero));
+            if (damp) vst1q_f32(&vc.a2[m], vmulq_f32(rr, rr));
+        }
+#endif
+        for (; m < end; ++m) {
+            const float th = m_base_theta[m] * gm;
+            float rr = m_base_r[m] * fill;
+            if (damp) rr *= extra;
+            vc.a1[m] = (th < kThetaMax) ? (2.0f * rr) * cos_0_pi(th) : 0.0f;
+            if (damp) vc.a2[m] = rr * rr;
+        }
+    }
+#endif
+
+    // One kettle for one block, added into mono[]; returns its peak.  The
+    // bank runs first, for the whole block (RingBlock); the per-sample layers
+    // read its output after.  Nothing in them feeds back into the bank, so the
+    // order is the same arithmetic as interleaving them sample by sample.
     float RenderKettle(Voice& vc, const ModalDrumRecipe& r, const BlockRates& k,
                        float* __restrict mono, int frames) {
         float block_peak = 0.0f;
+        alignas(16) float body[kMaxBlock];
         for (int s = 0; s < frames; ++s) {
-            float sample = RingBank(vc, Excitation(vc));
+            if ((s % kMaxBlock) == 0) RingBlock(vc, body, (frames - s < kMaxBlock) ? (frames - s) : kMaxBlock);
+            float sample = body[s % kMaxBlock];
             if (k.noise_level > 0.0f && vc.noise_env > 1e-5f) sample += NoiseWedge(vc, k);
             // The attack bloom: the MEMBRANE swells to peak over a few ms; the
             // stick click (the knock below) stays sharp.
@@ -530,6 +583,18 @@ private:
         } else {
             vc.silent_blocks = 0;
         }
+    }
+
+    // The bank for `frames` samples into body[].  While the strike burst runs
+    // (at most 40 samples) one sample at a time, as RingBank; after it,
+    // undriven, four samples per pass on NEON (RingBank4).
+    static void RingBlock(Voice& vc, float* __restrict body, int frames) {
+        int s = 0;
+        for (; s < frames && vc.exc_pos < vc.exc_len; ++s) body[s] = RingBank(vc, Excitation(vc));
+#if defined(MODAL_DRUM_NEON)
+        for (; s + 4 <= frames; s += 4) RingBank4(vc, &body[s]);
+#endif
+        for (; s < frames; ++s) body[s] = RingBank(vc, 0.0f);
     }
 
     // ── Per sample ──────────────────────────────────────────────────────────
@@ -609,6 +674,74 @@ private:
 #endif
         return body;
     }
+
+#if defined(MODAL_DRUM_NEON)
+    // (acc + a) + b, in that order.  Under -ffast-math GCC's vaddq_f32 is a
+    // plain `+` it may regroup (acc + (a + b)), which rounds differently; the
+    // empty asm pins the first sum, so every build adds as RingBank does.
+    static float32x4_t AddInOrder(float32x4_t acc, float32x4_t a, float32x4_t b) {
+        float32x4_t t = vaddq_f32(acc, a);
+        asm("" : "+w"(t));
+        return vaddq_f32(t, b);
+    }
+
+    // Four undriven samples of the bank: RingBank's arithmetic exactly (the
+    // same multiplies, subtractions and sums, in the same order, sample by
+    // sample), with each group of four modes kept in registers across the
+    // four samples, so its state is loaded and stored once per four samples
+    // instead of every sample.  Two groups go through each pass, their
+    // instructions interleaved: one group's four samples are a chain, each
+    // waiting on the last, which an in-order core (the drumlogue's Cortex-A7)
+    // would sit through; the other group's work fills those waits.  The sums
+    // still take the groups in order.  body[0..3] gets the four sums.
+    static void RingBank4(Voice& vc, float* __restrict body) {
+        const int nm = vc.live_hi;
+        float32x4_t b0 = vdupq_n_f32(0.0f), b1 = b0, b2 = b0, b3 = b0;
+        int m = 0;
+        for (; m + 8 <= nm; m += 8) {
+            const float32x4_t a1 = vld1q_f32(&vc.a1[m]), c1 = vld1q_f32(&vc.a1[m + 4]);
+            const float32x4_t a2 = vld1q_f32(&vc.a2[m]), c2 = vld1q_f32(&vc.a2[m + 4]);
+            const float32x4_t y1 = vld1q_f32(&vc.y1[m]), z1 = vld1q_f32(&vc.y1[m + 4]);
+            const float32x4_t y2 = vld1q_f32(&vc.y2[m]), z2 = vld1q_f32(&vc.y2[m + 4]);
+            float32x4_t p = vmulq_f32(a1, y1),           q = vmulq_f32(c1, z1);
+            const float32x4_t s0 = vmlsq_f32(p, a2, y2), t0 = vmlsq_f32(q, c2, z2);
+            p = vmulq_f32(a1, s0);                       q = vmulq_f32(c1, t0);
+            const float32x4_t s1 = vmlsq_f32(p, a2, y1), t1 = vmlsq_f32(q, c2, z1);
+            b0 = AddInOrder(b0, s0, t0);
+            p = vmulq_f32(a1, s1);                       q = vmulq_f32(c1, t1);
+            const float32x4_t s2 = vmlsq_f32(p, a2, s0), t2 = vmlsq_f32(q, c2, t0);
+            b1 = AddInOrder(b1, s1, t1);
+            p = vmulq_f32(a1, s2);                       q = vmulq_f32(c1, t2);
+            const float32x4_t s3 = vmlsq_f32(p, a2, s1), t3 = vmlsq_f32(q, c2, t1);
+            b2 = AddInOrder(b2, s2, t2);
+            vst1q_f32(&vc.y2[m], s2); vst1q_f32(&vc.y2[m + 4], t2);
+            vst1q_f32(&vc.y1[m], s3); vst1q_f32(&vc.y1[m + 4], t3);
+            b3 = AddInOrder(b3, s3, t3);
+        }
+        if (m < nm) {   // live_hi is a multiple of 4: at most one group left
+            const float32x4_t a1 = vld1q_f32(&vc.a1[m]);
+            const float32x4_t a2 = vld1q_f32(&vc.a2[m]);
+            const float32x4_t y1 = vld1q_f32(&vc.y1[m]);
+            const float32x4_t y2 = vld1q_f32(&vc.y2[m]);
+            const float32x4_t s0 = vmlsq_f32(vmulq_f32(a1, y1), a2, y2);
+            const float32x4_t s1 = vmlsq_f32(vmulq_f32(a1, s0), a2, y1);
+            const float32x4_t s2 = vmlsq_f32(vmulq_f32(a1, s1), a2, s0);
+            const float32x4_t s3 = vmlsq_f32(vmulq_f32(a1, s2), a2, s1);
+            vst1q_f32(&vc.y2[m], s2);
+            vst1q_f32(&vc.y1[m], s3);
+            b0 = vaddq_f32(b0, s0);
+            b1 = vaddq_f32(b1, s1);
+            b2 = vaddq_f32(b2, s2);
+            b3 = vaddq_f32(b3, s3);
+        }
+        // Each sum folded as RingBank folds its one: (low + high), then the pair.
+        const float32x2_t p01 = vpadd_f32(vadd_f32(vget_low_f32(b0), vget_high_f32(b0)),
+                                          vadd_f32(vget_low_f32(b1), vget_high_f32(b1)));
+        const float32x2_t p23 = vpadd_f32(vadd_f32(vget_low_f32(b2), vget_high_f32(b2)),
+                                          vadd_f32(vget_low_f32(b3), vget_high_f32(b3)));
+        vst1q_f32(body, vcombine_f32(p01, p23));
+    }
+#endif
 
     // The noise wedge: broadband membrane response per kettle, its cutoff
     // sweeping down (4 cascaded one-poles = -24 dB/oct).
@@ -757,6 +890,31 @@ private:
     // ratio.  sin/cos only (~30 µs for 280 modes on the A7) — cheap enough to
     // run synchronously inside NoteOn, so a new note strikes in tune at once.
     void DeriveVoiceRange(Voice& vc, int begin, int end) {
+#if !defined(BRC_PLAY_AS_BEFORE)
+        // cos_sin_0_pi (float_math.h), four modes per NEON operation: a
+        // strike derives the whole bank (280 modes on Timpani) in the block it
+        // lands in, which with cosf + sinf per mode cost about what rendering
+        // that block does.  The sine feeds only the strike gain.
+        int m0 = begin;
+#if defined(MODAL_DRUM_NEON)
+        const float32x4_t vratio = vdupq_n_f32(vc.ratio), vmax = vdupq_n_f32(kThetaMax);
+        const float32x4_t zero = vdupq_n_f32(0.0f), two = vdupq_n_f32(2.0f);
+        for (; m0 + 4 <= end; m0 += 4) {
+            const float32x4_t th = vmulq_f32(vld1q_f32(&m_base_theta[m0]), vratio);
+            const float fill = (m0 >= m_skeleton_padded) ? vc.fill_damp : 1.0f;   // multiples of 4
+            const float32x4_t rr = vmulq_n_f32(vld1q_f32(&m_base_r[m0]), fill);
+            const uint32x4_t ok = vandq_u32(vcgtq_f32(th, zero), vcltq_f32(th, vmax));
+            float32x4_t cs, sn;
+            cos_sin_0_pi4(th, &cs, &sn);
+            vst1q_f32(&vc.a1[m0],   vbslq_f32(ok, vmulq_f32(vmulq_f32(two, rr), cs), zero));
+            vst1q_f32(&vc.a2[m0],   vbslq_f32(ok, vmulq_f32(rr, rr), zero));
+            vst1q_f32(&vc.gain[m0], vbslq_f32(ok, vmulq_f32(vld1q_f32(&m_base_amp[m0]), sn), zero));
+            vst1q_f32(&vc.y1[m0],   vbslq_f32(ok, vld1q_f32(&vc.y1[m0]), zero));
+            vst1q_f32(&vc.y2[m0],   vbslq_f32(ok, vld1q_f32(&vc.y2[m0]), zero));
+        }
+#endif
+        begin = m0;
+#endif
         for (int m = begin; m < end; ++m) {
             float th = m_base_theta[m] * vc.ratio;
             // Fill damping is folded in HERE, not applied as a one-shot to the
@@ -769,9 +927,17 @@ private:
                 vc.y1[m] = vc.y2[m] = 0.0f;
                 continue;
             }
+#if defined(BRC_PLAY_AS_BEFORE)
             vc.a1[m]   = 2.0f * rr * cosf(th);
             vc.a2[m]   = rr * rr;
             vc.gain[m] = m_base_amp[m] * sinf(th);  // impulse peak ≈ amp
+#else
+            float cs, sn;
+            cos_sin_0_pi(th, &cs, &sn);
+            vc.a1[m]   = (2.0f * rr) * cs;
+            vc.a2[m]   = rr * rr;
+            vc.gain[m] = m_base_amp[m] * sn;  // impulse peak ≈ amp
+#endif
         }
     }
 

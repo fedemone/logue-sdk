@@ -110,7 +110,7 @@ cinematic sub drop, added after the split), and nothing else.  README.md lists t
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23336 · .rodata 1244 · .data.rel.ro 96 · .data 5312 · .bss 292).
+  (shipped: .text 22984 · .rodata 1280 · .data.rel.ro 96 · .data 5888 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

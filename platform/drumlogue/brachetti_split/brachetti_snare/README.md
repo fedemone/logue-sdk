@@ -17,7 +17,7 @@ This unit holds the snare drums: a modal head plus three-band snare-wire resonat
 | Engine | modal head + three-band snare-wire resonators (`ENGINE_SNARE`) |
 | Presets | 8 (4 from the original, 4 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 21136 · .rodata 2176 · .data.rel.ro 112 · .data 4800 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 20760 · .rodata 2208 · .data.rel.ro 112 · .data 5376 · .bss 292 |
 
 **See also [BrcCordiera](../brachetti_cordiera/README.md)**: this unit's engine with the wires also driven by the head (and the crackle of Miguel Moreno's mymembrane~), for instruments of its own — a tabor, a daf, an mbira with buzzers, a tom with the snares on.
 

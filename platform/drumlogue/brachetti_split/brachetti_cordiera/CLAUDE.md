@@ -81,7 +81,7 @@ README.md has the engines, the knobs, the voicing and the credits.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 30776 · .rodata 2668 · .data.rel.ro 108 · .data 4 · .bss 72416).
+  (shipped: .text 30040 · .rodata 2688 · .data.rel.ro 108 · .data 4 · .bss 72992).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 1072.1 ARM instructions per rendered frame).
 - Knobs: `../../tools/brachetti_equiv/knob_liveness.py cordiera`.

@@ -29,7 +29,7 @@ recordings.
 | Engine | Karplus-Strong loop + Schroeder all-pass, tension glide, snares on the head's motion |
 | Presets | 8: 3 drums voiced after recordings, Miguel Moreno's 5 |
 | Knobs | 24 (the modal units' layout, six slots the family's own) |
-| ARM size (cross-built, `arm_size.sh`) | .text 27820 · .rodata 2416 · .data.rel.ro 112 · .data 4 · .bss 105888 |
+| ARM size (cross-built, `arm_size.sh`) | .text 27512 · .rodata 2432 · .data.rel.ro 112 · .data 4 · .bss 106400 |
 | CPU (`arm_cpu.sh`) | 945.2 ARM instructions per rendered frame (an instruction count, for comparing this unit with itself); see "Restrikes and CPU on mymembrane~" |
 
 ## Presets

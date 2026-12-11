@@ -343,6 +343,26 @@ can bite: with its sample rate a compile-time constant, GCC turned every
 rate in a variable (`m_sr`) and measures −149 dB, as before the
 restructuring.
 
+Later the modal bank (`ModalBank`) and the kernel's bank gained wider NEON
+paths (four modes per vector, the kernel four samples per pass) and Lippa's
+x⁵⁰ lost its `__powisf2` call.  Against the build before them, measured with
+the same driver on the same script, the host renders are bit-identical, and
+on ARM the modal families differ at rounding level (worst render: kick
+−121 dB, bar −104, plate −104, snare −103, world −106, cordiera −112, tom
+−105; Lippa and Pizzico bit-identical).  The kernel's bank is bit-identical
+on ARM too; its shipped build now tunes its modes with `cos_0_pi`
+(`float_math.h`) instead of `cosf`, −74 dB from the `cosf` build on the host
+and on ARM (−56 dB in the worst render: the phase drift of long-ringing
+high modes rounded differently, as the cymbal above).  Under
+`-DBRC_PLAY_AS_BEFORE`, which `run_equiv.sh` and `arm_equiv.sh` build with,
+it keeps `cosf`.
+
+[`float_math_test.cpp`](float_math_test.cpp) measures the approximations
+those paths use (the reciprocal, square-root and cosine functions in
+`brachetti_common/float_math.h`) over every float in their ranges, and that
+each four-lane version equals the scalar one; build it for the host and for
+ARM (its header has both commands) after changing any of them.
+
 ### Units loaded together
 
 The drumlogue runs several units in one process.  [`multi_load.sh`](multi_load.sh)
