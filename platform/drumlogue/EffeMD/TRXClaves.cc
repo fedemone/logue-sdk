@@ -30,7 +30,7 @@ float TRXClaves::Process() {
     float out = mix * env;
 
     if (clip > 0.0f) {
-        out = fastertanhf(out * (1.0f + clip * 5.0f));
+        out = fastertanhf_signed(out * (1.0f + clip * 5.0f));
     }
 
     return out;

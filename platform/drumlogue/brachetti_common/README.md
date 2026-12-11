@@ -45,7 +45,7 @@ every helper, what it does and which units use it.
 | `modal_synth.h` | `ModalSynth`: the engine of the eight modal units |
 | `ring_over.h` | `RingOver`: two copies of a unit's engine, so a Program change lets the ringing sound ring out; it also applies the panel's knob steps |
 | `knob_steps.h` | the knobs the panel steps more coarsely than the engine stores (Cutoff, NzFltFrq: 0.1 kHz) |
-| `float_math.h`, `filter.h`, `envelope.h` | the original's support headers: fast math approximations, the TPT state-variable filter, the AR/ADSR envelope |
+| `filter.h`, `envelope.h` (and `float_math.h`, now in `../common`) | the original's support headers: fast math approximations, the TPT state-variable filter, the AR/ADSR envelope |
 
 ## Helper index
 
@@ -396,7 +396,9 @@ and the units call it:
 
 - **Each unit's `dsp_core.h`** became its `voice.h` plus this library.
 - **Each unit's own copies** of `float_math.h`, `filter.h`, `envelope.h` and
-  `noise.h`: one copy here.
+  `noise.h`: one copy here.  `float_math.h` later moved one level further, to
+  `../common`, where every drumlogue unit (the effects too) includes the
+  same file.
 - **`project.mk`** in every unit: the build script reads it only for the
   platforms with a `manifest.json`; drumlogue projects are found by their
   `Makefile` and `config.mk` (as the SDK's `dummy-synth`).

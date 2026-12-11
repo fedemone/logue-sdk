@@ -359,7 +359,7 @@ it keeps `cosf`.
 
 [`float_math_test.cpp`](float_math_test.cpp) measures the approximations
 those paths use (the reciprocal, square-root and cosine functions in
-`brachetti_common/float_math.h`) over every float in their ranges, and that
+`common/float_math.h`, the copy every drumlogue unit includes) over every float in their ranges, and that
 each four-lane version equals the scalar one; build it for the host and for
 ARM (its header has both commands) after changing any of them.
 

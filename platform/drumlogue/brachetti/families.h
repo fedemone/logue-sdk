@@ -35,7 +35,7 @@
 // ── The whole common library ────────────────────────────────────────────────
 #include "../brachetti_common/constants.h"
 #include "../brachetti_common/dsp_math.h"
-#include "../brachetti_common/float_math.h"
+#include "float_math.h"
 #include "../brachetti_common/knobs.h"
 #include "../brachetti_common/common_knobs.h"
 #include "../brachetti_common/envelope.h"

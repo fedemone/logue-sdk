@@ -13,7 +13,7 @@
 //   voice_layers.h   Boom, Contact, MetalChirp, Onset, PitchEnv, Transient
 #include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
-#include "../../brachetti_common/float_math.h"
+#include "float_math.h"
 #include "../../brachetti_common/modal_bank.h"
 #include "../../brachetti_common/voice_base.h"
 #include "../../brachetti_common/voice_layers.h"

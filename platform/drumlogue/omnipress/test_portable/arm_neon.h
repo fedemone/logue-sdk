@@ -1,4 +1,6 @@
 #pragma once
+// float_math.h compiles its NEON section where this is defined (a host test).
+#define FLOAT_MATH_NEON_SHIM 1
 /*
  * Minimal portable stand-in for <arm_neon.h>, sufficient to compile and run the
  * OmniPress DSP headers on x86-64 for offline measurement.

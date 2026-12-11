@@ -34,7 +34,7 @@
 //   voice_layers.h   Punch
 #include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
-#include "../../brachetti_common/float_math.h"
+#include "float_math.h"
 #include "../../brachetti_common/noise.h"
 #include "../../brachetti_common/small_filters.h"
 #include "../../brachetti_common/voice_layers.h"

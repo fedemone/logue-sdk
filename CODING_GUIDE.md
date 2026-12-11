@@ -68,7 +68,7 @@ functions where it can.
   | `fasterpow2f` | 2.7-3.0 % LOW for \|x\| ≤ 0.05 (≈ −0.25 dB), ±2-3 % elsewhere | a zero-mean random level through it comes out quieter on average |
   | `fastpow2f` | under 0.007 % worst, −0.002 % mean over [−10, 10]; 1.00002 at 0 | unbiased: the choice for a knob curve (one division, so per strike or per block, not per sample).  Until this round it added Mineiro's offset for every x and was up to 30 % high for positive fractions (+6.7 % at 0.1, +29.7 % at 0.5); the fix left every non-positive input bit-identical |
   | `fasterSqrt` | a few % (one bit-shift estimate) | fine for a rough level normalisation |
-  | `Q_rsqrt` | one Newton step, ~0.2 % | Brachetti's copy reads the float through `int32_t` and `memcpy`; the other eight copies still use `long` (8 bytes on the 64-bit host): undefined behaviour, garbage in host builds |
+  | `Q_rsqrt` | one Newton step, ~0.2 % | reads the float through `int32_t` and `memcpy` (it used `long`, 8 bytes on the 64-bit host: undefined behaviour) |
   | `fast_recipf` / `fast_recip4` | worst 1.98 ulp, mean −0.04 ulp (every float in [1, 4), 1e-30…1e30, on ARM) | NEON's `vrecpe` estimate plus two Newton steps: about 6 cycles against a division's 14, four lanes at once |
   | `fast_rsqrtf` / `fast_rsqrt4` | worst 2.20 ulp, mean −0.04 ulp | `vrsqrte` plus two Newton steps |
   | `fast_sqrtf` / `fast_sqrt4` | worst 1.98 ulp, mean −0.03 ulp; exactly 0 at 0 | x times the reciprocal square root |
@@ -76,9 +76,14 @@ functions where it can.
 
   `float_math_test.cpp` (in `tools/brachetti_equiv`) sweeps all of these;
   run it after changing any of them, on the host and on ARM (its header has
-  both commands).  The NEON versions are only in Brachetti's copy
-  (`brachetti_common/float_math.h`); without NEON they fall back to the
-  exact operation.
+  both commands).  Without NEON they fall back to the exact operation.
+
+  **There is one `float_math.h`**, in `platform/drumlogue/common/`, on every
+  unit's include path: the union of the nine copies the units used to carry.
+  Add to it rather than to a unit; check that a new name does not collide
+  with a unit's own function, and build every unit (the merge found one:
+  scruta_astri's `fast_tanh`, now the header's).  `fastertanhf` is the SDK's,
+  valid for x ≥ 0 only; EffeMD's odd variant is `fastertanhf_signed`.
 
 - **For small arguments a short polynomial is both fast and exact enough**:
   `exp2_near0` (Brachetti's `dsp_math.h`) is the series of 2^x to its cubic
@@ -196,10 +201,10 @@ unit by unit:
    presets are unchanged (the anchor is exact), every knob position off an
    anchor moved by up to 3.9 % toward its intended curve.  Still to do: a
    listening pass on hardware.
-4. **`float_math.h`**: done for `fastpow2f`'s positive-fraction error (all
-   nine copies), and for `Q_rsqrt`'s `long` in Brachetti's copy; left:
-   `Q_rsqrt` in the other eight, and the NEON reciprocal, square-root and
-   cosine functions, which only Brachetti's copy has.
+4. **Done: `float_math.h`** is one file in `common/` (`fastpow2f`'s
+   positive-fraction error and `Q_rsqrt`'s `long` fixed in it); the nine
+   copies are gone, and every unit compiles to the same ARM code as with its
+   own copy.
 5. **NeonLabirinto**: the older routing comparisons still written as numbers
    (`pillar_ == 1`) → `k_pillar_*`; the blend rails (`0.0001f`, `0.9999f`).
 6. **The units with a `constants.h` already** (EffeMD, OmniPress,

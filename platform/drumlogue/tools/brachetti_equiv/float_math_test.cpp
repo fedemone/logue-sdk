@@ -2,10 +2,10 @@
 // (fast_recipf, fast_rsqrtf, fast_sqrtf and their four-lane versions) and of
 // cos_0_pi, measured against double-precision references.
 //
-//   g++ -std=c++14 -O2 -I../../brachetti_common float_math_test.cpp -o fmt && ./fmt
+//   g++ -std=c++14 -O2 -I../../common float_math_test.cpp -o fmt && ./fmt
 //   arm-linux-gnueabihf-g++ -static -std=c++14 -O2 -march=armv7-a -mtune=cortex-a7 \
 //       -mfloat-abi=hard -mfpu=neon-vfpv4 -ffast-math -ffp-contract=off \
-//       -I../../brachetti_common float_math_test.cpp -o fmt_arm && qemu-arm ./fmt_arm
+//       -I../../common float_math_test.cpp -o fmt_arm && qemu-arm ./fmt_arm
 //
 // The host build has no NEON, so its fast_* are 1.0f / x, 1.0f / sqrtf(x)
 // and sqrtf(x); the ARM build measures the estimates.  For each function: the worst error
