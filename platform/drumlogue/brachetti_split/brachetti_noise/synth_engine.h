@@ -193,8 +193,7 @@ public:
         VoiceState& v = m_voices[m_last_voice];
         // The human touch (velocity, level) and the accent (level, Tone, the
         // attack's drive): brc::StrikeFeel.
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, m_common.velocity.apply(brc::midi_velocity(velocity)),
-                                                   m_common.touch_width(!brc::kPlayAsBefore));
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore);
         v.start(note, f.velocity);
         v.exciter.shape_strike(v.current_velocity, kShippedHitPos,
                                m_params[k_paramGrnRate], kShippedVelKnob,
@@ -406,6 +405,6 @@ private:
     int32_t            m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t            m_preset_idx = 0;
     brc::Anchors       m_anchor;
-    brc::CommonKnobs   m_common;                 // Touch, Velocity (no Pitch)
+    brc::CommonKnobs   m_common;                 // the sequencer's note (no Pitch knob)
     uint8_t            m_model = brc::k_String;  // the preset's noise band default (kShippedModel)
 };

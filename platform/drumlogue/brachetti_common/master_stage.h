@@ -238,12 +238,16 @@ struct MasterStage : MasterControls {
     // is mixed in by the accent's amount (a stronger one in progress wins),
     // held for kAccentDriveMs, then faded out over kAccentFadeMs.
     // ceiling: where the clip holds the peak (kAccentClip for an accent,
-    // kRollClip for a roll's stroke); the lower of two in progress wins.
+    // kRollClip for a roll's stroke).  Of two in progress, the one that
+    // drives harder (amount ÷ ceiling) wins whole, so an accented stroke of a
+    // roll is never clipped harder than the harder of the two alone (taking
+    // the larger amount AND the lower ceiling clipped it at full strength:
+    // 2.2× the high band of a clean restrike on BassPiz at 30 ms).
     void accent(float amount, float ceiling = kAccentClip) {
         if (!(amount > 0.0f)) return;
-        if (accent_mix > 0.0f) {
-            amount  = fmaxf(amount, accent_mix);
-            ceiling = fminf(ceiling, accent_ceil);
+        if (accent_mix > 0.0f && accent_mix * ceiling > amount * accent_ceil) {
+            amount  = accent_mix;
+            ceiling = accent_ceil;
         }
         accent_mix     = amount;
         accent_ceil    = ceiling;

@@ -48,20 +48,21 @@ MAX_BATCH = 200          # Preset is a uint8_t enum: keep every build under 256
 # Rows: how a spec becomes C initialisers, per unit layout
 # ---------------------------------------------------------------------------
 # The columns in slot order: the common pages (Program, Pitch = the root,
-# Poly, Velocity, Tone, Cutoff, Resnc, Gain), then the family's.  A column
+# two blank slots ("-2", "-3": load / save, to come), Tone, Cutoff, Resnc,
+# Gain), then the family's.  A column
 # no spec sets is 0 — the value of every family knob in a standard slot
 # (bar Attack, plate Chirp, world Rattle in VlRs'; noise GFad / Swel / Band /
 # VTon), where its mapping is the identity.
-MODAL_KNOBS = ["Prg", "Root", "Ply", "Vel", "Ton", "Cut", "Rsnc", "Gain",
+MODAL_KNOBS = ["Prg", "Root", "-2", "-3", "Ton", "Cut", "Rsnc", "Gain",
                "MlRs", "MlSt", "VlRs", "VlSt", "Ptls", "Mdl", "Dky", "Rel",
                "Mtr", "Hit", "InHm", "TbRd", "NzMx", "NzRs", "NzFl", "NzFq"]
-MODAL_KNOB_DEFAULTS = dict(Ply=0, Vel=1, VlRs=0, VlSt=0, Ptls=2, Mdl=3, Dky=150, Mtr=0,
+MODAL_KNOB_DEFAULTS = dict(VlRs=0, VlSt=0, Ptls=2, Mdl=3, Dky=150, Mtr=0,
                            Ton=0, Hit=0, Rel=10, InHm=0, Cut=1999, TbRd=10, Gain=0,
                            NzMx=10, NzRs=400, NzFl=0, NzFq=500, Rsnc=71, MlRs=600, MlSt=35)
 # BrcNoise: slot 1 is blank (no Pitch), GrnRate / GrnDpth are the mallet
 # knobs' slots (MlSt, MlRs).  Its Model value (the noise band default) is
 # not a column: add a new preset's to kShippedModel in presets.h by hand.
-NOISE_KNOBS = ["Prg", "-", "Ply", "Vel", "Ton", "Cut", "Rsnc", "Gain",
+NOISE_KNOBS = ["Prg", "-", "-2", "-3", "Ton", "Cut", "Rsnc", "Gain",
                "MlSt", "MlRs", "GFad", "Swel", "NzMx", "NzRs", "NzFl", "NzFq",
                "Band", "Rel", "VTon", "Pnch", "Root", "Dky"]
 # Standard knobs whose slot a unit gave to its Punch knob: the column ships
@@ -92,7 +93,7 @@ def shipped_table(text, unit, values, at=None):
     else:
         vals[at] = new[0]
     return text[:m.start(2)] + ", ".join(vals) + text[m.end(2):]
-NOISE_KNOB_DEFAULTS = dict(Ply=0, Vel=1, MlRs=500, MlSt=40, VlRs=0, VlSt=0, Mdl=5, Ton=0,
+NOISE_KNOB_DEFAULTS = dict(MlRs=500, MlSt=40, VlRs=0, VlSt=0, Mdl=5, Ton=0,
                            Hit=50, Rel=18, Cut=1999, Gain=3, NzMx=95, NzRs=900, NzFl=1,
                            NzFq=500, Rsnc=71, Root=84, Dky=20)
 # Integer knobs (the table is int16_t) and their ranges.

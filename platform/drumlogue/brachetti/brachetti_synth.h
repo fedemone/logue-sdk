@@ -10,7 +10,7 @@
 //
 // The knobs.  The drumlogue reads the 24 knob names and ranges once, from
 // header.c, so they cannot change with the family.  Pages 1-2 (Program, Pitch,
-// Touch, Velocity, Tone, Cutoff, Resnc, Gain) are the same on every family
+// two blank, Tone, Cutoff, Resnc, Gain) are the same on every family
 // unit already and pass straight through.  Pages 3-6 carry each family's
 // dedicated knobs: kFamilies[f].slot says which of the family's knobs sits
 // in each of Brachetti's slots (most families keep their own layout).  Where

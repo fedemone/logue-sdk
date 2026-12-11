@@ -3,10 +3,12 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       preset_column_in
 //   knobs.h          name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -58,23 +60,25 @@ static inline const char* preset_name(uint8_t idx) {
     return brc::name_at(kPresetNames, idx, "Unknown");
 }
 
-// One row per preset, one column per knob in slot order: the knob
-// values each preset ships with.  The Pitch column holds the preset's ROOT
-// NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
-// VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
-// pin them so a preset cannot quietly ship its own.
-// int16_t: the stored range is [-10, 1999].
+// One row per preset, one column per knob in slot order: the knob values each
+// preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
+// not a knob value: the Pitch knob is an offset in semitones from it.  The
+// columns of the knobs the host owns (Pitch, VlMllRes, Tone, Cutoff, Resnc)
+// are never loaded; the static_asserts below pin them so a preset cannot
+// quietly ship its own. int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain Buzz BzTn Crck Tght Pnch  Mdl  Dky BzLn  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
-    {   0,  50,   0,   1,   0,1999,  71,   5, 400,  20,   0,   0,   0,   5, 168,   9,   0,  30,   0,   8,  50, 920,   2, 300},   // 0: Tabor
-    {   1,  38,   0,   1,   0,1999,  71,   5, 300,   5,   0,   0,   0,   5, 168,   9,   0,  20,   0,   8,  40, 900,   2, 500},   // 1: Daf
-    {   2,  55,   0,   1,   0,1999,  71,   5, 800,  35,   0,   0,   0,   5, 168,   9,   0,   0,   0,   8,  15, 950,   2, 600},   // 2: MbiraBz
-    {   3,  45,   0,   1,   0,1999,  71,   5, 500,  30,   0,   0,   0,   5, 168,   9,   0,  40,   0,   8,  10, 930,   2, 300},   // 3: TomBuzz
-    {   4,  45,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   1, 160,  10,   0,   0,   0,  10,  24, 200,   2, 200},   // 4: Marranz
-    {   5,  26,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   1, 160,  10,   0,   0,   0,  10,  24, 200,   2, 200},   // 5: Spring
-    {   6,  50,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   1, 160,  10,   0,   0,   0,  10,  24, 200,   2, 200},   // 6: Gopichd
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain Buzz BzTn Crck Tght Pnch  Mdl  Dky BzLn  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    {   0,  50,   0,   0,   0,1999,  71,   5, 400,  20,   0,   0,   0,   5, 168,   9,   0,  30,   0,   8,  50, 920,   2, 300},   // 0: Tabor
+    {   1,  38,   0,   0,   0,1999,  71,   5, 300,   5,   0,   0,   0,   5, 168,   9,   0,  20,   0,   8,  40, 900,   2, 500},   // 1: Daf
+    {   2,  55,   0,   0,   0,1999,  71,   5, 800,  35,   0,   0,   0,   5, 168,   9,   0,   0,   0,   8,  15, 950,   2, 600},   // 2: MbiraBz
+    {   3,  45,   0,   0,   0,1999,  71,   5, 500,  30,   0,   0,   0,   5, 168,   9,   0,  40,   0,   8,  10, 930,   2, 300},   // 3: TomBuzz
+    {   4,  45,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   1, 160,  10,   0,   0,   0,  10,  24, 200,   2, 200},   // 4: Marranz
+    {   5,  26,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   1, 160,  10,   0,   0,   0,  10,  24, 200,   2, 200},   // 5: Spring
+    {   6,  50,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   1, 160,  10,   0,   0,   0,  10,  24, 200,   2, 200},   // 6: Gopichd
 };
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are blank (load / save to come): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),

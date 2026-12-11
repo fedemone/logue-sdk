@@ -163,13 +163,19 @@ shell's air adds ~25 per struck kettle on FlrTom and DkTenor:
 | Tenor → Timpani | 2,853 | 1,152 |
 | DkTenor → Timpani | 2,785 | 1,262 |
 
+**Retuned by ear on the drumlogue.**  Odaiko's `Dkay` now ships at 1030 (was
+1600), GrCassa's at 1200 (was 1700), and Tenor's `TubRad` at 10.0 (was 7.0):
+each preset now plays what that knob position played before (the knob keeps
+its old reference point, `kRetuned` in `presets.h`), and the rest of the
+knob's travel sounds as it did.
+
 ## Knobs
 
 Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all twelve Brachetti units.  Pages 3 onward hold this family's **dedicated knobs**.
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · `Touch` · `Velocity` |
+| 1 | common | `Program` · `Pitch` · (blank) · (blank) |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `Knock` · `MlltStif` · `VlMllRes` · `VlMllStf` |
 | 4 | dedicated | `Fill` · `Dkay` · `Rel` · `Mterl` |
@@ -182,13 +188,12 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the root: retunes a kettle (a new note takes the second kettle) |
-| `Touch` | how much each strike varies (the human touch, below): 100 % as shipped, 0 every strike alike, 200 % twice as much |
-| `Velocity` | velocity bias: ghost (−) … as played (0) … wham (+) |
+| (blank) ×2 | free, for loading and saving your own knob settings (to come); they held `Touch` and `Velocity` |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
 
-`Pitch`, `Touch`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `VlMllRes` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).  `Touch` sits in the slot the other units' `Poly` had; the kernel always has its two kettles.
+`Pitch`, `Tone`, `Cutoff`, `Resnc` and `VlMllRes` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).  Slot 2 is where the other units' `Poly` was; the kernel always has its two kettles.
 
 ### Dedicated knobs
 
@@ -217,17 +222,17 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 11-15 dB with the strike's peak unchanged.  It is `brc::Punch`, shared by all nine units.
 
-### Touch, accent and ratchets
+### Human touch, accent and ratchets
 
-Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  `Touch` scales all three: at 0 every strike is alike, at 200 % they vary twice as much.
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  It has no knob: every strike takes the incoming velocity, with this touch.
 
-**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder and brighter (Tone up to +6, fading over half a second); the kernel's own soft knee drives its attack. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+**Accent.** Past velocity 102 a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder and brighter (Tone up to +6, fading over half a second); the kernel's own soft knee drives its attack. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
 
 **Rolls.** A stroke on a kettle still ringing retriggers it in place, as before: its ring is kept and the stroke adds to it.
 
 ### Knob review
 
-Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani and Tenor, which ship no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot holds `Touch`: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Depth` (in `NzRes`'s place in Brachetti) is new, and acts on FlrTom and DkTenor only.  `Gain` is drive re-anchored so the shipped value is transparent.
+Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani and Tenor, which ship no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot is blank: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Depth` (in `NzRes`'s place in Brachetti) is new, and acts on FlrTom and DkTenor only.  `Gain` is drive re-anchored so the shipped value is transparent.
 
 Measured with [`knob_liveness.py`](../../tools/brachetti_equiv/knob_liveness.py), which moves each knob to both ends on every preset and scores how much the sound changes.
 
@@ -270,7 +275,7 @@ cd ../../tools/brachetti_equiv && ./arm_equiv.sh ../../brachetti_split/brachetti
 | `modal_drum_data_toms.h` | FlrTom's and Tenor's tables, generated by [`kernel_table.py`](../../tools/kernel_tables/README.md) |
 | `synth_engine.h` | the knobs → the kernel's modifiers, and the unit's own master stage |
 
-The parts every family unit shares — the knob helpers, the REFERENCE ANCHORS, the Velocity knob, note routing and the master stage (the kernel uses its knob half and runs its own limiter) — are in [`brachetti_common`](../../brachetti_common/), whose README has the rules for changing them.
+The parts every family unit shares — the knob helpers, the REFERENCE ANCHORS, note routing and the master stage (the kernel uses its knob half and runs its own limiter) — are in [`brachetti_common`](../../brachetti_common/), whose README has the rules for changing them.
 
 ## Relation to the original
 

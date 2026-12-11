@@ -232,6 +232,10 @@ public:
     // The value of a standard knob whose slot the unit gave away, for preset
     // idx (it then plays as the preset always did).
     static int32_t fixed_knob(uint8_t idx, uint8_t role) { (void)idx; (void)role; return 0; }
+    // The raw value a standard knob's mappings pivot on for preset idx
+    // (REFERENCE ANCHORS): the shipped one, unless the unit retuned it by ear
+    // since (brc::RetunedKnob: the unit returns brc::voiced_at on its table).
+    static int32_t voiced_at(uint8_t idx, uint8_t role, int32_t shipped) { (void)idx; (void)role; return shipped; }
     // A family knob's display string (strings-type knobs only).
     static const char* family_knob_text(uint8_t slot, int32_t value) { (void)slot; (void)value; return nullptr; }
 
@@ -296,8 +300,8 @@ public:
 
 protected:
     // ── Building blocks for a unit's NoteOn ─────────────────────────────────
-    // MIDI velocity × the Velocity knob.
-    float strike_velocity(uint8_t midi) const { return m_common.velocity.apply(midi_velocity(midi)); }
+    // MIDI velocity, 0..1.
+    static float strike_velocity(uint8_t midi) { return midi_velocity(midi); }
 
     // Round-robin within kVoices.  With fuse_sec > 0, a stroke on the same note
     // within fuse_sec of the last one re-strikes that voice instead (roll
@@ -390,7 +394,7 @@ protected:
     // The touch is drawn on every strike, unless BRC_PLAY_AS_BEFORE builds a
     // family that had none (Unit::kTouchBefore: BrcWorld always had it).
     StrikeFeel feel(uint8_t midi) {
-        return strike_feel(m_touch, strike_velocity(midi), m_common.touch_width(!kPlayAsBefore || Unit::kTouchBefore));
+        return strike_feel(m_touch, strike_velocity(midi), !kPlayAsBefore || Unit::kTouchBefore);
     }
     static constexpr bool kTouchBefore = false;
 
@@ -501,7 +505,7 @@ protected:
     int32_t           m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t           m_preset_idx = 0;
     Anchors           m_anchor;
-    CommonKnobs       m_common;             // Pitch, Touch, Velocity
+    CommonKnobs       m_common;             // Pitch (the sequencer's note)
     uint8_t           m_model = k_String;   // Model knob
 
 private:
@@ -568,22 +572,28 @@ private:
         return (s != kNoSlot) ? row[s] : Unit::fixed_knob(idx, role);
     }
 
-    // The shipped knob values every mapping pivots on (REFERENCE ANCHORS).
+    // The value a standard knob's mappings pivot on: where the preset was
+    // voiced (its shipped value, unless the unit retuned it since).
+    static int32_t anchor_at(const int16_t* row, uint8_t idx, uint8_t role) {
+        return Unit::voiced_at(idx, role, shipped(row, idx, role));
+    }
+
+    // The knob values every mapping pivots on (REFERENCE ANCHORS).
     void capture_anchors(const int16_t* row) {
         const uint8_t i = m_preset_idx;
-        m_anchor.decay        = knob::decay(shipped(row, i, k_paramDkay));
-        m_anchor.mallet_stiff = knob::mallet_stiff(shipped(row, i, k_paramMlltStif));
-        m_anchor.model        = (uint8_t)shipped(row, i, k_paramModel);
-        const int32_t partls  = shipped(row, i, k_paramPartls);
+        m_anchor.decay        = knob::decay(anchor_at(row, i, k_paramDkay));
+        m_anchor.mallet_stiff = knob::mallet_stiff(anchor_at(row, i, k_paramMlltStif));
+        m_anchor.model        = (uint8_t)anchor_at(row, i, k_paramModel);
+        const int32_t partls  = anchor_at(row, i, k_paramPartls);
         m_anchor.partls       = (partls <= 4) ? partls : 0;
-        m_anchor.inharm       = knob::inharm(shipped(row, i, k_paramInharm));
-        m_anchor.material     = knob::material(shipped(row, i, k_paramMterl));
-        m_anchor.hit_pos      = knob::hit_pos(shipped(row, i, k_paramHitPos));
-        m_anchor.tube_radius  = knob::tube_radius(shipped(row, i, k_paramTubRad));
-        m_anchor.mallet_res   = knob::mallet_res(shipped(row, i, k_paramMlltRes));
-        m_anchor.release      = knob::release(shipped(row, i, k_paramRel));
-        m_anchor.vel_stiff    = knob::percent(shipped(row, i, k_paramVlMllStf));
-        m_anchor.vel_res      = knob::percent(shipped(row, i, k_paramVlMllRes));
+        m_anchor.inharm       = knob::inharm(anchor_at(row, i, k_paramInharm));
+        m_anchor.material     = knob::material(anchor_at(row, i, k_paramMterl));
+        m_anchor.hit_pos      = knob::hit_pos(anchor_at(row, i, k_paramHitPos));
+        m_anchor.tube_radius  = knob::tube_radius(anchor_at(row, i, k_paramTubRad));
+        m_anchor.mallet_res   = knob::mallet_res(anchor_at(row, i, k_paramMlltRes));
+        m_anchor.release      = knob::release(anchor_at(row, i, k_paramRel));
+        m_anchor.vel_stiff    = knob::percent(anchor_at(row, i, k_paramVlMllStf));
+        m_anchor.vel_res      = knob::percent(anchor_at(row, i, k_paramVlMllRes));
     }
 
     void set_exciters(void (Exciter::*set)(int32_t), int32_t value) {

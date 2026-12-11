@@ -9,8 +9,9 @@ parameter, it renders the same short session with the parameter at `points`
 values spread over its whole range, under several CONTEXTS — the shipped
 settings, and settings where the knobs that gate other knobs are moved (noise
 opened up, the master filter closed, Partls/Model/Dkay moved, Velocity at both
-ends, and a few random knob states).  A parameter is DEAD for a family when, in
-every context and on every member, every value renders bit-identically.
+ends where the unit has that knob (the original), and a few random knob
+states).  A parameter is DEAD for a family when, in every context and on every
+member, every value renders bit-identically.
 
 Each session renders three spans so a difference can be located:
   strike  the sequencer gate (same-tick on/off), 0.6 s

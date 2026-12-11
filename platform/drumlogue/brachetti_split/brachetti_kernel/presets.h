@@ -5,7 +5,7 @@
 // From brachetti_common (its README.md indexes every helper):
 //   common_knobs.h   CommonLayout
 //   dsp_math.h       preset_column_in
-//   knobs.h          HostKnob, name_at
+//   knobs.h          HostKnob, RetunedKnob, name_at
 #include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
@@ -21,8 +21,8 @@
 enum ParamIndex : uint8_t {
     k_paramProgram   = brc::CommonLayout::k_paramProgram,  // 0  page 1: common (brc::CommonLayout)
     k_paramPitch     = brc::CommonLayout::k_paramPitch,  // 1
-    k_paramTouch     = brc::CommonLayout::k_paramTouch,  // 2
-    k_paramVelocity  = brc::CommonLayout::k_paramVelocity,  // 3
+    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  blank: load / save (to come)
+    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  blank: load / save (to come)
     k_paramTone      = brc::CommonLayout::k_paramTone,  // 4  page 2: common (brc::CommonLayout)
     k_paramCutoff    = brc::CommonLayout::k_paramCutoff,  // 5
     k_paramResnc     = brc::CommonLayout::k_paramResnc,  // 6
@@ -83,9 +83,9 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob values the
 // preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
 // not a knob value: the Pitch knob is an offset in semitones from it.  The
-// columns of the knobs the host owns (Velocity, VlMllRes, Tone, Cutoff,
-// Resnc) are never loaded; the static_asserts below pin them so a preset
-// cannot quietly ship its own.  int16_t: the stored range is [-10, 1999].
+// columns of the knobs the host owns (VlMllRes, Tone, Cutoff, Resnc) are
+// never loaded; the static_asserts below pin them so a preset cannot quietly
+// ship its own.  int16_t: the stored range is [-10, 1999].
 //
 //  * Timpani: note 52 (E3) — the kettle's dominant sustained partial measures
 //    165.5 Hz ≈ E3 (the 110 Hz A2 principal sits a fifth below), so the
@@ -96,15 +96,27 @@ static inline const char* preset_name(uint8_t idx) {
 //    brighter crack (NzMix 52, NzFltFrq 800 ≈ 8 kHz) and a leaner boom for a
 //    brighter, longer ring.
 static constexpr int16_t kPresetKnobs[kNumPresets][k_lastParamIndex] = {
-    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Ptls  Dky  Rel  Mtr  Hit InHm TbRd Pnch NzMx NzFq Dpth
-    {   0,  52,   0,   1,   0,1999,  71,   4, 360,  30,   0,  40,   2, 150,  18,  10,  36,   1,   0,   0,   1, 380, 167},   // 0: Timpani
-    {   1,  41,   0,   1,   0,1999,  71,   5, 250,  45,   0,   0,   1, 120,  15,  10,  30,   0,  16,   0,  52, 800, 167},   // 1: Taiko
-    {   2,  34,   0,   1,   0,1999,  71,   5, 300,  40,   0,   0,   1, 160,  15,  10,  30,   0,  18,   0,  45, 600, 167},   // 2: Odaiko
-    {   3,  36,   0,   1,   0,1999,  71,   4, 200,  20,   0,  40,   2, 170,  18,   5,  20,   1,  18,   0,  20, 200, 167},   // 3: GrCassa
-    {   4,  41,   0,   1,   0,1999,  71,   4, 300,  40,   0,  40,   2, 140,  15,  10,  30,   0,  16,   0,   1, 380, 167},   // 4: FlrTom
-    {   5,  50,   0,   1,   0,1999,  71,   4, 350,  35,   0,  40,   2, 100,  15,  10,  30,   0,  14,   0,   1, 380, 167},   // 5: Tenor
-    {   6,  48,   0,   1,   0,1999,  71,   4, 300,  40,   0,  40,   2, 140,  15,  10,  30,   0,  16,   0,   1, 380, 167}    // 6: DkTenor
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Ptls  Dky  Rel  Mtr  Hit InHm TbRd Pnch NzMx NzFq Dpth
+    {   0,  52,   0,   0,   0,1999,  71,   4, 360,  30,   0,  40,   2, 150,  18,  10,  36,   1,   0,   0,   1, 380, 167},   // 0: Timpani
+    {   1,  41,   0,   0,   0,1999,  71,   5, 250,  45,   0,   0,   1, 120,  15,  10,  30,   0,  16,   0,  52, 800, 167},   // 1: Taiko
+    {   2,  34,   0,   0,   0,1999,  71,   5, 300,  40,   0,   0,   1, 103,  15,  10,  30,   0,  18,   0,  45, 600, 167},   // 2: Odaiko
+    {   3,  36,   0,   0,   0,1999,  71,   4, 200,  20,   0,  40,   2, 120,  18,   5,  20,   1,  18,   0,  20, 200, 167},   // 3: GrCassa
+    {   4,  41,   0,   0,   0,1999,  71,   4, 300,  40,   0,  40,   2, 140,  15,  10,  30,   0,  16,   0,   1, 380, 167},   // 4: FlrTom
+    {   5,  50,   0,   0,   0,1999,  71,   4, 350,  35,   0,  40,   2, 100,  15,  10,  30,   0,  20,   0,   1, 380, 167},   // 5: Tenor
+    {   6,  48,   0,   0,   0,1999,  71,   4, 300,  40,   0,  40,   2, 140,  15,  10,  30,   0,  16,   0,   1, 380, 167}    // 6: DkTenor
 };
+
+// Knobs retuned by ear on hardware after the preset was voiced: its row ships
+// the new value and the knob's anchor stays where the preset was voiced, so
+// the preset now plays what that knob position played (brc::RetunedKnob).
+static constexpr brc::RetunedKnob kRetuned[] = {
+    {2, k_paramDkay,   160},   // Odaiko:  Dkay 1600 → 1030
+    {3, k_paramDkay,   170},   // GrCassa: Dkay 1700 → 1200
+    {5, k_paramTubRad,  14},   // Tenor:   TubRad 7.0 → 10.0
+};
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are blank (load / save to come): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),
@@ -127,8 +139,6 @@ static_assert(brc::preset_column_in(kPresetKnobs, k_paramPartls, 0, 4),
 // MUST track header.c's `.init` fields for these slots.
 static const brc::HostKnob kHostKnobs[] = {
     { k_paramPitch,    0    },
-    { k_paramTouch,    100  },
-    { k_paramVelocity, 0    },
     { k_paramTone,     0    },
     { k_paramCutoff,   1999 },
     { k_paramResnc,    71   },

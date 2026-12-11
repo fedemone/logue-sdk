@@ -3,10 +3,12 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       preset_column_in
 //   knobs.h          name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -79,35 +81,37 @@ static inline const char* preset_name(uint8_t idx) {
     return brc::name_at(kPresetNames, idx, "Unknown");
 }
 
-// One row per preset, one column per knob in slot order: the knob
-// values each preset ships with.  The Pitch column holds the preset's ROOT
-// NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
-// VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
-// pin them so a preset cannot quietly ship its own.
-// int16_t: the stored range is [-10, 1999].
+// One row per preset, one column per knob in slot order: the knob values each
+// preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
+// not a knob value: the Pitch knob is an offset in semitones from it.  The
+// columns of the knobs the host owns (Pitch, VlMllRes, Tone, Cutoff, Resnc)
+// are never loaded; the static_asserts below pin them so a preset cannot
+// quietly ship its own. int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt Pnch VlSt Ptls  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
-    {   0,  72,   0,   1,   0,1999,  71,  20, 800,  13,   0,   0,   0,   6, 194,   5,  -7,   0,   2,   7,   0, 300,   0,1200},   // 0: Marimba   — exemplar BAR voice
-    {   1,  72,   0,   1,   0,1999,  71,   0, 900,  34,   0,   0,   0,   1, 200,  20,  30,   0,   1,  18,   5, 300,   0,1500},   // 1: TblrBel
-    {   2,  72,   0,   1,   0,1999,  71,   0, 500,  30,   0,   0,   0,   1, 200,  18,  28,   0,   0,  13,   0, 300,   0,1000},   // 2: Vibrph
-    {   3,  48,   0,   1,   0,1999,  71,   0, 900,  50,   0,   0,   0,   2, 156,   2,  24,   0,   1,   3,   5, 420,   0, 900},   // 3: Wodblk
-    {   4,  65,   0,   1,   0,1999,  71,   3, 700,  39,   0,   0,   0,   1, 192,   5,   6,   0,   0,   7,  10, 260,   0, 720},   // 4: Kalimba
-    {   5,  60,   0,   1,   0,1999,  71,   5, 600,   0,   0,   0,   0,   4, 200,  12,  18,   0,   0,   9,   0, 300,   0,1000},   // 5: StelPan
-    {   6,  79,   0,   1,   0,1999,  71,   0, 900,  48,   0,   0,   0,   2,  13,   1,  -3,   0,   0,   1,  20, 260,   0, 800},   // 6: Claves
-    {   7,  76,   0,   1,   0,1999,  71,   0, 700,   5,   0,   0,   0,   4, 200,  18,  30,   0,   1,  18,   0, 300,   0,1200},   // 7: GlsBwl
-    {   8,  60,   0,   1,   0,1999,  71,   0, 700,  27,   0,   0,   0,   6, 177,  10,   8,   0,   1,   3,   0, 300,   0, 800},   // 8: SltDrm
-    {   9,  88,   0,   1,   0,1999,  71,   0, 100,  45,   0,   0,   0,   7, 200,   5,   5,   0,   0,  19,  50, 110,   0, 390},    // 9: GlsBotl
-    {  10,  85,   0,   1,   0,1999,  71,   0, 800,  45,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,  17, 420,   0, 637},   // 10: WdBlkHi
-    {  11,  72,   0,   1,   0,1999,  71,   0, 800,   2,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 420,   0, 566},   // 11: TmplBlk
-    {  12,  64,   0,   1,   0,1999,  71,   0,1000,   5,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 300,   0, 300},   // 12: SltDrHi
-    {  13,  57,   0,   1,   0,1999,  71,   0, 800,  20,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 300,   0, 300},   // 13: SltDrLo
-    {  14,  64,   0,   1,   0,1999,  71,   0, 576,  45,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   8, 420,   0, 900},   // 14: Bamboo
-    {  15,  73,   0,   1,   0,1999,  71,   0, 800,  50,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,  30, 300,   0, 125},   // 15: Coconut
-    {  16,  45,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   5, 300,   0, 400},   // 16: UduTone
-    {  17,  64,   0,   1,   0,1999,  71,   0, 800,  39,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,  12, 260,   0, 605},   // 17: KlmbE4
-    {  18,  69,   0,   1,   0,1999,  71,   0, 632,  33,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 260,   0, 720},   // 18: KlmbA4
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt Pnch VlSt Ptls  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    {   0,  72,   0,   0,   0,1999,  71,  20, 800,  13,   0,   0,   0,   6, 194,   5,  -7,   0,   2,   7,   0, 300,   0,1200},   // 0: Marimba   — exemplar BAR voice
+    {   1,  72,   0,   0,   0,1999,  71,   0, 900,  34,   0,   0,   0,   1, 200,  20,  30,   0,   1,  18,   5, 300,   0,1500},   // 1: TblrBel
+    {   2,  72,   0,   0,   0,1999,  71,   0, 500,  30,   0,   0,   0,   1, 200,  18,  28,   0,   0,  13,   0, 300,   0,1000},   // 2: Vibrph
+    {   3,  48,   0,   0,   0,1999,  71,   0, 900,  50,   0,   0,   0,   2, 156,   2,  24,   0,   1,   3,   5, 420,   0, 900},   // 3: Wodblk
+    {   4,  65,   0,   0,   0,1999,  71,   3, 700,  39,   0,   0,   0,   1, 192,   5,   6,   0,   0,   7,  10, 260,   0, 720},   // 4: Kalimba
+    {   5,  60,   0,   0,   0,1999,  71,   5, 600,   0,   0,   0,   0,   4, 200,  12,  18,   0,   0,   9,   0, 300,   0,1000},   // 5: StelPan
+    {   6,  79,   0,   0,   0,1999,  71,   0, 900,  48,   0,   0,   0,   2,  13,   1,  -3,   0,   0,   1,  20, 260,   0, 800},   // 6: Claves
+    {   7,  76,   0,   0,   0,1999,  71,   0, 700,   5,   0,   0,   0,   4, 200,  18,  30,   0,   1,  18,   0, 300,   0,1200},   // 7: GlsBwl
+    {   8,  60,   0,   0,   0,1999,  71,   0, 700,  27,   0,   0,   0,   6, 177,  10,   8,   0,   1,   3,   0, 300,   0, 800},   // 8: SltDrm
+    {   9,  88,   0,   0,   0,1999,  71,   0, 100,  45,   0,   0,   0,   7, 200,   5,   5,   0,   0,  19,  50, 110,   0, 390},    // 9: GlsBotl
+    {  10,  85,   0,   0,   0,1999,  71,   0, 800,  45,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,  17, 420,   0, 637},   // 10: WdBlkHi
+    {  11,  72,   0,   0,   0,1999,  71,   0, 800,   2,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 420,   0, 566},   // 11: TmplBlk
+    {  12,  64,   0,   0,   0,1999,  71,   0,1000,   5,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 300,   0, 300},   // 12: SltDrHi
+    {  13,  57,   0,   0,   0,1999,  71,   0, 800,  20,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 300,   0, 300},   // 13: SltDrLo
+    {  14,  64,   0,   0,   0,1999,  71,   0, 576,  45,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   8, 420,   0, 900},   // 14: Bamboo
+    {  15,  73,   0,   0,   0,1999,  71,   0, 800,  50,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,  30, 300,   0, 125},   // 15: Coconut
+    {  16,  45,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   5, 300,   0, 400},   // 16: UduTone
+    {  17,  64,   0,   0,   0,1999,  71,   0, 800,  39,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,  12, 260,   0, 605},   // 17: KlmbE4
+    {  18,  69,   0,   0,   0,1999,  71,   0, 632,  33,   0,   0,   2,   1, 160,  10,   0,   0,   0,  10,   0, 260,   0, 720},   // 18: KlmbA4
 };
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are blank (load / save to come): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),
               "Punch is 0 on every preset: its mapping is the identity there");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramTone, 0, 0),

@@ -44,10 +44,11 @@ README.md has the engines, the knobs, the voicing and the credits.
 - **Nothing shared between units** (`kPresetNames`, `s_wire_lines` at
   namespace scope, `static`), **no user-defined constructors**, **per-sample
   code `force_inline`**.
-- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
-  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
-  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  A stroke on the note still ringing joins its ring at
@@ -81,7 +82,7 @@ README.md has the engines, the knobs, the voicing and the credits.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 30056 · .rodata 2688 · .data.rel.ro 108 · .data 4 · .bss 72992).
+  (shipped: .text 29676 · .rodata 2672 · .data.rel.ro 108 · .data 4 · .bss 72960).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 1072.1 ARM instructions per rendered frame).
 - Knobs: `../../tools/brachetti_equiv/knob_liveness.py cordiera`.

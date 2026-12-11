@@ -31,16 +31,19 @@ README.md lists the presets and what every knob does.
   mapping is a function of the DELTA from it, built so the delta 0 gives
   exactly the shipped sound (`knob_exp2(0)` is exactly 1.0; `fastpow2f(0)`,
   which it uses off the anchor, is 1.00002).  A new mapping must be anchored the same way, or the presets move.
+  A knob retuned by ear on hardware ships its new value and keeps its anchor
+  where the preset was voiced (`kRetuned` in `presets.h`, `brc::RetunedKnob`;
+  the anchors are captured through `voiced_at`), so the preset plays what
+  that knob position played: Odaiko's and GrCassa's `Dkay` (1600 → 1030, 1700 → 1200) and Tenor's `TubRad` (7.0 → 10.0).
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
   knobs (`../../brachetti_common/common_knobs.h`: `brc::CommonKnobs` handles
   them), the same on all twelve units; the pages after them are this family's.
   `ParamIndex` (`presets.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
   equal preset 0's row, and `kHostKnobs` (`presets.h`) must match the defaults
-  of the knobs LoadPreset skips (Pitch, Touch, Velocity, Tone, Cutoff, Resnc
-  and VlMllRes — static_asserts pin their table columns).  Slot 2 is `Touch`
-  (the other units' old Poly slot), slot 19 is `Punch` and slot 22 is
-  `Depth`.  A knob relabelled in `header.c`
+  of the knobs LoadPreset skips (Pitch, Tone, Cutoff, Resnc
+  and VlMllRes — static_asserts pin their table columns).  Slots 2-3 are
+  blank (load / save, to come), slot 19 is `Punch` and slot 22 is `Depth`.  A knob relabelled in `header.c`
   is listed in `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still
   compares it with the original; a knob with a new job is left out of the
   comparison and named.
@@ -48,10 +51,11 @@ README.md lists the presets and what every knob does.
   triggered at the end of NoteOn, applied right after `follow_and_gate` (the
   kernel: on the unit's output, in `master()`).  At 0 it is skipped entirely,
   so every preset renders byte-identically; keep it that way.
-- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
-  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
-  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, and a Tone up to 6 brighter that fades over 0.5 s
   (`m_accent_tone`: Tone is the unit's here).  The touch and the accent scale
   the strike (`Trigger(…, level)`).  No attack drive (the kernel's own
@@ -158,7 +162,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 18304 · .rodata 60460 · .data.rel.ro 704 · .data 4 · .bss 31424;
+  (shipped: .text 18356 · .rodata 60464 · .data.rel.ro 704 · .data 4 · .bss 31424;
   FlrTom's and Tenor's knocks are 27 KB of it).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this

@@ -3,10 +3,12 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       phase_inc, preset_column_in
-//   knobs.h          name_at
+//   knobs.h          RetunedKnob, name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -50,20 +52,30 @@ static inline const char* preset_name(uint8_t idx) {
     return brc::name_at(kPresetNames, idx, "Unknown");
 }
 
-// One row per preset, one column per knob in slot order: the knob
-// values each preset ships with.  The Pitch column holds the preset's ROOT
-// NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
-// VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
-// pin them so a preset cannot quietly ship its own.
-// int16_t: the stored range is [-10, 1999].
+// One row per preset, one column per knob in slot order: the knob values each
+// preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
+// not a knob value: the Pitch knob is an offset in semitones from it.  The
+// columns of the knobs the host owns (Pitch, VlMllRes, Tone, Cutoff, Resnc)
+// are never loaded; the static_asserts below pin them so a preset cannot
+// quietly ship its own. int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain Thmp Snap VThm VSnp DvTm Pnch  Dky  Rel Wght Clck Dive Tune NzMx NzRs NzFl NzFq
-    {   0,  36,   0,   1,   0,1999,  71,   4, 360,  30,   0,  40,   0,   0, 200,  18,  10,  36,   1,   0,   1, 420,   0, 380},   // 0: Kick2     — a solid kettledrum-bodied kick
-    {   1,  36,   0,   1,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,   5, 220,   0, 220},   // 1: 808Sub    — boom_osc pitch dive 160→45 Hz, depth on Dive (the Inharm role)
-    {   2,  36,   0,   1,   0,1999,  71,  12, 380,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,  15, 220,   0, 220},   // 2: Kick Drum
-    {   3,  36,   0,   1,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,   8, 220,   0, 160}    // 3: Boom      — boom_osc dive 125→35 Hz, a ~2.5 s tail, a felt beater's contact (kVoicing) and a little dark air
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain Thmp Snap VThm VSnp DvTm Pnch  Dky  Rel Wght Clck Dive Tune NzMx NzRs NzFl NzFq
+    {   0,  36,   0,   0,   0,1999,  71,   4, 360,  30,   0,  40,   0,   0, 200,  18,  10,  36,   1,   0,   1, 420,   0, 380},   // 0: Kick2     — a solid kettledrum-bodied kick
+    {   1,  36,   0,   0,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 180,   6,  -5,  38,   0,   3,   5, 220,   0, 220},   // 1: 808Sub    — boom_osc pitch dive 160→45 Hz, depth on Dive (the Inharm role)
+    {   2,  36,   0,   0,   0,1999,  71,  12, 380,  35,   0,   0,   0,   0, 100,   6,  -5,  38,   0,   3,  15, 220,   0, 220},   // 2: Kick Drum
+    {   3,  36,   0,   0,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,   8, 220,   0, 160}    // 3: Boom      — boom_osc dive 125→35 Hz, a ~2.5 s tail, a felt beater's contact (kVoicing) and a little dark air
 };
+
+// Knobs retuned by ear on hardware after the preset was voiced: its row ships
+// the new value and the knob's anchor stays where the preset was voiced, so
+// the preset now plays what that knob position played (brc::RetunedKnob).
+static constexpr brc::RetunedKnob kRetuned[] = {
+    {1, Param::k_paramDkay, 195},   // 808Sub: Dkay 1950 → 1800
+    {2, Param::k_paramDkay, 195},   // Kick:   Dkay 1950 → 1000
+};
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are blank (load / save to come): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramTone, 0, 0),

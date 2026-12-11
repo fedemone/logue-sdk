@@ -35,7 +35,7 @@ and nothing else.  README.md lists the presets and what every knob does.
   `ParamIndex` (`presets.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
   equal preset 0's row, and `kHostKnobs` (`presets.h`) must match the defaults
-  of the knobs LoadPreset skips (Pitch, Touch, Velocity, Tone, Cutoff, Resnc,
+  of the knobs LoadPreset skips (Pitch, Tone, Cutoff, Resnc,
   and Tang (was VlMllRes) — static_asserts pin their table columns).  Slot 19
   is `Punch`.  A knob relabelled in `header.c` is listed in
   `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still compares it
@@ -45,10 +45,11 @@ and nothing else.  README.md lists the presets and what every knob does.
   triggered at the end of NoteOn, applied right after `follow_and_gate` (the
   cymbal: after `cymbal.process()`).  At 0 it is skipped entirely, so every
   preset renders byte-identically; keep it that way.
-- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
-  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
-  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  A restroke on a ringing same-note voice re-excites it
@@ -100,7 +101,7 @@ and nothing else.  README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 14264 · .rodata 712 · .data.rel.ro 536 · .data 24320 · .bss 292).
+  (shipped: .text 13900 · .rodata 704 · .data.rel.ro 536 · .data 24288 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

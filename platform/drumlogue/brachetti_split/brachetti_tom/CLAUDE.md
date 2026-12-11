@@ -31,13 +31,17 @@ README.md lists the presets and what every knob does.
   mapping is a function of the DELTA from it, built so the delta 0 gives
   exactly the shipped sound (`knob_exp2(0)` is exactly 1.0; `fastpow2f(0)`,
   which it uses off the anchor, is 1.00002).  A new mapping must be anchored the same way, or the presets move.
+  A knob retuned by ear on hardware ships its new value and keeps its anchor
+  where the preset was voiced (`kRetuned` in `presets.h`, `brc::RetunedKnob`;
+  the anchors are captured through `voiced_at`), so the preset plays what
+  that knob position played: Tumba's `Dkay` (1600 → 1150).
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
   knobs (`../../brachetti_common/common_knobs.h`), the same on all twelve units;
   pages 3-6 are this family's.  `brc::ModalLayout`
   (`../../brachetti_common/modal_synth.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
-  equal preset 0's row, and the knobs the host owns (the common Pitch, Touch,
-  Velocity, Tone, Cutoff, Resnc, and Slap (the VlMllRes role)) are never
+  equal preset 0's row, and the knobs the host owns (the common Pitch,
+  Tone, Cutoff, Resnc, and Slap (the VlMllRes role)) are never
   loaded: static_asserts in `presets.h` pin their table columns.  Rel's slot
   is `Punch` (`role_at` returns `brc::kFamilyKnob` there; `fixed_knob` gives
   Rel each preset's shipped value, `kShippedRel`).  A knob relabelled in
@@ -49,10 +53,11 @@ README.md lists the presets and what every knob does.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
-- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
-  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
-  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  A stroke on the note still ringing joins its ring at
@@ -112,7 +117,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 20568 · .rodata 7472 · .data.rel.ro 208 · .data 5504 · .bss 292).
+  (shipped: .text 20156 · .rodata 7472 · .data.rel.ro 208 · .data 5472 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

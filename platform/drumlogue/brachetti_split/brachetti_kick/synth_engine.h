@@ -28,7 +28,7 @@
 //   knobs.h          knob::decay, knob::hit_pos, knob::inharm,
 //                    knob::mallet_res, knob::mallet_stiff, knob::material,
 //                    knob::percent, knob::release, knob::tube_radius, name_at,
-//                    off_anchor, off_unity
+//                    off_anchor, off_unity, voiced_at
 //   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
@@ -54,6 +54,10 @@ public:
     static const int16_t* preset_knobs(uint8_t idx) { return kPresetKnobs[idx]; }
     static const brc::ModalPresetConfig& modal_config(uint8_t idx) { return kModalConfigs[idx]; }
     static float out_trim(uint8_t idx) { return kOutTrim[idx]; }
+    // Knobs retuned by ear since the preset was voiced (presets.h kRetuned).
+    static int32_t voiced_at(uint8_t idx, uint8_t role, int32_t shipped) {
+        return brc::voiced_at(kRetuned, idx, role, shipped);
+    }
 
     // ── The kick's own knobs in two standard slots (presets.h) ──────────────
     static constexpr uint8_t role_at(uint8_t slot) {

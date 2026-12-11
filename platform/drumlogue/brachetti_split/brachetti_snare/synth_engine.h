@@ -27,7 +27,7 @@
 //   dsp_math.h       clampf, knob_exp2, or_default, phase_inc
 //   knobs.h          knob::decay, knob::mallet_res, knob::mallet_stiff,
 //                    knob::noise_res, knob::percent, knob::release,
-//                    knob::tube_radius, name_at
+//                    knob::tube_radius, name_at, voiced_at
 //   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
@@ -53,6 +53,10 @@ public:
     static const int16_t* preset_knobs(uint8_t idx) { return kPresetKnobs[idx]; }
     static const brc::ModalPresetConfig& modal_config(uint8_t idx) { return kModalConfigs[idx]; }
     static float out_trim(uint8_t idx) { return kOutTrim[idx]; }
+    // Knobs retuned by ear since the preset was voiced (presets.h kRetuned).
+    static int32_t voiced_at(uint8_t idx, uint8_t role, int32_t shipped) {
+        return brc::voiced_at(kRetuned, idx, role, shipped);
+    }
 
     // Punch sits in Partls' slot (presets.h); Partls plays at each preset's
     // shipped value.

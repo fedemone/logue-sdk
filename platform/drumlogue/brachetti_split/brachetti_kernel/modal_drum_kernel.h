@@ -129,9 +129,9 @@ public:
     // kettle still ringing keeps its ring at its own level.  1 = as before.
     void Trigger(uint8_t note, float ratio, float velocity, float level = 1.0f) {
         if (!IsActive()) return;
-        // Ceiling 2.0, not 1.0: the Velocity knob can ask for a strike harder
-        // than MIDI 127 (bounded to 1.30 there), and clamping it back to 1.0
-        // would make its "wham" direction dead.  This only guards against
+        // Ceiling 2.0, not 1.0: the human touch can ask for a strike a little
+        // harder than MIDI 127 (up to 1.06), and clamping it back to 1.0
+        // would flatten the loudest hits.  This only guards against
         // garbage: exc_gain, knock and noise scale linearly past 1.0 and the
         // pitch glide is still pole-clamped in Process().
         const float v = (velocity < 0.0f) ? 0.0f : (velocity > 2.0f ? 2.0f : velocity);
@@ -211,7 +211,7 @@ private:
     // its table amp: gain[m] carries a sin(theta) that cancels the resonator's
     // own 1/sin(theta), so the impulse peak is ~amp (see DeriveVoiceRange), and
     // the driving burst is at most 2*40/pi ~ 26 sample-equivalents at up to
-    // twice nominal velocity (the Velocity knob's wham ceiling).  Deliberately
+    // twice nominal velocity (Trigger's ceiling).  Deliberately
     // an OVER-estimate: too large only delays a retirement, it cannot cause an
     // early one.
     static constexpr float kRetireEps    = 1.0e-5f;

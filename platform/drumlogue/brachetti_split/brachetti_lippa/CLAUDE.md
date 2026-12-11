@@ -75,10 +75,11 @@ credits, the presets and what the knobs do.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
-- **Touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
-  little, as a player's would (the human touch: ±6 % velocity, ±0.6 dB, ±0.05
-  hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  Each stroke takes the next of the two voices
@@ -128,14 +129,18 @@ credits, the presets and what the knobs do.
   factors (or offsets) once per strike, each exactly 1 (0) at the preset's
   shipped value, so a preset renders byte-identically until a knob moves.  A
   new loop setting that a knob should reach goes through one of them.
-  README.md "Knobs" tabulates them.
+  README.md "Knobs" tabulates them.  A knob retuned by ear on hardware ships
+  its new value and keeps its anchor where the preset was voiced (`kRetuned`
+  in `presets.h`, `brc::RetunedKnob`; the anchors are captured through
+  `voiced_at`), so the preset plays what that knob position played: Bendir's
+  `Dkay` (1600 → 1410).
 - **Per-sample code stays inline** (`force_inline` on `Drum::process` and
   `excite`).
 
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 27548 · .rodata 2432 · .data.rel.ro 112 · .data 4 · .bss 106400).
+  (shipped: .text 27148 · .rodata 2416 · .data.rel.ro 112 · .data 4 · .bss 106368).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

@@ -32,7 +32,7 @@ namespace brc {
 
 constexpr int kNumVoices = 4;   // the CPU budget: at most four voices ring at once
 // The voices a unit plays at once: two, where the Poly knob it replaced
-// (common slot 2, now Touch) shipped and every preset was voiced.  A third
+// (common slot 2, now blank) shipped and every preset was voiced.  A third
 // strike takes the oldest voice; a restrike of the same note joins its own
 // (kStrikeKeep).  Up to kNumVoices fits the CPU budget.  A check tool may
 // build with -DBRC_VOICES=1 (restrike_check.py: every strike on one slot).
@@ -59,7 +59,7 @@ struct VoiceBase {
     bool    is_active        = false;
     bool    is_releasing     = false;
     uint8_t current_note     = 60;
-    float   current_velocity = 0.0f;   // MIDI velocity × the Velocity knob
+    float   current_velocity = 0.0f;   // MIDI velocity, 0..1, with the human touch
 
     // Preset-change fade.  A voice cannot survive a preset change — the new
     // preset rewrites the per-voice coefficients — so it fades out and is

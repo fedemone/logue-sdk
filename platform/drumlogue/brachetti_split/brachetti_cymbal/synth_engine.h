@@ -180,12 +180,11 @@ public:
     // Notes
     // ==========================================================================
     inline void NoteOn(uint8_t note, uint8_t velocity) {
-        // The Velocity knob biases the strike once, here: it drives the
-        // stick, the noise drivers and the ring.
-        // Then the human touch (velocity, level) and the accent (level, Tone,
-        // the attack's drive): brc::StrikeFeel.
-        const float vel = m_common.velocity.apply(brc::midi_velocity(velocity));
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, m_common.touch_width(!brc::kPlayAsBefore));
+        // The velocity drives the stick, the noise drivers and the ring,
+        // after the human touch (velocity, level) and with the accent (level,
+        // Tone, the attack's drive): brc::StrikeFeel.
+        const float vel = brc::midi_velocity(velocity);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, !brc::kPlayAsBefore);
         m_last_voice = pick_voice(note);
         VoiceState& v = m_voices[m_last_voice];
 
@@ -521,6 +520,6 @@ private:
     int32_t            m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t            m_preset_idx = 0;
     brc::Anchors       m_anchor;
-    brc::CommonKnobs   m_common;              // Pitch, Touch, Velocity
+    brc::CommonKnobs   m_common;              // Pitch (the sequencer's note)
     uint8_t            m_bank_percent = 40;   // Partls: bank density, 25-60 %
 };

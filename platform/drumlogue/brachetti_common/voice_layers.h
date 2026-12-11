@@ -475,11 +475,9 @@ struct HumanTouch {
 };
 
 // ── The accent ──────────────────────────────────────────────────────────────
-// How much of an accent a strike is, 0..1, from its velocity after the
-// Velocity knob (so its wham side accents more): 0 up to kAccentFrom, then
-// growing as the square of the way to full velocity.  The drumlogue's
-// sequencer accent arrives as velocity.  (Wham can take a strike past 1:
-// the accent stays full.)
+// How much of an accent a strike is, 0..1, from its incoming velocity: 0 up
+// to kAccentFrom, then growing as the square of the way to full velocity.
+// The drumlogue's sequencer accent arrives as velocity.
 inline float accent_amount(float velocity) {
     const float a = clampf((velocity - kAccentFrom) * kAccentSpan, 0.0f, 1.0f);
     return a * a;
@@ -522,14 +520,14 @@ struct StrikeFeel {
     float drive    = 0.0f;
 };
 
-// velocity: after the Velocity knob.  width: the human touch's ranges × this
-// (CommonKnobs::touch_width: 1 at the Touch knob's shipped 100 %, 0 = no
-// touch, as at Touch 0 or under BRC_PLAY_AS_BEFORE where the family had none).
-inline StrikeFeel strike_feel(HumanTouch& t, float velocity, float width) {
+// velocity: the incoming velocity, 0..1.  draw: false where the strike takes
+// no human touch (under BRC_PLAY_AS_BEFORE, where the family had none; and
+// under BRC_NO_TOUCH, for every strike).
+inline StrikeFeel strike_feel(HumanTouch& t, float velocity, bool draw) {
     StrikeFeel f;
     f.velocity = velocity;
-    if (width > 0.0f) {
-        const HumanTouch::Strike h = t.roll(kTouchVel * width, kTouchGainDb * width, kTouchHit * width);
+    if (draw && kHumanTouchOn) {
+        const HumanTouch::Strike h = t.roll(kTouchVel, kTouchGainDb, kTouchHit);
         f.velocity = velocity * h.vel;
         f.gain     = h.gain;
         f.hit      = h.hit;

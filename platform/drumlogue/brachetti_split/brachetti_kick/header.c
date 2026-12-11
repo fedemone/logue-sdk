@@ -30,11 +30,11 @@ const __unit_header unit_header_t unit_header = {
         {0, 3, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // Touch: how much each strike varies, the human touch: 100 % as shipped,
-        // 0 every strike alike, 200 % twice as much (the slot was Poly)
-        {0, 200, 0, 100, k_unit_param_type_percent, 0, 0, 0, {"Touch"}},
-        // Velocity: velocity bias: -100 ghost .. 0 as played .. +100 wham
-        {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Velocity"}},
+        // Slots 2-3: blank, kept for loading and saving your own knob settings
+        // (to come).  They held Touch and Velocity: a strike now takes the
+        // incoming velocity as it is, with the human touch as shipped.
+        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
+        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
 
         // Page 2 — common: master
         {-10, 30, 0, 0, k_unit_param_type_none, 1, 0, 0, {"Tone"}},

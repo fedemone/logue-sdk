@@ -3,10 +3,12 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       preset_column_in
-//   knobs.h          name_at
+//   knobs.h          RetunedKnob, name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -56,23 +58,32 @@ static inline const char* preset_name(uint8_t idx) {
     return brc::name_at(kPresetNames, idx, "Unknown");
 }
 
-// One row per preset, one column per knob in slot order: the knob
-// values each preset ships with.  The Pitch column holds the preset's ROOT
-// NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
-// VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
-// pin them so a preset cannot quietly ship its own.
-// int16_t: the stored range is [-10, 1999].
+// One row per preset, one column per knob in slot order: the knob values each
+// preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
+// not a knob value: the Pitch knob is an offset in semitones from it.  The
+// columns of the knobs the host owns (Pitch, VlMllRes, Tone, Cutoff, Resnc)
+// are never loaded; the static_asserts below pin them so a preset cannot
+// quietly ship its own. int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt Chrp VlSt Ptls  Mdl  Dky Pnch  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
-    {   0,  67,   0,   1,   0,1999,  71,  30, 800,  42,   0,   0,   0,   4, 175,   0,  20,   0,   3,   3,  40, 300,   0,1000},   // 0: Cowbell   — short clank (modal cfg 180 ms) + strike noise (NzMx 40) toward the bright reference clank
-    {   1,  69,   0,   1,   0,1999,  71,   0, 900,  47,   0,   0,   0,   1,  60,   0,  20,   0,   2,  20,  10, 300,   0,1500},   // 1: Triangle  — NzMx 10 feeds the raised shimmer (NoteOn) for the >8 kHz metal sheen.  Dkay 60 is the ANCHOR of the short T60s in kModalConfigs — change the two together or the knob just re-lengthens the ring.
-    {   2,  84,   0,   1,   0,1999,  71,   0, 900,  42,   0,   0,   0,   1, 200,   0,  20,   0,   1,   3,   0, 300,   0,1200},   // 2: BelTre
-    {   3,  79,   0,   1,   0,1999,  71,   0, 900,  50,   0,   0,   0,   4, 160,   0,  14,   0,   2,   3,  58, 960,   2, 900},    // 3: Tick      — a metallic closed-hat chick + clack mode (modal cfg)
-    {   4,  82,   0,   1,   0,1999,  71,   0, 900,  45,   0,   0,   2,   4, 175,   0,  20,   0,   0,  10, 100, 300,   0, 849},   // 4: AgogoHi
-    {   5,  77,   0,   1,   0,1999,  71,   0, 900,  45,   0,   0,   2,   4, 175,   0,  20,   0,   0,  10,  58, 300,   0,1200},   // 5: AgogoLo
-    {   6,  99,   0,   1,   0,1999,  71,   0, 900,  41,   0,   0,   2,   4, 175,   0,  20,   0,   0,  10,  15,  62,   0,1800},   // 6: Zills
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt Chrp VlSt Ptls  Mdl  Dky Pnch  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    {   0,  67,   0,   0,   0,1999,  71,  30, 800,  42,   0,   0,   0,   4, 175,   0,  20,   0,   3,   3,  40, 300,   0,1000},   // 0: Cowbell   — short clank (modal cfg 180 ms) + strike noise (NzMx 40) toward the bright reference clank
+    {   1,  69,   0,   0,   0,1999,  71,   0, 900,  47,   0,   0,   0,   1,  60,   0,  20,   0,   2,  20,  10, 300,   0,1500},   // 1: Triangle  — NzMx 10 feeds the raised shimmer (NoteOn) for the >8 kHz metal sheen.  Dkay 60 is the ANCHOR of the short T60s in kModalConfigs — change the two together or the knob just re-lengthens the ring.
+    {   2,  84,   0,   0,   0,1999,  71,   0, 900,  42,   0,   0,   0,   1, 200,   0,  20,   0,   1,   3,   0, 300,   0,1200},   // 2: BelTre
+    {   3,  79,   0,   0,   0,1999,  71,   0, 900,  50,   0,   0,   0,   4, 160,   0,  14,   0,   2,   3,  58, 960,   2, 900},    // 3: Tick      — a metallic closed-hat chick + clack mode (modal cfg)
+    {   4,  82,   0,   0,   0,1999,  71,   0, 900,  45,   0,   0,   2,   4, 175,   0,  20,   0,   0,  10, 100, 300,   0, 849},   // 4: AgogoHi
+    {   5,  77,   0,   0,   0,1999,  71,   0, 900,  45,   0,   0,   2,   4, 175,   0,  20,   0,   0,  10,  58, 300,   0,1200},   // 5: AgogoLo
+    {   6,  99,   0,   0,   0,1999,  71,   0, 900,  41,   0,   0,   2,   4, 130,   0,  20,   0,   0,  10,  15,  62,   0,1800},   // 6: Zills
 };
+
+// Knobs retuned by ear on hardware after the preset was voiced: its row ships
+// the new value and the knob's anchor stays where the preset was voiced, so
+// the preset now plays what that knob position played (brc::RetunedKnob).
+static constexpr brc::RetunedKnob kRetuned[] = {
+    {6, Param::k_paramDkay, 175},   // Zills: Dkay 1750 → 1300
+};
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are blank (load / save to come): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramChirp, 0, 0),
               "Chirp is 0 on every preset: its mapping is the identity there");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),

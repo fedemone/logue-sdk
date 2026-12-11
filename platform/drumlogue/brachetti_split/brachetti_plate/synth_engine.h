@@ -25,7 +25,7 @@
 // From brachetti_common (its README.md indexes every helper):
 //   constants.h      kSampleRate
 //   dsp_math.h       clampf, knob_exp2, or_default
-//   knobs.h          name_at
+//   knobs.h          name_at, voiced_at
 //   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
@@ -49,6 +49,10 @@ public:
     static const int16_t* preset_knobs(uint8_t idx) { return kPresetKnobs[idx]; }
     static const brc::ModalPresetConfig& modal_config(uint8_t idx) { return kModalConfigs[idx]; }
     static float out_trim(uint8_t idx) { return kOutTrim[idx]; }
+    // Knobs retuned by ear since the preset was voiced (presets.h kRetuned).
+    static int32_t voiced_at(uint8_t idx, uint8_t role, int32_t shipped) {
+        return brc::voiced_at(kRetuned, idx, role, shipped);
+    }
 
     // Chirp sits in VlMllRes' slot (presets.h); VlMllRes then plays at 0,
     // the value every plate shipped (the default fixed_knob).

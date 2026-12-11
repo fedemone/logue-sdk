@@ -34,7 +34,7 @@
 //                    knob::mallet_stiff, knob::material, knob::noise_freq,
 //                    knob::noise_mix, knob::percent, knob::release,
 //                    knob::shell_depth, knob::tube_radius, knob_text,
-//                    midi_velocity, seed_host_knobs
+//                    midi_velocity, seed_host_knobs, voiced_at
 //   master_stage.h   MasterControls, brickwall, tanh_knee, tone_tilt,
 //                    write_stereo
 //   voice_layers.h   HumanTouch, Punch, StrikeFeel, punch_amount, strike_feel
@@ -126,8 +126,6 @@ public:
         // rides each NoteOn, which retunes a kettle there.  (The kernel
         // always has its two kettles: no voice count.)
         case k_paramPitch:
-        case k_paramTouch:
-        case k_paramVelocity:
         case k_paramTone:
         case k_paramCutoff:
         case k_paramResnc:
@@ -169,14 +167,13 @@ public:
     // (energy accumulates — a roll); a new note takes the other kettle,
     // retuned synchronously, so the first ring is untouched.
     inline void NoteOn(uint8_t note, uint8_t velocity) {
-        // The Velocity knob biases the strike once, here: it drives the
-        // strike impulse and the knock.  Then the human touch (velocity and
-        // level) and the accent (level, Tone): brc::StrikeFeel.  The kettles
+        // The velocity drives the strike impulse and the knock, after the
+        // human touch (velocity and level) and with the accent (level, Tone):
+        // brc::StrikeFeel.  The kettles
         // are linear and a restrike adds to the ring already there.  The
         // kernel's own limiter is a waveshaping knee that already drives a
         // hard hit's attack (tanh_knee), so it takes no attack drive.
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, m_common.velocity.apply(brc::midi_velocity(velocity)),
-                                                   m_common.touch_width(!brc::kPlayAsBefore));
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore);
         const float ratio = exp2f(((float)note - m_kernel.RootNote()) * 0.0833333333f);
         m_kernel.Trigger(note, ratio, f.velocity, f.gain);
         // The kettles share one output: the accent's brightness on the unit's
@@ -350,23 +347,27 @@ private:
         return powf(ModalDrumKernel::kNoiseCoefMin / c0, logf(ref / fq) / logf(ref / 2.0f));
     }
 
-    // The shipped knob values every mapping pivots on.
+    // The knob values every mapping pivots on: where the preset was voiced
+    // (its shipped values, except a knob retuned by ear since: kRetuned).
     void capture_anchors(const int16_t* row) {
         namespace knob = brc::knob;
-        m_anchor.decay        = knob::decay(row[k_paramDkay]);
-        m_anchor.mallet_stiff = knob::mallet_stiff(row[k_paramMlltStif]);
-        m_anchor.partls       = (row[k_paramPartls] <= 4) ? row[k_paramPartls] : 0;
-        m_anchor.inharm       = knob::inharm(row[k_paramInharm]);
-        m_anchor.material     = knob::material(row[k_paramMterl]);
-        m_anchor.hit_pos      = knob::hit_pos(row[k_paramHitPos]);
-        m_anchor.tube_radius  = knob::tube_radius(row[k_paramTubRad]);
-        m_anchor.mallet_res   = knob::mallet_res(row[k_paramMlltRes]);
-        m_anchor.release      = knob::release(row[k_paramRel]);
-        m_anchor.vel_stiff    = knob::percent(row[k_paramVlMllStf]);
-        m_anchor.vel_res      = knob::percent(row[k_paramVlMllRes]);
-        m_noise_mix_anchor    = knob::noise_mix(row[k_paramNzMix]);
-        m_noise_freq_anchor   = knob::noise_freq(row[k_paramNzFltFrq]);
-        m_depth_anchor        = knob::shell_depth(row[k_paramDepth]);
+        const uint8_t i = m_preset_idx;
+        auto at = [row, i](uint8_t p) { return brc::voiced_at(kRetuned, i, p, row[p]); };
+        m_anchor.decay        = knob::decay(at(k_paramDkay));
+        m_anchor.mallet_stiff = knob::mallet_stiff(at(k_paramMlltStif));
+        const int32_t partls  = at(k_paramPartls);
+        m_anchor.partls       = (partls <= 4) ? partls : 0;
+        m_anchor.inharm       = knob::inharm(at(k_paramInharm));
+        m_anchor.material     = knob::material(at(k_paramMterl));
+        m_anchor.hit_pos      = knob::hit_pos(at(k_paramHitPos));
+        m_anchor.tube_radius  = knob::tube_radius(at(k_paramTubRad));
+        m_anchor.mallet_res   = knob::mallet_res(at(k_paramMlltRes));
+        m_anchor.release      = knob::release(at(k_paramRel));
+        m_anchor.vel_stiff    = knob::percent(at(k_paramVlMllStf));
+        m_anchor.vel_res      = knob::percent(at(k_paramVlMllRes));
+        m_noise_mix_anchor    = knob::noise_mix(at(k_paramNzMix));
+        m_noise_freq_anchor   = knob::noise_freq(at(k_paramNzFltFrq));
+        m_depth_anchor        = knob::shell_depth(at(k_paramDepth));
     }
 
 
@@ -384,5 +385,5 @@ private:
     brc::Punch          m_punch;    // the Punch knob's transient shaper
     brc::HumanTouch     m_touch;    // one per engine, never reset (brc::HumanTouch)
     float               m_accent_tone = 0.0f;   // the accent's Tone offset, fading
-    brc::CommonKnobs    m_common;   // Pitch, Touch, Velocity
+    brc::CommonKnobs    m_common;   // Pitch (the sequencer's note)
 };

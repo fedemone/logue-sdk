@@ -3,11 +3,13 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       preset_column_in
 //   knobs.h          name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
 //   models.h         k_Drumhead
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -66,16 +68,19 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob values each
 // preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI):
 // the Pitch knob is an offset in semitones from it.  The columns of the knobs
-// the host owns (Pitch, Touch, Velocity, Tone, Cutoff, Resnc) are never
-// loaded; the static_asserts below pin them.
+// the host owns (Pitch, Tone, Cutoff, Resnc) are never loaded; the
+// static_asserts below pin them.
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt Bend VlSt BnTm Buzz  Dky Pnch  Mtr  Hit InHm ApDl NzMx Blnd BzTn NzFq
-    {   0,  59,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 0: Harp
-    {   1,  52,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 1: Oud
-    {   2,  39,   0,   1,   0,1999,  71,   0, 800,  45,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 2: Fretls
-    {   3,  42,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 3: Guitar
-    {   4,  34,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 4: BassPiz
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt Bend VlSt BnTm Buzz  Dky Pnch  Mtr  Hit InHm ApDl NzMx Blnd BzTn NzFq
+    {   0,  59,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 0: Harp
+    {   1,  52,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 1: Oud
+    {   2,  39,   0,   0,   0,1999,  71,   0, 800,  45,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 2: Fretls
+    {   3,  42,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 3: Guitar
+    {   4,  34,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 4: BassPiz
 };
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are blank (load / save to come): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramBend, 0, 0),
               "Bend is 0 on every preset: its mapping is the identity there");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramBendTm, 0, 0),

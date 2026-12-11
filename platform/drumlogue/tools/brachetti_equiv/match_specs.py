@@ -661,7 +661,7 @@ SPECS["pizzico"] = [
 # the berimbaus.  Every other value stays as voiced.
 import re as _re
 
-_KNOB_COLS = ["Prg", "Root", "Ply", "Vel", "Ton", "Cut", "Rsnc", "Gain",
+_KNOB_COLS = ["Prg", "Root", "-2", "-3", "Ton", "Cut", "Rsnc", "Gain",
               "MlRs", "MlSt", "VlRs", "VlSt", "Ptls", "Mdl", "Dky", "Rel",
               "Mtr", "Hit", "InHm", "TbRd", "NzMx", "NzRs", "NzFl", "NzFq"]
 _MODAL_COLS = ["r2", "r3", "r4", "t1", "t2", "t3", "t4", "mix", "e1", "e2", "e3", "e4",

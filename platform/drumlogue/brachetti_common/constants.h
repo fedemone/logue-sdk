@@ -10,8 +10,7 @@
 //
 // Provides: kSampleRate, kInvSampleRate, kMsToSec, kPi, kNyquistGuard,
 // kLn0001, kSilence, kInvDbPerDoubling, kSqrt3, kLn2, kInv6, kHitPos*, kContact*,
-// kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch* (and the Touch
-// knob's), kPlayAsBefore,
+// kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch*, kPlayAsBefore, kHumanTouchOn,
 // kRollGlue*, kStrikeKeep, kAccent*, kClip*.
 #include <cstdint>
 
@@ -61,12 +60,6 @@ constexpr float    kInvHalfU24     = 2.0f / 16777216.0f;   // 24 random bits -> 
 constexpr float    kTouchVel       = 0.06f;    // ± 6 %
 constexpr float    kTouchGainDb    = 0.6f;     // ± 0.6 dB
 constexpr float    kTouchHit       = 0.05f;    // ± 0.05
-// The Touch knob (common slot 2, CommonKnobs) scales those three ranges:
-// 0-200 %, at 100 % (its default) exactly the ranges above, at 0 every strike
-// alike, at 200 % twice as wide (±1.2 dB: exp2_near0 holds up to ±1.5).
-constexpr int32_t  kTouchKnobMax     = 200;     // %
-constexpr int32_t  kTouchKnobShipped = 100;     // %: the header default
-constexpr float    kTouchPerPercent  = 0.01f;
 
 // ── The strike's feel: merge, human touch, accent (voice_layers.h) ─────────
 // BRC_PLAY_AS_BEFORE builds the units as they played before the three came:
@@ -78,6 +71,14 @@ constexpr float    kTouchPerPercent  = 0.01f;
 constexpr bool kPlayAsBefore = true;
 #else
 constexpr bool kPlayAsBefore = false;
+#endif
+// BRC_NO_TOUCH builds every strike alike (no human touch) for the tools
+// that compare two strikes (restrike_check.py); the drumlogue build never
+// sets it.
+#ifdef BRC_NO_TOUCH
+constexpr bool kHumanTouchOn = false;
+#else
+constexpr bool kHumanTouchOn = true;
 #endif
 // A stroke on the same note within kRollGlueSec of the one before is a
 // roll's (a ratchet's): its attack is GLUED, driven into the master stage's
@@ -95,8 +96,8 @@ constexpr float    kRollClip        = 2.0f;
 // one stroke (+2.9 dB at 0.7), whatever the strokes' timing against the
 // ring's own period.
 constexpr float kStrikeKeep = 0.7f;
-// The accent: a strike above kAccentFrom (the velocity after the Velocity
-// knob, 0..1; MIDI 100 is 0.79, so a plain hit is no accent) is a harder
+// The accent: a strike above kAccentFrom (the incoming velocity, 0..1; MIDI
+// 100 is 0.79, so a plain hit is no accent) is a harder
 // hit, growing as the square of the way to 1.  At full accent: kAccentGainDb
 // louder, kAccentTone brighter (Tone-knob units), and its attack driven into
 // the master stage's soft clip (MasterStage::accent): the master limiter

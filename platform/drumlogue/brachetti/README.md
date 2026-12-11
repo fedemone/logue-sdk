@@ -26,7 +26,7 @@ single-family units it is built from stay available in
 | Presets | 12, one per family |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 164,652 · .rodata 91,624 · .data.rel.ro 3,076 · .data 52,928 · .bss 357,920 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 164,612 · .rodata 91,584 · .data.rel.ro 3,076 · .data 52,704 · .bss 357,792 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -54,8 +54,7 @@ the [repository README](../../../README.md#brachetti-documents).
 - **Loading a preset** switches to that family on its first instrument and
   puts that instrument's own knob values on the panel (the drumlogue re-reads
   every knob after a preset load).  The performance and master knobs —
-  `Pitch`, `Touch`, `Velocity`, `Tone`, `Cutoff`, `Resnc` — keep where you
-  left them; `Gain` and the dedicated knobs (pages 3-6) load with the
+  `Pitch`, `Tone`, `Cutoff`, `Resnc` — keep where you left them; `Gain` and the dedicated knobs (pages 3-6) load with the
   instrument.  What the family left behind was playing **rings on** until it
   dies away, under its own settings, while the new family plays.
 - **Re-loading the preset already selected** goes back to the family's first
@@ -81,11 +80,12 @@ The drumlogue reads the knobs' names and ranges once, from `header.c`, so
 they are the same whatever the family.
 
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
-unit): `Program` · `Pitch` · `Touch` · `Velocity`, then `Tone` · `Cutoff` ·
-`Resnc` · `Gain`.  `Touch` (0-200 %, 100 as shipped) is how much each strike
-varies, the human touch: 0 plays every strike alike.  It replaced `Poly`:
-every family plays two voices (where Poly shipped), and a Program change keeps
-within them (*The CPU budget*).  Noise has no `Pitch` (nothing in a noise
+unit): `Program` · `Pitch` · (blank) · (blank), then `Tone` · `Cutoff` ·
+`Resnc` · `Gain`.  The two blank slots are kept free for loading and saving
+your own knob settings (to come); they held `Touch` and `Velocity`, and before
+them `Poly`: every family plays two voices (where Poly shipped), and a Program
+change keeps within them (*The CPU budget*).  A strike takes the incoming
+velocity as it is, with the human touch (below).  Noise has no `Pitch` (nothing in a noise
 voice follows the note): there the knob does nothing (it shows `---`).
 
 **Pages 3-6 — the family's dedicated knobs.**  Each slot carries the
@@ -180,11 +180,11 @@ Buzz.
 
 What every knob does in a family is in that family unit's README (*Knobs*).
 
-### Touch, accent and ratchets
+### Human touch, accent and ratchets
 
-Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  It has no knob.
 
-**Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring; on Kernel it fades over half a second), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+**Accent.** Past velocity 102 a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring; on Kernel it fades over half a second), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
 
 **Ratchets and rolls.** A stroke on the drum families (Kick, Tom, Snare, Cordiera's heads) that lands on a drum still ringing joins its ring instead of restarting it: the ring keeps 70 % of its energy and the new stroke adds to it, so a roll builds and never chokes. Bars, plates, strings and World take the next voice, as before, and join a ring only when that voice still rings the same note; a cymbal still ringing is excited again and keeps 75 % of its ring; Kernel's kettles retrigger in place, as before. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had. Each family unit's README has its own details.
 

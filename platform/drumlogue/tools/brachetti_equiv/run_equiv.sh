@@ -71,7 +71,7 @@ export EQUIV_ALIASES="$aliases"
 for al in ${aliases//,/ }; do extra+=(--alias "$al"); done
 # The family units play brc::kVoices (2) voices where the original has a Poly
 # knob (4 at boot): every scenario sets the original's to 2 (param_if, which
-# the family's driver skips).  Their Touch knob is their own: left out.
+# the family's driver skips).
 extra+=(--their-boot Poly=2)
 python3 "$here/gen_scenarios.py" "$work/$name.list" --compare-with "$work/orig.list" \
     "${extra[@]}" "$@" > "$work/$name.script"

@@ -188,8 +188,8 @@ struct CymbalVoice {
     void strike(const CymbalConfig& cfg, float velocity_, float ring_scale,
                 float pitch_ratio, uint32_t seed, bool retain_ring, float level, float feel) {
         const float sr = brc::kSampleRate;
-        // Up to 2.0: the Velocity knob's "wham" can hand a strike hotter than
-        // MIDI 127 (up to 1.30); every formula below is monotone and bounded
+        // Up to 2.0: the human touch can hand a strike a little hotter than
+        // MIDI 127 (up to 1.06); every formula below is monotone and bounded
         // past 1.0.  2.0 only guards against garbage.
         velocity = brc::clampf(velocity_, 0.01f, 2.0f);
         // Where the two noise drivers are RIGHT NOW (0 on a fresh voice).

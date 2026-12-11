@@ -145,7 +145,7 @@ is removed when every render was bit-identical.
 | noise | Pitch, Partls, Dkay, Mterl, Inharm, TubRad | no modal body, nothing depends on the note; Dkay only set how fast AllNoteOff fades a voice, kept exact as a per-preset constant |
 | kick, tom, snare, bar, plate | — | every knob is live (the original wired each knob into each family on purpose) |
 
-Poly's slot has since become `Touch` on every unit (below): each plays two
+Poly's slot has since become blank on every unit (below): each plays two
 voices (`brc::kVoices`).  On kick, tom, snare, bar and plate `Partls` keeps
 only positions 0-4: in the original, 5-7 select which resonator of the Koto
 string the knobs edit.
@@ -153,7 +153,7 @@ string the knobs edit.
 ### Knobs: common, then dedicated
 
 Each unit puts the same eight **common knobs** on its first two pages —
-`Program` · `Pitch` · `Touch` · `Velocity`, then `Tone` · `Cutoff` · `Resnc` ·
+`Program` · `Pitch` · (blank) · (blank), then `Tone` · `Cutoff` · `Resnc` ·
 `Gain` — and its family's **dedicated knobs** from page 3 on
 ([`common_knobs.h`](../../brachetti_common/common_knobs.h); a unit without
 one of the common knobs leaves its slot blank, so they are in the same place
@@ -178,10 +178,13 @@ where a standard name hid what a knob does in a family, it was relabelled:
 | cymbal | — | a slot of its own | `Tang` `Density` |
 | kernel | `Depth` (a slot of its own: the shell's air on FlrTom and DkTenor) | a slot of its own | `Knock` `Fill` |
 
-`Touch` (the common slot 2) replaced `Poly` on every unit: how much each
-strike varies, 100 % as shipped, 0 every strike alike, 200 % twice as much.
-With a restroke joining the ring it lands on, the voice count no longer
-shaped a ratchet, so every unit now plays two voices (`brc::kVoices`).
+The common slots 2-3 are blank on every unit, kept for loading and saving
+the player's knob settings (to come).  They held `Poly`, then `Touch` and
+`Velocity`: with a restroke joining the ring it lands on, the voice count no
+longer shaped a ratchet, so every unit plays two voices (`brc::kVoices`), and
+a strike takes the incoming velocity as it is, with the human touch as
+shipped (`-DBRC_NO_TOUCH` builds it out, for the tools that compare two
+strikes).
 
 **Punch** is the transient shaper all twelve share (`brc::Punch`): a gain curve
 from each strike that lets the attack through and lowers the body after it
@@ -613,7 +616,8 @@ say why each was needed.
 whether a knob has become dead after a change; [`knob_liveness.py`](knob_liveness.py)
 shows how much each knob moves each preset (`./knob_liveness.py tom noise`).
 [`restrike_check.py`](restrike_check.py) strikes each preset twice on one
-voice (it builds with `-DBRC_VOICES=1`), 30-600 ms apart, and compares the second strike's high frequencies
+voice (it builds with `-DBRC_VOICES=1`, and `-DBRC_NO_TOUCH` so the two
+strikes are alike), 30-600 ms apart, and compares the second strike's high frequencies
 with the same strike on a silent voice plus the ring: a restrike that clicks
 stands out (BrcLippa's MmFloor did, 2.9x; `./restrike_check.py lippa
 pizzico`).  It builds [`strike_roll.cpp`](strike_roll.cpp), which renders any
