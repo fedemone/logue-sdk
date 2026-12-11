@@ -20,7 +20,7 @@ const __unit_header unit_header_t unit_header = {
     // is the preset control (stored with the pattern, automatable), and a
     // non-zero count would draw a second, competing preset UI.
     .num_presets = 0,
-    .num_params = 22,
+    .num_params = 23,
     .params = {
 
         // Format: min, max, center, default, type, frac_digits, frac_type, <reserved>, name
@@ -30,7 +30,9 @@ const __unit_header unit_header_t unit_header = {
         {0, 6, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},   // blank: this unit has no Poly (the kernel always has its two kettles)
+        // Touch: how much each strike varies, the human touch: 100 % as shipped,
+        // 0 every strike alike, 200 % twice as much (the slot was blank)
+        {0, 200, 0, 100, k_unit_param_type_percent, 0, 0, 0, {"Touch"}},
         // Velocity: velocity bias: -100 ghost .. 0 as played .. +100 wham
         {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Velocity"}},
 
@@ -73,6 +75,10 @@ const __unit_header unit_header_t unit_header = {
         // Page 6 — dedicated
         {0, 100, 50, 1, k_unit_param_type_percent, 0, 0, 0, {"NzMix"}},
         // NzFltFrq: 0.1 kHz steps (the engine stores /10: slot x 10, knob_steps.h)
-        {1, 200, 120, 38, k_unit_param_type_strings, 0, 0, 0, {"NzFltFrq"}}
+        {1, 200, 120, 38, k_unit_param_type_strings, 0, 0, 0, {"NzFltFrq"}},
+        // Depth: the shell's depth, 5.0-30.0 in (stored x10): its air couples
+        // the two heads and rings as a column.  Deeper: a lower, longer boom.
+        // FlrTom and DkTenor only (the others show ---)
+        {50, 300, 0, 167, k_unit_param_type_strings, 0, 0, 0, {"Depth"}}
     }
 };

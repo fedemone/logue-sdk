@@ -10,7 +10,7 @@
 //
 // The knobs.  The drumlogue reads the 24 knob names and ranges once, from
 // header.c, so they cannot change with the family.  Pages 1-2 (Program, Pitch,
-// Poly, Velocity, Tone, Cutoff, Resnc, Gain) are the same on every family
+// Touch, Velocity, Tone, Cutoff, Resnc, Gain) are the same on every family
 // unit already and pass straight through.  Pages 3-6 carry each family's
 // dedicated knobs: kFamilies[f].slot says which of the family's knobs sits
 // in each of Brachetti's slots (most families keep their own layout).  Where
@@ -143,9 +143,9 @@ static const Family kFamilies[kNumFamilies] = {
      BRACHETTI_CALLS(brc::RingOver<fam_tom::BrachettiSynth>)},
     // Kernel: Fill (its 12) in Partls; Punch (19) in Model's slot; Dkay Rel
     // Mterl HitPos Inharm TubRad (13-18) one slot on, where they belong;
-    // NzMix (20) and NzFltFrq (21) in their own slots.
+    // NzMix (20) and NzFltFrq (21) in their own slots; Depth (22) in NzRes's.
     {"Kernel",   &s_kernel,   &brc_hdr_kernel,
-     {BRC_COMMON_SLOTS, 8, 9, 10, 11, 12, 19, 13, 14, 15, 16, 17, 18, 20, N, N, 21},
+     {BRC_COMMON_SLOTS, 8, 9, 10, 11, 12, 19, 13, 14, 15, 16, 17, 18, 20, 22, N, 21},
      BRACHETTI_CALLS(brc::RingOver<fam_kernel::BrachettiSynth>)},
     {"Snare",    &s_snare,    &brc_hdr_snare,
      {BRC_COMMON_SLOTS, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23},
@@ -378,8 +378,8 @@ private:
         }
     }
 
-    // A knob the family unit declares as a blank slot (no Poly on the kernel,
-    // no Pitch on the noise family).
+    // A knob the family unit declares as a blank slot (no Pitch on the noise
+    // family).
     static bool blank(const Family& f, uint8_t fs) { return f.hdr->params[fs].name[0] == '\0'; }
 
     unit_runtime_desc_t  m_desc{};

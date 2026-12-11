@@ -43,8 +43,9 @@ const __unit_header unit_header_t unit_header = {
         {0, 31, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the instrument's root note (no Pitch on Noise)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // Poly: voice cap 1-4, 2 by default (no Poly on Kernel)
-        {1, 4, 1, 2, k_unit_param_type_strings, 0, 0, 0, {"Poly"}},
+        // Touch: how much each strike varies, the human touch: 100 % as shipped,
+        // 0 every strike alike, 200 % twice as much (the slot was Poly)
+        {0, 200, 0, 100, k_unit_param_type_percent, 0, 0, 0, {"Touch"}},
         // Velocity: -100 ghost .. 0 as played .. +100 wham
         {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Velocity"}},
 

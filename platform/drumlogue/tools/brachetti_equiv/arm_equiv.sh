@@ -49,8 +49,13 @@ case "$name" in
     brachetti_kick)  extra=(--avoid-reselect Kick) ;;
     brachetti_noise) extra=(--avoid-reselect Shaker) ;;
 esac
+extra+=(--their-boot Poly=2)   # the family units' voices (run_equiv.sh)
 python3 "$here/gen_scenarios.py" "$work/$name.arm.list" --compare-with "$work/orig.arm.list" \
     "${extra[@]}" "$@" > "$work/$name.arm.script"
+if ! grep -q '^scenario' "$work/$name.arm.script"; then
+    echo "$name (ARM): nothing to compare — no preset in common with the original"
+    exit 0
+fi
 qemu-arm "$work/arm_orig"  "$work/$name.arm.script" "$work/orig.f32"   > "$work/orig.arm.out"
 qemu-arm "$work/arm_$name" "$work/$name.arm.script" "$work/family.f32" > "$work/family.arm.out"
 printf '%s (ARM, -ffast-math): ' "$name"

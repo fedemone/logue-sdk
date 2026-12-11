@@ -61,12 +61,12 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob
 // values each preset ships with.  The Pitch column holds the preset's ROOT
 // NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Poly, Velocity,
+// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
 // VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
 // pin them so a preset cannot quietly ship its own.
 // int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Pnch  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Pnch  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
     {   0,  38,   0,   1,   0,1999,  71,   7, 120,  28,   0,   0,   0,   5, 168,   9,  -7,  46,   0,   8,  52, 950,   2, 300},   // 0: AcSnare   — wire path live; NzRs 950: buzz T60 ≈ 0.4 s matches acoustic-snare.wav t40 ≈ 280 ms; NzFq 300 (HP 3 kHz) pulls the centroid toward the darker reference
     {   1,  65,   0,   1,   0,1999,  71,   5, 720,  50,   0,   0,   0,   5, 190,   8,  20,  50,   2,  19,  55, 940,   2, 105},   // 1: MrchSnr   — click+buzz land together; NzRs 940: buzz T60 ≈ 0.36 s matches the Marching-Snare reference t40 ≈ 220 ms
     {   2,  55,   0,   1,   0,1999,  71,   5, 120,   8,   0,  60,   0,   5, 160,  17,  -7,  46,   0,   8,  95, 975,   1, 320},   // 2: BrshSnr   — DATA-DRIVEN (brush refs: snare_brush_hard/medium/soft.wav): BP noise 3.6kHz (ref centroid ~4.2kHz, 2-6kHz≈57%, flatness≈0.31 = colored not white), NzMx 95 (mallet ~silent), VlMllStf 60 = velocity→decay length (soft 185ms→hard 315ms), ~22ms swish onset

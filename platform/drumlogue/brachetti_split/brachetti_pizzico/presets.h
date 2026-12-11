@@ -66,10 +66,10 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob values each
 // preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI):
 // the Pitch knob is an offset in semitones from it.  The columns of the knobs
-// the host owns (Pitch, Poly, Velocity, Tone, Cutoff, Resnc) are never
+// the host owns (Pitch, Touch, Velocity, Tone, Cutoff, Resnc) are never
 // loaded; the static_asserts below pin them.
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt Bend VlSt BnTm Buzz  Dky Pnch  Mtr  Hit InHm ApDl NzMx Blnd BzTn NzFq
+    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt Bend VlSt BnTm Buzz  Dky Pnch  Mtr  Hit InHm ApDl NzMx Blnd BzTn NzFq
     {   0,  59,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 0: Harp
     {   1,  52,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 1: Oud
     {   2,  39,   0,   1,   0,1999,  71,   0, 800,  45,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 2: Fretls

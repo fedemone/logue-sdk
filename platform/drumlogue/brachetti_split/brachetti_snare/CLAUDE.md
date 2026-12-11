@@ -35,7 +35,7 @@ every knob does.
   pages 3-6 are this family's.  `brc::ModalLayout`
   (`../../brachetti_common/modal_synth.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
-  equal preset 0's row, and the knobs the host owns (the common Pitch, Poly,
+  equal preset 0's row, and the knobs the host owns (the common Pitch, Touch,
   Velocity, Tone, Cutoff, Resnc, and Crack (the VlMllRes role)) are never
   loaded: static_asserts in `presets.h` pin their table columns.  Partls' slot
   is `Punch` (`role_at` returns `brc::kFamilyKnob` there; `fixed_knob` gives
@@ -102,7 +102,7 @@ every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 20760 · .rodata 2208 · .data.rel.ro 112 · .data 5376 · .bss 292).
+  (shipped: .text 20780 · .rodata 2208 · .data.rel.ro 112 · .data 5376 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

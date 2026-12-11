@@ -96,7 +96,7 @@ struct Unit {
 // fails the check (the knobs would read back wrong).
 static const uint8_t N = 0xFF;
 static const uint8_t kStd[24]    = {0,1,2,3,4,5,6,7, 8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23};
-static const uint8_t kKernel[24] = {0,1,2,3,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,20,N,N,21};
+static const uint8_t kKernel[24] = {0,1,2,3,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,20,22,N,21};
 static const uint8_t kCymbal[24] = {0,1,2,3,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,N,N,N,N};
 static const uint8_t kNoise[24]  = {0,1,2,3,4,5,6,7, 9,8,10,11,16,18,N,19,N,N,N,17,12,13,14,15};
 static const uint8_t* const kMaps[12] = {kStd, kStd, kKernel, kStd, kStd, kStd, kCymbal, kNoise,

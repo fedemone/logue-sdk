@@ -50,7 +50,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · — · `Poly` · `Velocity` |
+| 1 | common | `Program` · — · `Touch` · `Velocity` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `GrnRate` · `GrnDpth` · `GrnFade` · `Swell` |
 | 4 | dedicated | `NzMix` · `NzRes` · `NzFltr` · `NzFltFrq` |
@@ -61,13 +61,13 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | Knob | |
 |---|---|
 | `Program` | the preset |
-| `Poly` | voice cap 1-4, 2 by default (it also bounds a Program change: the instrument ringing out gives its voices up as the new one is struck); fast strokes on the same note fuse |
+| `Touch` | the human touch: how much each strike varies (at 100 %, as shipped: velocity ±6 %, level ±0.6 dB, hit position ±0.05); 0 % plays every strike alike, 200 % varies twice as much.  It replaced Poly: the unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); fast strokes on the same note fuse |
 | `Velocity` | velocity bias: ghost (−) … as played (0) … wham (+) |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
 
-`Poly`, `Velocity`, `Tone`, `Cutoff` and `Resnc` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).  `Pitch`'s slot is blank: nothing in a noise voice follows the note (the sequencer plays the preset's root).
+`Touch`, `Velocity`, `Tone`, `Cutoff` and `Resnc` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).  `Pitch`'s slot is blank: nothing in a noise voice follows the note (the sequencer plays the preset's root).
 
 ### Dedicated knobs
 

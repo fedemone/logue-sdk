@@ -56,9 +56,9 @@ README.md has where they come from, the knobs and the credits;
   hit position).  A velocity past 0.8 (MIDI 102 and up, Velocity knob neutral)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
-  would duck the body.  Each stroke takes the next voice in Poly
+  would duck the body.  Each stroke takes the next of the two voices
   (`strike_voice(note, false, 0)`), and joins that voice's ring only when it
-  rings the same note (Poly 1, or a fast ratchet), carried and handed over as
+  rings the same note (a fast ratchet, or the round-robin wrapping onto it), carried and handed over as
   on the one-drum families (kick, tom, snare). The hand-over copy loses its
   delay line (`hand_over_lines`); the struck voice keeps it. A stroke on the
   same note within 100 ms is a ratchet's: it glues (the same soft clip, at a
@@ -85,7 +85,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23424 · .rodata 1536 · .data.rel.ro 100 · .data 4 · .bss 104480).
+  (shipped: .text 23460 · .rodata 1536 · .data.rel.ro 100 · .data 4 · .bss 104480).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

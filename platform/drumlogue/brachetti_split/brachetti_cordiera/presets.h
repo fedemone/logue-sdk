@@ -61,12 +61,12 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob
 // values each preset ships with.  The Pitch column holds the preset's ROOT
 // NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Poly, Velocity,
+// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
 // VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
 // pin them so a preset cannot quietly ship its own.
 // int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain Buzz BzTn Crck Tght Pnch  Mdl  Dky BzLn  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain Buzz BzTn Crck Tght Pnch  Mdl  Dky BzLn  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
     {   0,  50,   0,   1,   0,1999,  71,   5, 400,  20,   0,   0,   0,   5, 168,   9,   0,  30,   0,   8,  50, 920,   2, 300},   // 0: Tabor
     {   1,  38,   0,   1,   0,1999,  71,   5, 300,   5,   0,   0,   0,   5, 168,   9,   0,  20,   0,   8,  40, 900,   2, 500},   // 1: Daf
     {   2,  55,   0,   1,   0,1999,  71,   5, 800,  35,   0,   0,   0,   5, 168,   9,   0,   0,   0,   8,  15, 950,   2, 600},   // 2: MbiraBz

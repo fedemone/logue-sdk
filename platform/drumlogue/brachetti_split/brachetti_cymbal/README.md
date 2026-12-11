@@ -41,7 +41,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · `Poly` · `Velocity` |
+| 1 | common | `Program` · `Pitch` · `Touch` · `Velocity` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `MlltRes` · `MlltStif` · `Tang` · `VlMllStf` |
 | 4 | dedicated | `Density` · `Dkay` · `Rel` · `Mterl` |
@@ -53,13 +53,13 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the root: transposes the whole anchor spectrum (a smaller or larger cymbal); a re-strike on the same note re-excites the ringing voice, a different note takes its own |
-| `Poly` | voice cap 1-4, 2 by default (it also bounds a Program change: the instrument ringing out gives its voices up as the new one is struck); the CPU budget (`kCostBudget`) affords two cymbal voices |
+| `Touch` | the human touch: how much each strike varies (at 100 %, as shipped: velocity ±6 %, level ±0.6 dB, hit position ±0.05); 0 % plays every strike alike, 200 % varies twice as much.  It replaced Poly: the unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); the CPU budget (`kCostBudget`) affords two cymbal voices |
 | `Velocity` | velocity bias: ghost (−) … as played (0) … wham (+) |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
 
-`Pitch`, `Poly`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `Tang` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).
+`Pitch`, `Touch`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `Tang` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).
 
 ### Dedicated knobs
 

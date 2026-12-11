@@ -20,8 +20,8 @@ measured drum.
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42724B6E` ('BrKn') |
 | Engine | dense coupled-resonator drum kernel (`ModalDrumKernel`, ~280 modes) |
 | Presets | 7 (2 from the original, 5 added) |
-| Knobs | 20 |
-| ARM size (cross-built, `arm_size.sh`) | .text 15676 · .rodata 60380 · .data.rel.ro 676 · .data 4 · .bss 31232 |
+| Knobs | 23 |
+| ARM size (cross-built, `arm_size.sh`) | .text 18304 · .rodata 60460 · .data.rel.ro 704 · .data 4 · .bss 31424 |
 
 ## Presets
 
@@ -31,9 +31,9 @@ measured drum.
 | 1 | Taiko | 41 | taiko: the same kernel with a noise wedge for the broadband decay |
 | 2 | Odaiko | 34 | added — the great taiko of a trailer hit: Taiko's modes a fifth down (58 Hz), ringing ~2.5× longer (T60 ~3 s), a slower bloom, a heavier knock, a long dark air |
 | 3 | GrCassa | 36 | added — concert bass drum (gran cassa): Timpani's modes 16 semitones down (66 Hz) under a felt beater, with a dark rumble; its first 100 modes only (below) |
-| 4 | FlrTom | 41 | added — floor tom: a loose-headed tom measured from a recording, 5.7 semitones down (87 Hz); a big strike pitch drop (65 % over ~80 ms at full velocity), a stick attack; its low modes ring, a noise wash plays the rest |
+| 4 | FlrTom | 41 | added — floor tom: a loose-headed tom measured from a recording, 5.7 semitones down (87 Hz); a big strike pitch drop (the batter head bends 41 % at full velocity, over ~80 ms), a stick attack; its low modes ring, a noise wash plays the rest; two heads and the shell's air (`Depth`) |
 | 5 | Tenor | 50 | added — tenor drum: a tight-headed tom measured from a recording, 8 semitones down (147 Hz); little glide, a bright stick attack, a shorter ring than FlrTom |
-| 6 | DkTenor | 48 | added — dark tenor drum: FlrTom's drum tuned up to 131 Hz with a tighter head, darker, a soft stick; more boom than Tenor, ringing twice as long |
+| 6 | DkTenor | 48 | added — dark tenor drum: FlrTom's drum tuned up to 131 Hz with a tighter head, darker, a soft stick; more boom than Tenor, ringing twice as long; the shell's air as FlrTom (`Depth`) |
 
 The five added presets have no counterpart in the original: each is a recipe
 of its own in `presets.h`.  Odaiko and GrCassa (`kOdaikoRecipe`,
@@ -88,9 +88,47 @@ Tenor, over the first 300 ms and relative to its 150-600 Hz band: under
 the modes above 250 Hz (`material_hz`; 700 Hz on the others), since none
 rings above 610.
 
-Struck twice, FlrTom costs about what DkTenor and Tenor do, and a Program
-change from any of the three to Timpani costs less than Taiko → Timpani
-(the table under *CPU*).
+Struck twice, FlrTom and DkTenor cost ~50 cycles per frame more than Tenor
+(their shell's air, below), and a Program change from any of the three to
+Timpani costs about what Taiko → Timpani does (the table under *CPU*).
+
+### The shell's air (FlrTom, DkTenor and `Depth`)
+
+In the floor-tom recording the 169 Hz partial barely bends with the strike
+and the 405 Hz one does not bend at all, where every head mode does.  They
+are the drum's other head and the air inside its shell: a closed shell's air
+couples the two heads like a spring, and the column between them resonates
+at the speed of sound over twice its depth (405 Hz: a ~16.7-inch shell).  So
+on FlrTom and DkTenor (`kLowTomCavity` in `presets.h`) the table's 121 Hz and
+169 Hz partials play as two heads coupled through the air — the batter,
+which bends with the strike, and the resonant head, which does not — and its
+405 Hz partial as the air column.  Each kettle runs the pair as two coupled
+oscillators (`ModalDrumKernel::Heads`), struck by the same excitation as the
+modes; the column is a mode of the bank, retuned by the depth instead of by
+the strike.  FlrTom's glide was refit with it (the batter now bends 41 % at
+full velocity; it was 65 % with every mode bending alike), and both fits
+match the recording band by band about as closely as before (mean gap
+1.6-1.8 dB, 1.5 before): the air gets the partials that do not bend right,
+but brings the drum no closer overall.  At FlrTom's pitch (87 Hz, 5.7
+semitones under the recording) its boom rings shorter than before the air
+(0.47 s, 0.77 before): the air's spring does not soften with the head.
+
+**`Depth`** (page 6) is the shell's depth, 5-30 inches, shipped at 16.7.  A
+deeper shell holds more air: a softer spring, so the heads couple less (the
+coupling goes as 1/√depth) and the column drops (as 1/depth).  Measured on
+the demo renders, velocity 127, the time the band under 200 Hz takes to fall
+30 dB:
+
+| `Depth` | air column | FlrTom | DkTenor |
+|---|---|---|---|
+| 8.0 in | 844 Hz | 0.21 s | 0.68 s |
+| 16.7 in (shipped) | 404 Hz | 0.45 s | 0.77 s |
+| 26.0 in | 260 Hz | 0.46 s | 0.79 s |
+
+A short shell chokes the boom; past the shipped depth it grows little, since
+the heads' own losses then set the ring.  A change reaches a ringing kettle
+at its next strike.  On the other five presets `Depth` does nothing (the
+display shows `---`): their drums have no second head in the measurement.
 
 At the knob values each preset ships with, the original two render **bit-identically** to
 the same preset in the original `brachetti` when built as before
@@ -106,23 +144,24 @@ modes with `cos_0_pi`, as accurate as `cosf`: −74 dB from the `cosf` build.
 Estimated Cortex-A7 cycles per frame (`unit_cycles.sh`; a model, not the
 device's clock: Timpani struck twice, ~2,080 before the NEON bank, is known
 to run on the drumlogue).  The bank now rings four samples per NEON pass
-and the retune computes four cosines at once (*NEON* in CLAUDE.md):
+and the retune computes four cosines at once (*NEON* in CLAUDE.md).  The
+shell's air adds ~25 per struck kettle on FlrTom and DkTenor:
 
 | | before | now |
 |---|---|---|
-| Timpani ×2 | 2,131 | 775 |
-| Taiko ×2 | 780 | 438 |
-| Odaiko ×2 | 795 | 454 |
-| GrCassa ×2 | 968 | 498 |
-| FlrTom ×2 | 540 | 364 |
-| Tenor ×2 | 755 | 366 |
-| DkTenor ×2 | 554 | 378 |
-| Timpani → FlrTom (Program change while it rings, then ×2) | 1,953 | 870 |
-| Taiko → Timpani | 2,917 | 1,236 |
-| GrCassa → Timpani (the heaviest) | 3,026 | 1,266 |
-| FlrTom → Timpani | 2,772 | 1,200 |
-| Tenor → Timpani | 2,853 | 1,149 |
-| DkTenor → Timpani | 2,785 | 1,213 |
+| Timpani ×2 | 2,131 | 777 |
+| Taiko ×2 | 780 | 440 |
+| Odaiko ×2 | 795 | 455 |
+| GrCassa ×2 | 968 | 500 |
+| FlrTom ×2 | 540 | 414 |
+| Tenor ×2 | 755 | 367 |
+| DkTenor ×2 | 554 | 426 |
+| Timpani → FlrTom (Program change while it rings, then ×2) | 1,953 | 921 |
+| Taiko → Timpani | 2,917 | 1,239 |
+| GrCassa → Timpani (the heaviest) | 3,026 | 1,269 |
+| FlrTom → Timpani | 2,772 | 1,250 |
+| Tenor → Timpani | 2,853 | 1,152 |
+| DkTenor → Timpani | 2,785 | 1,262 |
 
 ## Knobs
 
@@ -130,12 +169,12 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · — · `Velocity` |
+| 1 | common | `Program` · `Pitch` · `Touch` · `Velocity` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `Knock` · `MlltStif` · `VlMllRes` · `VlMllStf` |
 | 4 | dedicated | `Fill` · `Dkay` · `Rel` · `Mterl` |
 | 5 | dedicated | `HitPos` · `Inharm` · `TubRad` · `Punch` |
-| 6 | dedicated | `NzMix` · `NzFltFrq` |
+| 6 | dedicated | `NzMix` · `NzFltFrq` · `Depth` |
 
 ### Common knobs
 
@@ -143,12 +182,13 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the root: retunes a kettle (a new note takes the second kettle) |
+| `Touch` | how much each strike varies (the human touch, below): 100 % as shipped, 0 every strike alike, 200 % twice as much |
 | `Velocity` | velocity bias: ghost (−) … as played (0) … wham (+) |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
 
-`Pitch`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `VlMllRes` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).  `Poly`'s slot is blank: the kernel always has its two kettles.
+`Pitch`, `Touch`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `VlMllRes` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).  `Touch` sits in the slot the other units' `Poly` had; the kernel always has its two kettles.
 
 ### Dedicated knobs
 
@@ -167,6 +207,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | `Punch` | **own** | the transient shaper (see below); the two kettles share one output, so a strike on either restarts it |
 | `NzMix` | `NzMix` | noise-wedge level (Timpani ships none: opening it adds the taiko-style air) |
 | `NzFltFrq` | `NzFltFrq` | noise-wedge start cutoff |
+| `Depth` | **own** | the shell's depth, 5-30 inches: the heads' coupling and the air column (FlrTom and DkTenor; above) |
 
 **Is** names the original knob a dedicated knob is, or **own** for a knob of this family.  Every dedicated knob (but a host-owned one, which keeps its place across a Program change) loads with the preset, and is REFERENCE-ANCHORED on the value it shipped with: a preset plays its calibrated sound at its own knob positions, and only movement alters it.  The knobs this unit's own knobs replaced keep playing at each preset's shipped value, so every preset sounds exactly as it did.
 
@@ -178,7 +219,7 @@ It never boosts the attack.  The unit ends in a peak limiter that already takes 
 
 ### Touch, accent and ratchets
 
-Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  `Touch` scales all three: at 0 every strike is alike, at 200 % they vary twice as much.
 
 **Accent.** Past velocity 102 (with `Velocity` at 0) a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder and brighter (Tone up to +6, fading over half a second); the kernel's own soft knee drives its attack. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
 
@@ -186,7 +227,7 @@ Every strike varies a little, as a player's does: velocity by up to ±6 %, level
 
 ### Knob review
 
-Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani and Tenor, which ship no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot is blank: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Gain` is drive re-anchored so the shipped value is transparent.
+Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani and Tenor, which ship no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot holds `Touch`: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Depth` (in `NzRes`'s place in Brachetti) is new, and acts on FlrTom and DkTenor only.  `Gain` is drive re-anchored so the shipped value is transparent.
 
 Measured with [`knob_liveness.py`](../../tools/brachetti_equiv/knob_liveness.py), which moves each knob to both ends on every preset and scores how much the sound changes.
 
@@ -223,8 +264,8 @@ cd ../../tools/brachetti_equiv && ./arm_equiv.sh ../../brachetti_split/brachetti
 
 | File | What it holds |
 |---|---|
-| `presets.h` | the 20-knob layout, the presets and the kernel recipe behind each |
-| `modal_drum_kernel.h` | the drum: two kettles of up to 280 resonators, the knock, the noise wedge, the bloom, the pitch glide, mode retirement |
+| `presets.h` | the 23-knob layout, the presets, the kernel recipe behind each and the shell's air (`kLowTomCavity`) |
+| `modal_drum_kernel.h` | the drum: two kettles of up to 280 resonators, the knock, the noise wedge, the bloom, the pitch glide, mode retirement, the two heads coupled through the shell's air (`Heads`) |
 | `modal_drum_data.h` | the measured mode tables and recorded transients (generated) |
 | `modal_drum_data_toms.h` | FlrTom's and Tenor's tables, generated by [`kernel_table.py`](../../tools/kernel_tables/README.md) |
 | `synth_engine.h` | the knobs → the kernel's modifiers, and the unit's own master stage |

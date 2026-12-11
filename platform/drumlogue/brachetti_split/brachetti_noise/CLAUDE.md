@@ -35,7 +35,7 @@ README.md lists the presets and what every knob does.
   `ParamIndex` (`presets.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
   equal preset 0's row, and `kHostKnobs` (`presets.h`) must match the defaults
-  of the knobs LoadPreset skips (Poly, Velocity, Tone, Cutoff, Resnc —
+  of the knobs LoadPreset skips (Touch, Velocity, Tone, Cutoff, Resnc —
   static_asserts pin their table columns).  Pitch's slot is blank
   (`k_paramNoPitch`).  Slot 19 is `Punch`.  A knob relabelled in `header.c` is
   listed in `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still
@@ -101,7 +101,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 11640 · .rodata 716 · .data.rel.ro 76 · .data 2464 · .bss 292).
+  (shipped: .text 11664 · .rodata 716 · .data.rel.ro 76 · .data 2464 · .bss 292).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

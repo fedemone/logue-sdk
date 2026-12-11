@@ -35,7 +35,7 @@ and nothing else.  README.md lists the presets and what every knob does.
   `ParamIndex` (`presets.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
   equal preset 0's row, and `kHostKnobs` (`presets.h`) must match the defaults
-  of the knobs LoadPreset skips (Pitch, Poly, Velocity, Tone, Cutoff, Resnc,
+  of the knobs LoadPreset skips (Pitch, Touch, Velocity, Tone, Cutoff, Resnc,
   and Tang (was VlMllRes) — static_asserts pin their table columns).  Slot 19
   is `Punch`.  A knob relabelled in `header.c` is listed in
   `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still compares it

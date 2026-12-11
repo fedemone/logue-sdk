@@ -88,31 +88,32 @@ roll glue).
 
 | Helper | What it does | Used by |
 |---|---|---|
-| `knob::mallet_res`, `mallet_stiff`, `decay`, `release`, `noise_mix`, `noise_res`, `material`, `inharm`, `hit_pos`, `tube_radius`, `percent`, `poly`, `noise_freq`, `gain_drive`, `clamp_int`, `unit_range` | a knob's raw `header.c` value → the number the DSP uses (ranges in the file) | per knob: kick, tom, kernel, snare, cymbal, noise, cordiera; library |
+| `knob::mallet_res`, `mallet_stiff`, `decay`, `release`, `noise_mix`, `noise_res`, `material`, `inharm`, `hit_pos`, `tube_radius`, `percent`, `touch`, `shell_depth`, `noise_freq`, `gain_drive`, `clamp_int`, `unit_range` | a knob's raw `header.c` value → the number the DSP uses (ranges in the file) | per knob: kick, tom, kernel, snare, cymbal, noise, cordiera; library |
 | `Anchors` | the knob values the current preset shipped with (REFERENCE ANCHORS) | kernel, cymbal, noise; library |
 | `off_anchor(delta)` | has a knob moved off its anchor? (\|knob − anchor\| > 0.001) | kick, tom, cymbal; library |
 | `off_unity(factor)` | the same for an anchored factor (exactly 1 at the anchor) | kick; library |
-| `HostKnob`, `is_host_knob`, `seed_host_knobs` | the knobs the host owns (Pitch, Poly, Velocity, VlMllRes, Tone, Cutoff, Resnc): one table with their defaults drives both "LoadPreset leaves them alone" and "Init seeds them" | kernel, cymbal, noise; library |
+| `HostKnob`, `is_host_knob`, `seed_host_knobs` | the knobs the host owns (Pitch, Touch, Velocity, VlMllRes, Tone, Cutoff, Resnc): one table with their defaults drives both "LoadPreset leaves them alone" and "Init seeds them" | kernel, cymbal, noise; library |
 | `midi_velocity(v)` | MIDI velocity 0-127 → 0..1 | kernel, cymbal, noise; library |
 | `VelocityBias` | the Velocity knob: ghost … as played … wham, exact at 0 | kernel, cymbal, noise; library |
 | `SequencerNote` | the note the sequencer plays: preset root + Pitch, and what GateOff must release | kernel, cymbal, noise; library |
 | `name_at(names, idx, fallback)` | a name from a fixed table, or the fallback; the table must be a namespace-scope `static` array (see the rules) | all twelve; library |
 | `knob_text(slot)`, `kKnobTextSize` | the buffer a knob's display string is built in, one per knob slot, private to the unit | kernel, cymbal, noise; library |
-| `format_int`, `format_percent`, `format_hz` | knob display strings ("40", "Rs40%", "1.2kHz") into the caller's buffer | kernel, cymbal, noise; library |
+| `format_int`, `format_percent`, `format_hz`, `format_tenths` | knob display strings ("40", "Rs40%", "1.2kHz", "16.7in") into the caller's buffer | kernel, cymbal, noise; library |
 
 ### `common_knobs.h` — the common knobs
 
 Every Brachetti unit puts the same eight knobs on its first two pages —
-`Program` · `Pitch` · `Poly` · `Velocity`, then `Tone` · `Cutoff` · `Resnc` ·
+`Program` · `Pitch` · `Touch` · `Velocity`, then `Tone` · `Cutoff` · `Resnc` ·
 `Gain` — and its family's own (DEDICATED) knobs from page 3 on.  A unit
 without one of them leaves its slot blank in `header.c` (BrcNoise has no
-Pitch, BrcKernel no Poly), so a common knob is in the same place on every
-unit.
+Pitch), so a common knob is in the same place on every unit.  `Touch` took
+the slot of `Poly`: every unit plays two voices (`kVoices`), and a stroke on
+a ringing note joins it, so the voice count no longer shaped a ratchet.
 
 | Helper | What it does | Used by |
 |---|---|---|
 | `CommonLayout` | the eight slots (`k_paramProgram` … `k_paramGain`) and `k_firstDedicated` | kernel, cymbal, noise; library |
-| `CommonKnobs` | their state (the played note, Velocity, Poly) and `set()`, which also drives the unit's master stage | kernel, cymbal, noise; library |
+| `CommonKnobs` | their state (the played note, Velocity, Touch: `touch_width()`) and `set()`, which also drives the unit's master stage | kernel, cymbal, noise; library |
 | `kCommonHostKnobs`, `BRC_COMMON_HOST_KNOBS` | the common knobs the host owns, with their `header.c` defaults (a unit's host-knob table starts with them; the macro is the table's rows) | cymbal (the macro); library |
 | `is_common_knob`, `common_knob_text` | is a slot a common knob; its display string | kernel, cymbal, noise; library |
 
@@ -156,13 +157,13 @@ unit.
 | `NoiseBurst` | `exciter.h` | one sample of the noise burst in parts, so a unit can reshape a part | snare, plate, cordiera |
 | `noise_filter_name` | `exciter.h` | the NzFltr knob's display names | noise; library |
 | `VoiceBase` | `voice_base.h` | what every exciter-driven voice has (the Punch shaper included), and its life cycle | kick, tom, snare, bar, plate, noise, world, lippa, pizzico, cordiera |
-| `next_voice`, `fuses_with` | `voice_base.h` | round-robin allocation within Poly; roll fusion | noise; library |
+| `next_voice`, `fuses_with` | `voice_base.h` | round-robin allocation over the `kVoices`; roll fusion | noise; library |
 | `any_fading`, `fade_out_all` | `voice_base.h` | the preset-change fade of the voice set | cymbal, noise; library |
 | `set_all_exciters(voices, setter, value)` | `voice_base.h` | one knob into every voice's exciter | noise; library |
-| `kNumVoices`, `kRollFuseSec`, `kPresetFadeTauSec`, `kSquelch*` | `voice_base.h` | the voice count, roll window, fade and squelch constants | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
+| `kNumVoices`, `kVoices`, `kRollFuseSec`, `kPresetFadeTauSec`, `kSquelch*` | `voice_base.h` | the voice slots, the voices played (2; `-DBRC_VOICES=1` for a check tool), roll window, fade and squelch constants | kick, tom, snare, cymbal, noise, world, lippa, pizzico, cordiera; library |
 | `MetalChirp`, `Onset`, `PitchEnv`, `Boom`, `Transient`, `NoiseGate`, `GlideCurve` | `voice_layers.h` | shared voice layers (the table in the file says which family uses which); `GlideCurve` is a held, then S-shaped bend | kick, tom, snare, bar, plate, noise, world, lippa, pizzico, cordiera |
 | `Contact` | `voice_layers.h` | a physical strike: a half-sine force pulse lasting the contact time (a felt beater 3-6 ms, a stick 0.5-1.5 ms; longer = darker by itself), sounded as its thud, a short knock it rings and a little grain only while the two touch — the alternative to the exciter's sub-millisecond mallet tick, which is heard as a digital click where nothing masks it | kick (Boom) |
-| `HumanTouch` | `voice_layers.h` | per-strike jitter, as a player's: `roll()` draws a velocity factor, a level factor (dB) and a hit-position offset, triangular in `kTouchVel` (±6 %), `kTouchGainDb` (±0.6 dB) and `kTouchHit` (±0.05), BrcWorld's ranges, which it had before every family did; one generator per engine (not per voice: alike seeds repeat), never reset, zero state seeds itself (keeps a synth object in `.bss`) | kernel, cymbal, noise; library (every modal unit, through `ModalSynth::feel`) |
+| `HumanTouch` | `voice_layers.h` | per-strike jitter, as a player's: `roll()` draws a velocity factor, a level factor (dB) and a hit-position offset, triangular in `kTouchVel` (±6 %), `kTouchGainDb` (±0.6 dB) and `kTouchHit` (±0.05) times the Touch knob (`strike_feel`'s width: 0 off, 1 as shipped, 2 at 200 %), BrcWorld's ranges, which it had before every family did; one generator per engine (not per voice: alike seeds repeat), never reset, zero state seeds itself (keeps a synth object in `.bss`) | kernel, cymbal, noise; library (every modal unit, through `ModalSynth::feel`) |
 | `StrikeFeel`, `strike_feel`, `accent_amount` | `voice_layers.h` | one strike's feel from its velocity: the touch, then the accent — past `kAccentFrom` (0.8: MIDI 102 and up) a hard hit gains up to +6 dB (growing as the square of the way to 1), a brighter Tone for that voice's ring (`kAccentTone`; the kernel's Tone is the unit's, so its accent fades over 0.5 s) and the master's attack drive (`MasterStage::accent`); below it only the touch varies a stroke | all twelve (`StrikeFeel`); kernel, cymbal, noise (`strike_feel`); library |
 | `RollClock` | `voice_layers.h` | which strokes are a ratchet's: the same note again inside `kRollGlueSec` (100 ms) of the last; the engine then glues the stroke (`MasterStage::accent(kRollGlue, kRollClip)`) so the limiter does not cut the ring at every stroke | cymbal, noise; library (`ModalSynth`) |
 | `carry_ring(bank, old, old_scale, new_scale)`, `carry_boom` | `modal_bank.h`, `voice_layers.h` | a restroke on a ringing voice keeps its ring: each mode's (or the boom's) amplitude becomes the energy sum of `kStrikeKeep` (0.7) of what rang and the new strike, at the phase they sum to — a roll grows by at most +2.9 dB, never to the coherent pile-up | library (`ModalSynth::finish_strike`) |
@@ -186,7 +187,7 @@ unit.
 fuse_before)` picks the voice: with `join` (a family that is one drum per
 note: kick, tom, snare, Cordiera's heads) a stroke on the note still ringing
 joins its ring at any age; without it (bars, plates, strings, World) the
-next voice in Poly is struck, joining only when that voice rings the same
+next of the two voices is struck, joining only when that voice rings the same
 note.  A joined voice's ring is carried by `finish_strike` (`carry_ring`,
 `carry_boom`) and its copy hands over in a free slot; a unit whose voice
 owns a delay line cuts it off the copy (`hand_over_lines`: BrcLippa,
@@ -266,7 +267,7 @@ tiers:
   `fixed_knob(preset, role)` (default 0), so every preset plays exactly as it
   did.
 
-The knobs a host owns (the common Pitch, Poly, Velocity, Tone, Cutoff,
+The knobs a host owns (the common Pitch, Touch, Velocity, Tone, Cutoff,
 Resnc, plus VlMllRes where a unit keeps it) keep their place across a
 Program change; their `header.c` defaults are one table per layout —
 `kModalHostKnobs` in `modal_synth.h` for the eight modal units, `kHostKnobs` in

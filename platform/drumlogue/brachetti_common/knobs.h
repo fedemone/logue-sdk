@@ -35,7 +35,8 @@ inline float percent(int32_t v)      { return (float)v * 0.01f; }               
 inline float noise_freq(int32_t v)   { return clampf((float)v, 2.0f, 2000.0f); } // NzFltFrq 2-2000, in stored units (÷10 Hz)
 inline float gain_drive(int32_t v)   { return 1.0f + (fmaxf(0.0f, (float)v * 0.01f) * 20.0f); }  // Gain 0-100 → drive ×1..×21
 inline int32_t clamp_int(int32_t v, int32_t lo, int32_t hi) { return (v < lo) ? lo : ((v > hi) ? hi : v); }
-inline uint8_t poly(int32_t v)       { return (uint8_t)clamp_int(v, 1, 4); }    // Poly 1-4
+inline float shell_depth(int32_t v)  { return (float)clamp_int(v, 50, 300) * 0.1f; }    // Depth 50-300 → 5.0-30.0 in
+inline float touch(int32_t v)        { return (float)(clamp_int(v, 0, kTouchKnobMax) - kTouchKnobShipped) * kTouchPerPercent; }  // Touch 0-200 % → -1..1 (0 at 100 %)
 }  // namespace knob
 
 // ── Reference anchors ───────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ inline bool off_unity(float factor) { return factor < 0.999f || factor > 1.001f;
 // defaults.  A unit lists them once, with those defaults, and both rules read
 // the same table:
 //
-//   static const brc::HostKnob kHostKnobs[] = {{k_paramPoly, 2}, ...};
+//   static const brc::HostKnob kHostKnobs[] = {{k_paramTouch, 100}, ...};
 //   LoadPreset:  if (p != k_paramProgram && !brc::is_host_knob(kHostKnobs, p)) load p
 //   Init:        brc::seed_host_knobs(*this, kHostKnobs);
 //
@@ -205,6 +206,12 @@ inline const char* format_int(char* buf, size_t size, int value) {
 // "40%", "Rs40%": a percentage with an optional prefix.
 inline const char* format_percent(char* buf, size_t size, int value, const char* prefix = "") {
     snprintf(buf, size, "%s%d%%", prefix, value);
+    return buf;
+}
+
+// "16.7in": a non-negative value stored in tenths, with its unit.
+inline const char* format_tenths(char* buf, size_t size, int32_t tenths, const char* unit) {
+    snprintf(buf, size, "%d.%d%s", (int)(tenths / 10), (int)(tenths % 10), unit);
     return buf;
 }
 

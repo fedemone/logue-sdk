@@ -59,12 +59,12 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob
 // values each preset ships with.  The Pitch column holds the preset's ROOT
 // NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Poly, Velocity,
+// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
 // VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
 // pin them so a preset cannot quietly ship its own.
 // int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt Chrp VlSt Ptls  Mdl  Dky Pnch  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt Chrp VlSt Ptls  Mdl  Dky Pnch  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
     {   0,  67,   0,   1,   0,1999,  71,  30, 800,  42,   0,   0,   0,   4, 175,   0,  20,   0,   3,   3,  40, 300,   0,1000},   // 0: Cowbell   — short clank (modal cfg 180 ms) + strike noise (NzMx 40) toward the bright reference clank
     {   1,  69,   0,   1,   0,1999,  71,   0, 900,  47,   0,   0,   0,   1,  60,   0,  20,   0,   2,  20,  10, 300,   0,1500},   // 1: Triangle  — NzMx 10 feeds the raised shimmer (NoteOn) for the >8 kHz metal sheen.  Dkay 60 is the ANCHOR of the short T60s in kModalConfigs — change the two together or the knob just re-lengthens the ring.
     {   2,  84,   0,   1,   0,1999,  71,   0, 900,  42,   0,   0,   0,   1, 200,   0,  20,   0,   1,   3,   0, 300,   0,1200},   // 2: BelTre

@@ -62,6 +62,11 @@ def main():
                     help="a knob the family unit relabelled: NEW is the same knob as "
                          "the other unit's OLD (the other driver resolves it through "
                          "EQUIV_ALIASES)")
+    ap.add_argument("--their-boot", action="append", default=[], metavar="NAME=VALUE",
+                    help="a knob only the other unit has, set at the start of every "
+                         "scenario as a param_if line, which a unit without the knob "
+                         "skips (run_equiv.sh: the family units play brc::kVoices "
+                         "voices, the original at its Poly knob, so Poly=2)")
     ap.add_argument("--avoid-reselect", action="append", default=[],
                     help="never select this preset while it is already selected "
                          "(a documented deviation, see run_equiv.sh)")
@@ -75,6 +80,9 @@ def main():
         if new:
             sys.stderr.write("not in the original, left out of the comparison: %s\n"
                              % ", ".join(new))
+        if not presets:   # a family made of added presets only (BrcWorld, BrcLippa, ...)
+            sys.stderr.write("no preset in common with the original: nothing to compare\n")
+            return
         # Knobs the family unit gave a new job (a reassigned slot) have no
         # counterpart: left out, like the added presets.  Relabelled knobs
         # are compared under their alias.
@@ -107,6 +115,7 @@ def main():
             cur[0] = None
             out.append(line)
             out.extend("param %s %d" % b for b in boot)
+            out.extend("param_if %s %s" % tuple(x.split("=", 1)) for x in a.their_boot)
             return
         out.append(line)
 
@@ -171,20 +180,16 @@ def main():
 
     # ── stack ──────────────────────────────────────────────────────────────
     have_pitch = any(k[0] == "Pitch" for k in knobs)
-    have_poly = any(k[0] == "Poly" for k in knobs)
     for p in presets:
         for gap in (25, 60, 120, 300):
-            for poly in ((1, 2, 4) if have_poly else (None,)):
-                scen("stack_%s_%d_%s" % (p, gap, poly), p)
-                if poly is not None:
-                    w("param Poly %d" % poly)
-                for i in range(8):
-                    if have_pitch and i % 3 == 2:
-                        w("param Pitch %d" % rnd.choice((-7, -2, 3, 5, 12)))
-                    w("gate_on %d" % rnd.choice((127, 96, 70, 40)))
-                    w("gate_off")
-                    w("render %d" % ms(gap))
-                w("render %d" % ms(800))
+            scen("stack_%s_%d" % (p, gap), p)
+            for i in range(8):
+                if have_pitch and i % 3 == 2:
+                    w("param Pitch %d" % rnd.choice((-7, -2, 3, 5, 12)))
+                w("gate_on %d" % rnd.choice((127, 96, 70, 40)))
+                w("gate_off")
+                w("render %d" % ms(gap))
+            w("render %d" % ms(800))
 
     # ── chain ──────────────────────────────────────────────────────────────
     if len(presets) > 1:

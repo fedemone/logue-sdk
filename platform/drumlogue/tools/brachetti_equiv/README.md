@@ -145,16 +145,15 @@ is removed when every render was bit-identical.
 | noise | Pitch, Partls, Dkay, Mterl, Inharm, TubRad | no modal body, nothing depends on the note; Dkay only set how fast AllNoteOff fades a voice, kept exact as a per-preset constant |
 | kick, tom, snare, bar, plate | — | every knob is live (the original wired each knob into each family on purpose) |
 
-`dead_params.py` also flags Poly on the cymbals: one strike per session cannot
-show a voice cap.  Poly is live there (it decides when a different note gets
-its own voice) and is kept.  On kick, tom, snare, bar and plate `Partls` keeps
+Poly's slot has since become `Touch` on every unit (below): each plays two
+voices (`brc::kVoices`).  On kick, tom, snare, bar and plate `Partls` keeps
 only positions 0-4: in the original, 5-7 select which resonator of the Koto
 string the knobs edit.
 
 ### Knobs: common, then dedicated
 
 Each unit puts the same eight **common knobs** on its first two pages —
-`Program` · `Pitch` · `Poly` · `Velocity`, then `Tone` · `Cutoff` · `Resnc` ·
+`Program` · `Pitch` · `Touch` · `Velocity`, then `Tone` · `Cutoff` · `Resnc` ·
 `Gain` — and its family's **dedicated knobs** from page 3 on
 ([`common_knobs.h`](../../brachetti_common/common_knobs.h); a unit without
 one of the common knobs leaves its slot blank, so they are in the same place
@@ -177,7 +176,12 @@ where a standard name hid what a knob does in a family, it was relabelled:
 | lippa | `Bend` (VlMllRes), `BendTm` (Partls), `Snares` (Model), `Blend` (NzRes), `SnrTone` (NzFltr) | Rel | `ApDelay` |
 | pizzico | BrcLippa's, the snares named `Buzz` (Model) and `BuzzTon` (NzFltr) | Rel | `ApDelay` |
 | cymbal | — | a slot of its own | `Tang` `Density` |
-| kernel | — | a slot of its own | `Knock` `Fill` |
+| kernel | `Depth` (a slot of its own: the shell's air on FlrTom and DkTenor) | a slot of its own | `Knock` `Fill` |
+
+`Touch` (the common slot 2) replaced `Poly` on every unit: how much each
+strike varies, 100 % as shipped, 0 every strike alike, 200 % twice as much.
+With a restroke joining the ring it lands on, the voice count no longer
+shaped a ratchet, so every unit now plays two voices (`brc::kVoices`).
 
 **Punch** is the transient shaper all twelve share (`brc::Punch`): a gain curve
 from each strike that lets the attack through and lowers the body after it
@@ -241,7 +245,7 @@ drives the 40-preset original and the renumbered family unit.  The script
 covers every preset at four velocities, a held gate, MIDI notes and chords,
 every knob at its ends, centre, default and random points (set before the
 strike and again while the voice rings), stacked strokes at roll, flam and slow
-spacings with Poly and Pitch moving, Program changes over ringing voices,
+spacings with Pitch moving, Program changes over ringing voices,
 Reset / Suspend / AllNoteOff / pitch bend mid-ring, and 120 random sessions.
 Both builds are host builds without `-ffast-math`, so any difference at all in
 the output is a real one.
@@ -255,6 +259,12 @@ which `brc::kPlayAsBefore` turns all of it off (BrcWorld keeps its touch,
 which the original had), so the comparison stays the one it was; the units
 ship with it on.  With the flag, all twelve units rendered bit-identically
 to the commit before those changes (62,627 renders, `--fuzz 150 --seed 5`).
+
+The original has a Poly knob and the family units two voices, so both
+scripts open every scenario with `param_if Poly 2` (`gen_scenarios.py
+--their-boot Poly=2`): `param_if` sets a knob only on a unit that has it.
+A unit with no preset in common with the original (World, Cordiera, Lippa,
+Pizzico) has nothing to compare, and both scripts say so and pass.
 
 ```
 ./run_equiv.sh ../../brachetti_split/brachetti_kick        # or any of the eight
@@ -424,7 +434,7 @@ Result: `IDENTICAL — 12 families, 37480 renders, 219485 knob read-backs, 36 ri
 [`ring_budget_check.cpp`](ring_budget_check.cpp) against every family unit:
 every instrument at the voice cap, a Program change while it rings, the next
 instrument struck as often; after every strike the two copies must hold no
-more live voices than one instrument's budget (Poly; one full bank on the
+more live voices than one instrument's budget (`kVoices`; one full bank on the
 kernel), and the old sound must ring until the first strike.  Against
 Brachetti it checks the family switch: the family left behind has no live
 voice after the new one's first strike.  Without the budget it measures 8
@@ -603,7 +613,7 @@ say why each was needed.
 whether a knob has become dead after a change; [`knob_liveness.py`](knob_liveness.py)
 shows how much each knob moves each preset (`./knob_liveness.py tom noise`).
 [`restrike_check.py`](restrike_check.py) strikes each preset twice on one
-voice, 30-600 ms apart, and compares the second strike's high frequencies
+voice (it builds with `-DBRC_VOICES=1`), 30-600 ms apart, and compares the second strike's high frequencies
 with the same strike on a silent voice plus the ring: a restrike that clicks
 stands out (BrcLippa's MmFloor did, 2.9x; `./restrike_check.py lippa
 pizzico`).  It builds [`strike_roll.cpp`](strike_roll.cpp), which renders any

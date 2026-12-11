@@ -36,7 +36,7 @@
 //                    midi_velocity, off_anchor, seed_host_knobs
 //   master_stage.h   MasterStage, soft_saturate_bus, tone_tilt
 //   voice_base.h     any_fading, fade_out_all, fade_out_oldest, kNumVoices,
-//                    live_voices
+//                    kVoices, live_voices
 //   voice_layers.h   HumanTouch, RollClock, StrikeFeel, punch_amount,
 //                    strike_feel
 #include "../../brachetti_common/common_knobs.h"
@@ -139,9 +139,9 @@ public:
         m_params[index] = value;
         if (index == k_paramProgram) { LoadPreset((uint8_t)value); return; }
         // The common knobs (Pitch transposes the whole anchor spectrum, a
-        // smaller or larger cymbal; Poly is the voice cap, and kCostBudget
-        // bounds the CPU on top of it, which in practice affords two cymbal
-        // voices).
+        // smaller or larger cymbal; brc::kVoices is the voice cap, and
+        // kCostBudget bounds the CPU on top of it, which in practice affords
+        // two cymbal voices).
         if (brc::is_common_knob(index)) {
             m_params[index] = m_common.set(index, value, m_params, m_master);
             return;
@@ -185,7 +185,7 @@ public:
         // Then the human touch (velocity, level) and the accent (level, Tone,
         // the attack's drive): brc::StrikeFeel.
         const float vel = m_common.velocity.apply(brc::midi_velocity(velocity));
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, !brc::kPlayAsBefore);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, m_common.touch_width(!brc::kPlayAsBefore));
         m_last_voice = pick_voice(note);
         VoiceState& v = m_voices[m_last_voice];
 
@@ -243,10 +243,10 @@ public:
 
     // Panic: a click-free output fade (τ 8 ms: the voice is off ~55 ms later).
     // ── The voice budget across a ring-over (brachetti_common/ring_over.h) ──
-    // RingOver keeps the voices of its two copies within one Poly: before a
+    // RingOver keeps the voices of its two copies within brc::kVoices: before a
     // strike of the new instrument it fades the old copy's oldest voices.
     inline uint8_t LiveVoices() const  { return brc::live_voices(m_voices); }
-    inline uint8_t VoiceBudget() const { return m_common.poly; }
+    inline uint8_t VoiceBudget() const { return brc::kVoices; }
     inline void FadeOldestVoice()      { brc::fade_out_oldest(m_voices); }
 
     inline void AllNoteOff() {
@@ -310,7 +310,7 @@ private:
     static bool ringing(const VoiceState& v) { return v.is_active && v.cymbal.active; }
     static int  cost(const VoiceState& v)    { return kVoiceFixedLanes + (int)v.cymbal.resCount; }
 
-    // The slot a strike takes.  Poly caps the simultaneous voices: below the
+    // The slot a strike takes.  brc::kVoices caps the simultaneous voices: below the
     // cap a silent slot is used, at the cap a ringing voice is stolen.
     //  * A re-strike ON THE SAME NOTE re-excites its own voice: a gong is one
     //    piece of metal, and striking it again adds energy to the ring already
@@ -349,7 +349,7 @@ private:
         }
         const bool affordable = (busy_cost + kVoiceFixedLanes + kMinResonators) <= kCostBudget;
         if (same >= 0) return (uint8_t)same;
-        if (active < (int)m_common.poly && affordable && free_slot >= 0) return (uint8_t)free_slot;
+        if (active < (int)brc::kVoices && affordable && free_slot >= 0) return (uint8_t)free_slot;
         if (faded >= 0)     return (uint8_t)faded;
         if (oldest >= 0)    return (uint8_t)oldest;
         if (free_slot >= 0) return (uint8_t)free_slot;
@@ -521,6 +521,6 @@ private:
     int32_t            m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t            m_preset_idx = 0;
     brc::Anchors       m_anchor;
-    brc::CommonKnobs   m_common;              // Pitch, Poly, Velocity
+    brc::CommonKnobs   m_common;              // Pitch, Touch, Velocity
     uint8_t            m_bank_percent = 40;   // Partls: bank density, 25-60 %
 };

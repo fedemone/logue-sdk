@@ -28,12 +28,13 @@
 //                    kPlayAsBefore, kSampleRate
 //   dsp_math.h       clampf, knob_exp2
 //   knobs.h          Anchors, format_hz, format_int, format_percent,
-//                    is_host_knob, kKnobTextSize, knob::clamp_int,
-//                    knob::decay, knob::gain_drive, knob::hit_pos,
-//                    knob::inharm, knob::mallet_res, knob::mallet_stiff,
-//                    knob::material, knob::noise_freq, knob::noise_mix,
-//                    knob::percent, knob::release, knob::tube_radius,
-//                    knob_text, midi_velocity, seed_host_knobs
+//                    format_tenths, is_host_knob, kKnobTextSize,
+//                    knob::clamp_int, knob::decay, knob::gain_drive,
+//                    knob::hit_pos, knob::inharm, knob::mallet_res,
+//                    knob::mallet_stiff, knob::material, knob::noise_freq,
+//                    knob::noise_mix, knob::percent, knob::release,
+//                    knob::shell_depth, knob::tube_radius, knob_text,
+//                    midi_velocity, seed_host_knobs
 //   master_stage.h   MasterControls, brickwall, tanh_knee, tone_tilt,
 //                    write_stereo
 //   voice_layers.h   HumanTouch, Punch, StrikeFeel, punch_amount, strike_feel
@@ -122,9 +123,10 @@ public:
         switch (index) {
         case k_paramProgram:  LoadPreset((uint8_t)value); return;   // configures the kernel itself
         // The common knobs.  Pitch: semitones from the preset's root; it
-        // rides each NoteOn, which retunes a kettle there.  (Poly's slot is
-        // blank: the kernel always has its two kettles.)
+        // rides each NoteOn, which retunes a kettle there.  (The kernel
+        // always has its two kettles: no voice count.)
         case k_paramPitch:
+        case k_paramTouch:
         case k_paramVelocity:
         case k_paramTone:
         case k_paramCutoff:
@@ -143,7 +145,7 @@ public:
     inline const char* getParameterStrValue(uint8_t index, int32_t value) const {
         if (index == k_paramProgram) return preset_name((uint8_t)value);   // the preset being browsed
         if (brc::is_common_knob(index)) {
-            const char* c = (index == k_paramNoPoly) ? nullptr : brc::common_knob_text(index, value);
+            const char* c = brc::common_knob_text(index, value);
             return c ? c : "---";
         }
         switch (index) {
@@ -153,6 +155,9 @@ public:
         case k_paramMlltStif: return brc::format_int(brc::knob_text(index), brc::kKnobTextSize, (int)(value * 100));
         case k_paramDkay:     return brc::format_int(brc::knob_text(index), brc::kKnobTextSize, (int)(value * 10));
         case k_paramNzFltFrq: return brc::format_hz(brc::knob_text(index), brc::kKnobTextSize, value);
+        case k_paramDepth:    // only a drum with a shell's air has a depth
+            if (!kRecipes[m_preset_idx]->cavity) return "---";
+            return brc::format_tenths(brc::knob_text(index), brc::kKnobTextSize, brc::knob::clamp_int(value, 50, 300), "in");
         default:              return "---";
         }
     }
@@ -171,7 +176,7 @@ public:
         // kernel's own limiter is a waveshaping knee that already drives a
         // hard hit's attack (tanh_knee), so it takes no attack drive.
         const brc::StrikeFeel f = brc::strike_feel(m_touch, m_common.velocity.apply(brc::midi_velocity(velocity)),
-                                                   !brc::kPlayAsBefore);
+                                                   m_common.touch_width(!brc::kPlayAsBefore));
         const float ratio = exp2f(((float)note - m_kernel.RootNote()) * 0.0833333333f);
         m_kernel.Trigger(note, ratio, f.velocity, f.gain);
         // The kettles share one output: the accent's brightness on the unit's
@@ -280,6 +285,11 @@ private:
         md.stretch = 2.4f * (knob::inharm(m_params[k_paramInharm]) - m_anchor.inharm);
         // Partls: the density of the membrane fill.
         md.density = fill_density(m_params[k_paramPartls]);
+        // Depth: the shell's depth over the preset's (the recipe's own L0 at
+        // the shipped 16.7 in), exactly 1 there.  Only a recipe with a
+        // shell's air reads it, at the next strike.
+        const float dp = knob::shell_depth(m_params[k_paramDepth]);
+        md.depth = (dp == m_depth_anchor) ? 1.0f : dp / m_depth_anchor;
     }
 
     // Partls (0-4) → the fraction of the membrane fill kept: the shipped
@@ -356,6 +366,7 @@ private:
         m_anchor.vel_res      = knob::percent(row[k_paramVlMllRes]);
         m_noise_mix_anchor    = knob::noise_mix(row[k_paramNzMix]);
         m_noise_freq_anchor   = knob::noise_freq(row[k_paramNzFltFrq]);
+        m_depth_anchor        = knob::shell_depth(row[k_paramDepth]);
     }
 
 
@@ -369,8 +380,9 @@ private:
     brc::Anchors        m_anchor;
     float               m_noise_mix_anchor  = 0.0f;     // NzMix
     float               m_noise_freq_anchor = 380.0f;   // NzFltFrq, stored units
+    float               m_depth_anchor = 16.7f;         // Depth, inches
     brc::Punch          m_punch;    // the Punch knob's transient shaper
     brc::HumanTouch     m_touch;    // one per engine, never reset (brc::HumanTouch)
     float               m_accent_tone = 0.0f;   // the accent's Tone offset, fading
-    brc::CommonKnobs    m_common;   // Pitch, Velocity (the kernel has no Poly)
+    brc::CommonKnobs    m_common;   // Pitch, Touch, Velocity
 };

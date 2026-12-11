@@ -35,8 +35,8 @@
 //   master_stage.h   MasterStage, tone_tilt
 //   models.h         k_String
 //   voice_base.h     any_fading, fade_out_all, fade_out_oldest, fuses_with,
-//                    kNumVoices, kRollFuseSec, live_voices, next_voice,
-//                    set_all_exciters
+//                    kNumVoices, kRollFuseSec, kVoices, live_voices,
+//                    next_voice, set_all_exciters
 //   voice_layers.h   HumanTouch, NoiseGate, RollClock, StrikeFeel,
 //                    punch_amount, strike_feel
 #include "../../brachetti_common/common_knobs.h"
@@ -189,12 +189,12 @@ public:
     inline void NoteOn(uint8_t note, uint8_t velocity) {
         // Strokes on the same note inside kRollFuseSec are one roll.
         if (!brc::fuses_with(m_voices[m_last_voice], note, brc::kRollFuseSec))
-            m_last_voice = brc::next_voice(m_last_voice, m_common.poly);
+            m_last_voice = brc::next_voice(m_last_voice, brc::kVoices);
         VoiceState& v = m_voices[m_last_voice];
         // The human touch (velocity, level) and the accent (level, Tone, the
         // attack's drive): brc::StrikeFeel.
         const brc::StrikeFeel f = brc::strike_feel(m_touch, m_common.velocity.apply(brc::midi_velocity(velocity)),
-                                                   !brc::kPlayAsBefore);
+                                                   m_common.touch_width(!brc::kPlayAsBefore));
         v.start(note, f.velocity);
         v.exciter.shape_strike(v.current_velocity, kShippedHitPos,
                                m_params[k_paramGrnRate], kShippedVelKnob,
@@ -232,10 +232,10 @@ public:
 
     // Panic: everything fades out at the preset's decay setting.
     // ── The voice budget across a ring-over (brachetti_common/ring_over.h) ──
-    // RingOver keeps the voices of its two copies within one Poly: before a
+    // RingOver keeps the voices of its two copies within brc::kVoices: before a
     // strike of the new instrument it fades the old copy's oldest voices.
     inline uint8_t LiveVoices() const  { return brc::live_voices(m_voices); }
-    inline uint8_t VoiceBudget() const { return m_common.poly; }
+    inline uint8_t VoiceBudget() const { return brc::kVoices; }
     inline void FadeOldestVoice()      { brc::fade_out_oldest(m_voices); }
 
     inline void AllNoteOff() {
@@ -406,6 +406,6 @@ private:
     int32_t            m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t            m_preset_idx = 0;
     brc::Anchors       m_anchor;
-    brc::CommonKnobs   m_common;                 // Poly, Velocity (no Pitch)
+    brc::CommonKnobs   m_common;                 // Touch, Velocity (no Pitch)
     uint8_t            m_model = brc::k_String;  // the preset's noise band default (kShippedModel)
 };

@@ -82,12 +82,12 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob
 // values each preset ships with.  The Pitch column holds the preset's ROOT
 // NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Poly, Velocity,
+// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
 // VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
 // pin them so a preset cannot quietly ship its own.
 // int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt Pnch VlSt Ptls  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain MlRs MlSt Pnch VlSt Ptls  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
     {   0,  72,   0,   1,   0,1999,  71,  20, 800,  13,   0,   0,   0,   6, 194,   5,  -7,   0,   2,   7,   0, 300,   0,1200},   // 0: Marimba   — exemplar BAR voice
     {   1,  72,   0,   1,   0,1999,  71,   0, 900,  34,   0,   0,   0,   1, 200,  20,  30,   0,   1,  18,   5, 300,   0,1500},   // 1: TblrBel
     {   2,  72,   0,   1,   0,1999,  71,   0, 500,  30,   0,   0,   0,   1, 200,  18,  28,   0,   0,  13,   0, 300,   0,1000},   // 2: Vibrph

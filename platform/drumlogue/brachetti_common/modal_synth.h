@@ -236,10 +236,10 @@ public:
     static const char* family_knob_text(uint8_t slot, int32_t value) { (void)slot; (void)value; return nullptr; }
 
     // ── The voice budget across a ring-over (brachetti_common/ring_over.h) ──
-    // RingOver keeps the voices of its two copies within one Poly: before a
+    // RingOver keeps the voices of its two copies within kVoices: before a
     // strike of the new instrument it fades the old copy's oldest voices.
     uint8_t LiveVoices() const  { return live_voices(m_voices); }
-    uint8_t VoiceBudget() const { return m_common.poly; }
+    uint8_t VoiceBudget() const { return kVoices; }
     void FadeOldestVoice()      { fade_out_oldest(m_voices); }
 
     // ==========================================================================
@@ -299,12 +299,12 @@ protected:
     // MIDI velocity × the Velocity knob.
     float strike_velocity(uint8_t midi) const { return m_common.velocity.apply(midi_velocity(midi)); }
 
-    // Round-robin within Poly.  With fuse_sec > 0, a stroke on the same note
+    // Round-robin within kVoices.  With fuse_sec > 0, a stroke on the same note
     // within fuse_sec of the last one re-strikes that voice instead (roll
     // fusion: one continuous pressed roll, not a pile of whole bodies).
     Voice& allocate_voice(uint8_t note, float fuse_sec) {
         if (!(fuse_sec > 0.0f) || !fuses_with(m_voices[m_last_voice], note, fuse_sec))
-            m_last_voice = next_voice(m_last_voice, m_common.poly);
+            m_last_voice = next_voice(m_last_voice, kVoices);
         return m_voices[m_last_voice];
     }
 
@@ -323,11 +323,11 @@ protected:
     // tom, snare, cordiera's heads), a stroke on a note still ringing joins
     // the youngest voice ringing it, however long ago it was struck — a drum
     // struck again is still one drum: two voices of it would beat against
-    // each other wherever its pitch glides (more Poly only made more of
+    // each other wherever its pitch glides (more voices only made more of
     // them), and allocate_voice's fusion cut the ring it re-struck.  Else, or
     // with no such voice, the next slot round-robin (every strike stacks).
     // Either way, when the slot struck still rings the same note (a join, or
-    // Poly wrapping onto it), its ring is CARRIED: the bank (carry_ring) and
+    // the round-robin wrapping onto it), its ring is CARRIED: the bank (carry_ring) and
     // the boom (carry_boom) add the new stroke to their motion instead of
     // starting from silence, and the Tone filter's memory stays.  The
     // voice's onset ramp fades the whole voice in again (it holds the new
@@ -351,7 +351,7 @@ protected:
                 (pick < 0 || c.age() < m_voices[pick].age()))
                 pick = i;
         }
-        m_last_voice = (pick >= 0) ? (uint8_t)pick : next_voice(m_last_voice, m_common.poly);
+        m_last_voice = (pick >= 0) ? (uint8_t)pick : next_voice(m_last_voice, kVoices);
         Voice& v = m_voices[m_last_voice];
         if (v.is_active && !v.fading() && v.current_note == note) {
             m_carry.on      = true;
@@ -390,7 +390,7 @@ protected:
     // The touch is drawn on every strike, unless BRC_PLAY_AS_BEFORE builds a
     // family that had none (Unit::kTouchBefore: BrcWorld always had it).
     StrikeFeel feel(uint8_t midi) {
-        return strike_feel(m_touch, strike_velocity(midi), !kPlayAsBefore || Unit::kTouchBefore);
+        return strike_feel(m_touch, strike_velocity(midi), m_common.touch_width(!kPlayAsBefore || Unit::kTouchBefore));
     }
     static constexpr bool kTouchBefore = false;
 
@@ -501,7 +501,7 @@ protected:
     int32_t           m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t           m_preset_idx = 0;
     Anchors           m_anchor;
-    CommonKnobs       m_common;             // Pitch, Poly, Velocity
+    CommonKnobs       m_common;             // Pitch, Touch, Velocity
     uint8_t           m_model = k_String;   // Model knob
 
 private:

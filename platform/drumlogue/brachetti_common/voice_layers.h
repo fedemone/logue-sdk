@@ -522,13 +522,14 @@ struct StrikeFeel {
     float drive    = 0.0f;
 };
 
-// velocity: after the Velocity knob.  touch: draw a human touch (always,
-// unless BRC_PLAY_AS_BEFORE and the family had none before).
-inline StrikeFeel strike_feel(HumanTouch& t, float velocity, bool touch) {
+// velocity: after the Velocity knob.  width: the human touch's ranges × this
+// (CommonKnobs::touch_width: 1 at the Touch knob's shipped 100 %, 0 = no
+// touch, as at Touch 0 or under BRC_PLAY_AS_BEFORE where the family had none).
+inline StrikeFeel strike_feel(HumanTouch& t, float velocity, float width) {
     StrikeFeel f;
     f.velocity = velocity;
-    if (touch) {
-        const HumanTouch::Strike h = t.roll(kTouchVel, kTouchGainDb, kTouchHit);
+    if (width > 0.0f) {
+        const HumanTouch::Strike h = t.roll(kTouchVel * width, kTouchGainDb * width, kTouchHit * width);
         f.velocity = velocity * h.vel;
         f.gain     = h.gain;
         f.hit      = h.hit;

@@ -53,12 +53,12 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob
 // values each preset ships with.  The Pitch column holds the preset's ROOT
 // NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Poly, Velocity,
+// from it.  The columns of the knobs the host owns (Pitch, Touch, Velocity,
 // VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
 // pin them so a preset cannot quietly ship its own.
 // int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain Thmp Snap VThm VSnp DvTm Pnch  Dky  Rel Wght Clck Dive Tune NzMx NzRs NzFl NzFq
+    //  Prg Root  Tch  Vel  Ton  Cut Rsnc Gain Thmp Snap VThm VSnp DvTm Pnch  Dky  Rel Wght Clck Dive Tune NzMx NzRs NzFl NzFq
     {   0,  36,   0,   1,   0,1999,  71,   4, 360,  30,   0,  40,   0,   0, 200,  18,  10,  36,   1,   0,   1, 420,   0, 380},   // 0: Kick2     — a solid kettledrum-bodied kick
     {   1,  36,   0,   1,   0,1999,  71,  14, 350,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,   5, 220,   0, 220},   // 1: 808Sub    — boom_osc pitch dive 160→45 Hz, depth on Dive (the Inharm role)
     {   2,  36,   0,   1,   0,1999,  71,  12, 380,  35,   0,   0,   0,   0, 195,   6,  -5,  38,   0,   3,  15, 220,   0, 220},   // 2: Kick Drum

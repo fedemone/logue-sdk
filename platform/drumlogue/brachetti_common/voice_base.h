@@ -31,6 +31,16 @@
 namespace brc {
 
 constexpr int kNumVoices = 4;   // the CPU budget: at most four voices ring at once
+// The voices a unit plays at once: two, where the Poly knob it replaced
+// (common slot 2, now Touch) shipped and every preset was voiced.  A third
+// strike takes the oldest voice; a restrike of the same note joins its own
+// (kStrikeKeep).  Up to kNumVoices fits the CPU budget.  A check tool may
+// build with -DBRC_VOICES=1 (restrike_check.py: every strike on one slot).
+#ifndef BRC_VOICES
+#define BRC_VOICES 2
+#endif
+constexpr uint8_t kVoices = BRC_VOICES;
+static_assert(kVoices >= 1 && kVoices <= kNumVoices, "kVoices: 1 to kNumVoices");
 
 // A ringing voice is retired once its level stays under -80 dB, but never in
 // the first ~20 ms of a strike, while the exciter is still building it up.
@@ -152,8 +162,7 @@ struct VoiceBase {
 };
 
 // ── Voice set helpers ───────────────────────────────────────────────────────
-// Round-robin within the first `cap` slots, so the Poly knob truly sets (and
-// the display truly shows) the polyphony.
+// Round-robin within the first `cap` slots (kVoices).
 inline uint8_t next_voice(uint8_t last, uint8_t cap) {
     return (uint8_t)((last + 1) % cap);
 }
@@ -195,7 +204,7 @@ inline uint8_t live_voices(const Voice (&voices)[N]) {
 // Fade the oldest live voice out with the preset-change fade (~10 ms, click-
 // free): a Program change lets the old instrument ring on, and each strike of
 // the new one takes its voice from the old one's oldest, so the two together
-// never exceed one instrument's Poly (the CPU budget).  The voice needs age().
+// never exceed one instrument's kVoices (the CPU budget).  The voice needs age().
 template <class Voice, int N>
 inline void fade_out_oldest(Voice (&voices)[N]) {
     int oldest = -1;

@@ -32,7 +32,7 @@
 #include <cstring>
 
 // From brachetti_common (its README.md indexes every helper):
-//   constants.h      kSampleRate
+//   constants.h      kInvSampleRate, kSampleRate
 //   master_stage.h   tanh_knee
 //   noise.h          xorshift32
 //   small_filters.h  one_pole_lp
@@ -69,6 +69,7 @@ public:
         float noise_mult     = 1.0f; // NzMix: noise-wedge level multiplier
         float noise_add      = 0.0f; // NzMix above anchor when recipe level is 0
         float noise_bright   = 1.0f; // NzFltFrq: wedge start-cutoff multiplier
+        float depth          = 1.0f; // Depth: shell depth ÷ the recipe's (recipe->cavity only; at the next strike)
     };
 
     // The noise wedge's start-cutoff coefficient is bounded to this range;
@@ -135,6 +136,8 @@ public:
         // pitch glide is still pole-clamped in Process().
         const float v = (velocity < 0.0f) ? 0.0f : (velocity > 2.0f ? 2.0f : velocity);
         Voice& vc = TakeKettle(note, ratio);
+        // A Depth turn reaches a kettle kept for its note at its next strike.
+        if (m_recipe->cavity && vc.cav_L != CavityDepth()) { CavityTune(vc); RetuneVoice(vc); }
         vc.serial = ++m_trigger_serial;
         HandOverBank(vc);
         ArmStrike(vc, *m_recipe, v, level);
@@ -163,7 +166,8 @@ public:
             RetireModes(vc);
             vc.age += (uint32_t)frames;
             GlideRetune(vc);
-            const float block_peak = RenderKettle(vc, r, k, mono, frames);
+            const float block_peak = r.cavity ? RenderKettle<true>(vc, r, k, mono, frames)
+                                              : RenderKettle<false>(vc, r, k, mono, frames);
             GateSilence(vc, r, k.noise_level, block_peak);
         }
         if (!any_audible) return false;
@@ -181,6 +185,15 @@ private:
     static constexpr float kExcLenMin = 2.0f;    // samples (velocity-sharpened)
     static constexpr float kExcLenMax = 10.0f;
     static constexpr float kThetaMax = 0.45f * 2.0f * kPi;   // keep poles < 0.45·sr
+    // Dkay/Rel's T60 multiplier is floored here (a decay-rate divisor).
+    static constexpr float kDecayMultFloor = 0.05f;
+    // The shell's air (CavityTune, PairBlock, RenderKettle): radians per
+    // sample per Hz, a loss rate (1/s) → the heads' per-sample damping, and
+    // the heads' per-sample units to and from the bank's.
+    static constexpr float kRadPerHz      = 2.0f * kPi * brc::kInvSampleRate;
+    static constexpr float kLossPerSample = 2.0f * brc::kInvSampleRate;
+    static constexpr float kPerSample2    = brc::kInvSampleRate * brc::kInvSampleRate;
+    static constexpr float kSampleRate2   = brc::kSampleRate * brc::kSampleRate;
 
     // ── Mode retirement ────────────────────────────────────────────────────
     // A mode whose envelope has decayed below kRetireEps is still stepped
@@ -226,6 +239,24 @@ private:
     static constexpr float kFillDampRate  = 280.0f;   // 1/s, added to the fill
     static constexpr float kFillCutSec    = 0.040f;
 
+    // The batter and resonant heads of a drum with a shell's air, coupled
+    // through it (ModalDrumCavity).  Semi-implicit Euler in per-sample units
+    // (stable for frequencies far below the sample rate).  RenderKettle runs
+    // a copy in registers for the block.
+    struct Heads {
+        float qb = 0.0f, qr = 0.0f, vb = 0.0f, vr = 0.0f;   // displacements and velocities
+        float kb = 0.0f, kr = 0.0f, wc2 = 0.0f;             // stiffnesses: batter, resonant, the air's coupling
+        float db = 0.0f, dr = 0.0f;                          // losses
+        // One sample, the strike's force on the batter; returns the heads'
+        // accelerations as a mic at the batter hears them (mu: the resonant's share).
+        float step(float force, float mu) {
+            const float ab = -kb * qb - wc2 * qr - db * vb + force;
+            const float ar = -kr * qr - wc2 * qb - dr * vr;
+            vb += ab; vr += ar; qb += vb; qr += vr;
+            return ab + mu * ar;
+        }
+    };
+
     struct Voice {
         alignas(16) float a1  [kMaxModes];
         alignas(16) float a2  [kMaxModes];
@@ -259,6 +290,13 @@ private:
         // being damped out, to be cut loose at `fill_cut_at`.
         float    fill_damp = 1.0f;
         uint32_t fill_cut_at = 0xFFFFFFFFu;
+        // The shell's air (recipe->cavity, CavityTune): head_s scales the
+        // table's frequencies (the transpose ratio itself without a cavity;
+        // with one, the head tension that puts the lower coupled mode on the
+        // played pitch), cav_L the depth it was tuned at, th_ax the air
+        // column's pole angle, then the two heads.
+        float head_s = 1.0f, cav_L = 0.0f, th_ax = 0.0f;
+        Heads heads;
     };
 
     // Per-block rates Process() hands to every kettle.
@@ -285,6 +323,68 @@ private:
         vc.age = 0;
         vc.fill_damp = 1.0f;
         vc.fill_cut_at = 0xFFFFFFFFu;
+        vc.heads.qb = vc.heads.qr = vc.heads.vb = vc.heads.vr = 0.0f;
+    }
+
+    // ── The shell's air (recipe->cavity: ModalDrumCavity) ──────────────────
+    float CavityDepth() const { return m_recipe->cavity->L0 * m_mods.depth; }
+
+    // At a strike that (re)tunes a kettle: the head tension whose lower
+    // coupled mode sounds the played pitch T, in closed form.  With u = s²
+    // (s: both heads' frequencies × s), the pair's lower mode is T when
+    // a·b·u² − 2P(T² − c)·u + T²(T² − 2c) = 0 (a, b: the heads' squared
+    // frequencies, P their mean, c the coupling's square): the larger root.
+    // Then the coupling and the air column at this depth, and the resonant
+    // head's stiffness (its tension follows the batter's; it does not glide).
+    void CavityTune(Voice& vc) {
+        const ModalDrumCavity* cp = m_recipe->cavity;
+        if (!cp) { vc.head_s = vc.ratio; return; }
+        const ModalDrumCavity& c = *cp;
+        const float L = CavityDepth();
+        const float fc = c.fc0 * sqrtf(c.L0 / L);
+        const float a = c.fb0 * c.fb0, b = c.fr0 * c.fr0, cc = fc * fc;
+        const float P = 0.5f * (a + b), T = m_recipe->modes[c.lo].freq * vc.ratio, T2 = T * T;
+        const float disc = P * P * (T2 - cc) * (T2 - cc) - a * b * T2 * (T2 - 2.0f * cc);
+        vc.head_s = sqrtf((P * (T2 - cc) + sqrtf(fmaxf(disc, 0.0f))) / (a * b));
+        vc.cav_L = L;
+        const float k = kRadPerHz;
+        vc.th_ax = k * c.ax0 * (c.L0 / L);
+        vc.heads.wc2 = (k * fc) * (k * fc);
+        const float wr = k * c.fr0 * vc.head_s;
+        vc.heads.kr = wr * wr + vc.heads.wc2;
+    }
+
+    // Once per block: the batter's tension and loss follow the strike glide
+    // (and its glide_damp); both losses follow Dkay / Rel / TubRad as the
+    // modes' do.
+    void PairBlock(Voice& vc) {
+        const ModalDrumCavity& c = *m_recipe->cavity;
+        const float g = vc.glide_state;
+        const float wb = kRadPerHz * c.fb0 * vc.head_s * (1.0f + g);
+        const float dm = (m_mods.decay_mult > kDecayMultFloor) ? m_mods.decay_mult : kDecayMultFloor;
+        const float dt2 = kLossPerSample / dm;   // once per block
+        vc.heads.kb = wb * wb + vc.heads.wc2;
+        vc.heads.db = (c.d_b + m_recipe->glide_damp * g) * dt2;
+        vc.heads.dr = c.d_r * dt2;
+    }
+
+    // The air column's coefficients in place of table mode ax (it neither
+    // glides nor follows the head tension).  Its pole radius is the table
+    // mode's, with the fill damping folded in as for any mode.
+    void DeriveAirMode(Voice& vc) {
+        const int ax = m_recipe->cavity->ax;
+        const float th = vc.th_ax;
+        if (ax >= m_num_modes || th <= 0.0f || th >= kThetaMax) return;   // a padding lane stays as derived
+        const float rr = (ax >= m_skeleton_padded) ? (m_base_r[ax] * vc.fill_damp) : m_base_r[ax];
+#if defined(BRC_PLAY_AS_BEFORE)
+        const float cs = cosf(th), sn = sinf(th);
+#else
+        float cs, sn;
+        cos_sin_0_pi(th, &cs, &sn);
+#endif
+        vc.a1[ax]   = (2.0f * rr) * cs;
+        vc.a2[ax]   = rr * rr;
+        vc.gain[ax] = m_base_amp[ax] * sn;
     }
 
     // ── The strike ──────────────────────────────────────────────────────────
@@ -306,6 +406,7 @@ private:
         vc->note = note;
         vc->ratio = ratio;
         vc->tuned = true;
+        CavityTune(*vc);
         RetuneVoice(*vc);
         return *vc;
     }
@@ -486,8 +587,12 @@ private:
     void GlideRetune(Voice& vc) {
         if (vc.glide_idle) return;
         const int live = vc.live_hi;
-        const float gm = vc.ratio * (1.0f + vc.glide_state);
+        const float gm = vc.head_s * (1.0f + vc.glide_state);
         const bool settled = (vc.glide_state < 1e-5f);
+        // The shell's air column does not glide: it keeps the coefficients
+        // DeriveAirMode (and DampFill) gave it.
+        const int ax = m_recipe->cavity ? m_recipe->cavity->ax : kMaxModes;
+        const float ax_a1 = (ax < live) ? vc.a1[ax] : 0.0f, ax_a2 = (ax < live) ? vc.a2[ax] : 0.0f;
 #if defined(BRC_PLAY_AS_BEFORE)
         // The original's arithmetic (exact cosf), for the comparisons with it.
         if (m_recipe->glide_damp > 0.0f) {
@@ -517,6 +622,7 @@ private:
         RetuneModes(vc, 0, skel, gm, 1.0f, extra, damp);
         RetuneModes(vc, skel, live, gm, vc.fill_damp, extra, damp);
 #endif
+        if (ax < live) { vc.a1[ax] = ax_a1; vc.a2[ax] = ax_a2; }
         if (settled) vc.glide_idle = true;
     }
 
@@ -552,13 +658,28 @@ private:
     // bank runs first, for the whole block (RingBlock); the per-sample layers
     // read its output after.  Nothing in them feeds back into the bank, so the
     // order is the same arithmetic as interleaving them sample by sample.
+    // With a shell's air (Air: recipe->cavity), the two coupled heads run
+    // beside the bank, struck by the same burst (exc[], from RingBlock).  Two
+    // copies of the loop, so a drum without one runs exactly the loop it had.
+    template <bool Air>
     float RenderKettle(Voice& vc, const ModalDrumRecipe& r, const BlockRates& k,
                        float* __restrict mono, int frames) {
         float block_peak = 0.0f;
         alignas(16) float body[kMaxBlock];
+        float exc[Air ? kMaxBlock : 1];
+        int burst = 0;
+        float force = 0.0f, out = 0.0f, mu = 0.0f;   // the heads' per-sample units, to and from the bank's
+        Heads h;
+        if (Air) {
+            PairBlock(vc);
+            force = r.cavity->E * kPerSample2; out = kSampleRate2; mu = r.cavity->mu;
+            h = vc.heads;   // in registers for the block
+        }
         for (int s = 0; s < frames; ++s) {
-            if ((s % kMaxBlock) == 0) RingBlock(vc, body, (frames - s < kMaxBlock) ? (frames - s) : kMaxBlock);
-            float sample = body[s % kMaxBlock];
+            const int j = s % kMaxBlock;
+            if (j == 0) burst = RingBlock<Air>(vc, body, exc, (frames - s < kMaxBlock) ? (frames - s) : kMaxBlock);
+            float sample = body[j];
+            if (Air) sample += h.step((j < burst) ? force * exc[j] : 0.0f, mu) * out;
             if (k.noise_level > 0.0f && vc.noise_env > 1e-5f) sample += NoiseWedge(vc, k);
             // The attack bloom: the MEMBRANE swells to peak over a few ms; the
             // stick click (the knock below) stays sharp.
@@ -569,6 +690,7 @@ private:
             if (a > block_peak) block_peak = a;
             vc.glide_state *= k.glide_decay;
         }
+        if (Air) vc.heads = h;
         return block_peak;
     }
 
@@ -587,14 +709,24 @@ private:
 
     // The bank for `frames` samples into body[].  While the strike burst runs
     // (at most 40 samples) one sample at a time, as RingBank; after it,
-    // undriven, four samples per pass on NEON (RingBank4).
-    static void RingBlock(Voice& vc, float* __restrict body, int frames) {
+    // undriven, four samples per pass on NEON (RingBank4).  With Air the
+    // burst's samples go to exc[] too; returns how many there were.  Out of
+    // line (once per block): inlined, its loops crowd the per-sample loop's
+    // registers.
+    template <bool Air>
+    __attribute__((noinline)) static int RingBlock(Voice& vc, float* __restrict body, float* __restrict exc, int frames) {
         int s = 0;
-        for (; s < frames && vc.exc_pos < vc.exc_len; ++s) body[s] = RingBank(vc, Excitation(vc));
+        for (; s < frames && vc.exc_pos < vc.exc_len; ++s) {
+            const float e = Excitation(vc);
+            if (Air) exc[s] = e;
+            body[s] = RingBank(vc, e);
+        }
+        const int burst = s;
 #if defined(MODAL_DRUM_NEON)
         for (; s + 4 <= frames; s += 4) RingBank4(vc, &body[s]);
 #endif
         for (; s < frames; ++s) body[s] = RingBank(vc, 0.0f);
+        return burst;
     }
 
     // ── Per sample ──────────────────────────────────────────────────────────
@@ -745,7 +877,9 @@ private:
 
     // The noise wedge: broadband membrane response per kettle, its cutoff
     // sweeping down (4 cascaded one-poles = -24 dB/oct).
-    float NoiseWedge(Voice& vc, const BlockRates& k) const {
+    // (force_inline here and below: RenderKettle has two copies, and -Os
+    // would otherwise call these per sample from both.)
+    force_inline float NoiseWedge(Voice& vc, const BlockRates& k) const {
         const float wn = (float)(int32_t)brc::xorshift32(vc.rng) * (1.0f / 2147483647.0f);
         float x = brc::one_pole_lp(wn, vc.noise_coef, vc.nz_lp1);
         x = brc::one_pole_lp(x, vc.noise_coef, vc.nz_lp2);
@@ -758,7 +892,7 @@ private:
     }
 
     // The raised-cosine attack bloom's gain for this sample.
-    static float Bloom(Voice& vc, const ModalDrumRecipe& r) {
+    static force_inline float Bloom(Voice& vc, const ModalDrumRecipe& r) {
         const float ph = (float)vc.atk_pos / (float)vc.atk_len;
         const float b = 0.5f - 0.5f * cosf(kPi * ph);
         vc.atk_pos++;
@@ -766,7 +900,7 @@ private:
     }
 
     // The broadband residual "knock" (recorded, exp-tapered).
-    static float Knock(Voice& vc, const ModalDrumRecipe& r) {
+    static force_inline float Knock(Voice& vc, const ModalDrumRecipe& r) {
         return r.transient[vc.tr_pos++] * vc.tr_gain;
     }
 
@@ -831,6 +965,7 @@ private:
             float freq  = r.modes[m].freq;
             float amp   = r.modes[m].amp;
             float decay = r.modes[m].decay * r.decay_scale;
+            if (r.cavity && (m == r.cavity->lo || m == r.cavity->hi)) amp = 0.0f;   // the coupled heads play these
             // The recipe's tilt, on the table's own frequencies (before the
             // Inharm stretch, so that knob moves pitches, not levels).
             if (r.amp_tilt != 0.0f && freq > f0) amp *= exp2f(-r.amp_tilt * log2f(freq / f0));
@@ -847,7 +982,7 @@ private:
                 decay *= exp2f(-m_mods.hf_decay_tilt * oct);
             }
             // Dkay/Rel: T60 multiplier = decay-rate divisor.
-            decay /= (m_mods.decay_mult > 0.05f) ? m_mods.decay_mult : 0.05f;
+            decay /= (m_mods.decay_mult > kDecayMultFloor) ? m_mods.decay_mult : kDecayMultFloor;
 
             float rr = expf(-decay / m_sr);
             if (rr > 0.99999f) rr = 0.99999f;
@@ -890,6 +1025,7 @@ private:
     // ratio.  sin/cos only (~30 µs for 280 modes on the A7) — cheap enough to
     // run synchronously inside NoteOn, so a new note strikes in tune at once.
     void DeriveVoiceRange(Voice& vc, int begin, int end) {
+        const bool air = m_recipe->cavity && m_recipe->cavity->ax >= begin && m_recipe->cavity->ax < end;
 #if !defined(BRC_PLAY_AS_BEFORE)
         // cos_sin_0_pi (float_math.h), four modes per NEON operation: a
         // strike derives the whole bank (280 modes on Timpani) in the block it
@@ -897,7 +1033,7 @@ private:
         // that block does.  The sine feeds only the strike gain.
         int m0 = begin;
 #if defined(MODAL_DRUM_NEON)
-        const float32x4_t vratio = vdupq_n_f32(vc.ratio), vmax = vdupq_n_f32(kThetaMax);
+        const float32x4_t vratio = vdupq_n_f32(vc.head_s), vmax = vdupq_n_f32(kThetaMax);
         const float32x4_t zero = vdupq_n_f32(0.0f), two = vdupq_n_f32(2.0f);
         for (; m0 + 4 <= end; m0 += 4) {
             const float32x4_t th = vmulq_f32(vld1q_f32(&m_base_theta[m0]), vratio);
@@ -916,7 +1052,7 @@ private:
         begin = m0;
 #endif
         for (int m = begin; m < end; ++m) {
-            float th = m_base_theta[m] * vc.ratio;
+            float th = m_base_theta[m] * vc.head_s;
             // Fill damping is folded in HERE, not applied as a one-shot to the
             // coefficient arrays, so it survives an amortised rebuild landing
             // mid-fade (which would otherwise restore the undamped poles).
@@ -939,6 +1075,7 @@ private:
             vc.gain[m] = m_base_amp[m] * sn;  // impulse peak ≈ amp
 #endif
         }
+        if (air) DeriveAirMode(vc);
     }
 
     void RetuneVoice(Voice& vc) { DeriveVoiceRange(vc, 0, m_num_modes_padded); }

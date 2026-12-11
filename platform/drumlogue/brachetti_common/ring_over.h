@@ -24,7 +24,7 @@
 // original unit's Timpani note change and cymbal crash; the first ring-over
 // build, on the snares).  So before each strike of the new instrument the old
 // copy's oldest voices fade out (the same ~10 ms fade) until the two together
-// fit the engine's VoiceBudget() — Poly (2 by default) for the voice engines,
+// fit the engine's VoiceBudget() — kVoices (2) for the voice engines,
 // one full bank for the kernel, whose old kettle gives its fill up and rings
 // on as a skeleton.  The old sound rings untouched until the new instrument is
 // played, then gives way voice by voice.  An engine provides LiveVoices(),

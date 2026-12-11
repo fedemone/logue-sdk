@@ -10,7 +10,8 @@
 //
 // Provides: kSampleRate, kInvSampleRate, kMsToSec, kPi, kNyquistGuard,
 // kLn0001, kSilence, kInvDbPerDoubling, kSqrt3, kLn2, kInv6, kHitPos*, kContact*,
-// kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch*, kPlayAsBefore,
+// kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch* (and the Touch
+// knob's), kPlayAsBefore,
 // kRollGlue*, kStrikeKeep, kAccent*, kClip*.
 #include <cstdint>
 
@@ -60,6 +61,12 @@ constexpr float    kInvHalfU24     = 2.0f / 16777216.0f;   // 24 random bits -> 
 constexpr float    kTouchVel       = 0.06f;    // ± 6 %
 constexpr float    kTouchGainDb    = 0.6f;     // ± 0.6 dB
 constexpr float    kTouchHit       = 0.05f;    // ± 0.05
+// The Touch knob (common slot 2, CommonKnobs) scales those three ranges:
+// 0-200 %, at 100 % (its default) exactly the ranges above, at 0 every strike
+// alike, at 200 % twice as wide (±1.2 dB: exp2_near0 holds up to ±1.5).
+constexpr int32_t  kTouchKnobMax     = 200;     // %
+constexpr int32_t  kTouchKnobShipped = 100;     // %: the header default
+constexpr float    kTouchPerPercent  = 0.01f;
 
 // ── The strike's feel: merge, human touch, accent (voice_layers.h) ─────────
 // BRC_PLAY_AS_BEFORE builds the units as they played before the three came:

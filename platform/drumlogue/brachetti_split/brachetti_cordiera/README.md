@@ -95,7 +95,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · `Poly` · `Velocity` |
+| 1 | common | `Program` · `Pitch` · `Touch` · `Velocity` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `Buzz` · `BuzzTon` · `Crack` · `Tight` |
 | 4 | dedicated | `Punch` · `Model` · `Dkay` · `BuzzLen` |
@@ -103,10 +103,11 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | 6 | dedicated | `NzMix` · `NzRes` · `NzFltr` · `NzFltFrq` |
 
 Every mapping is REFERENCE-ANCHORED (exactly the shipped sound at the shipped
-value).  `Pitch`, `Poly`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `Crack` are
-host-owned: a Program change leaves them where they are.  `Poly` (voice cap
-1-4) is 2 by default, and also bounds a Program change: the instrument ringing
-out gives its voices up as the new one is struck.
+value).  `Pitch`, `Touch`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `Crack` are
+host-owned: a Program change leaves them where they are.  `Touch` (0-200 %,
+100 as shipped) is how much each strike varies, the human touch; it replaced
+`Poly`: the unit plays two voices, and a Program change keeps within them (the
+instrument ringing out gives its voices up as the new one is struck).
 
 | Knob | On the instruments with wires on a head | On the wire instruments |
 |---|---|---|

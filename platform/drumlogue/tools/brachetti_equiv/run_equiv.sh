@@ -69,10 +69,19 @@ esac
 aliases="$(awk -v u="$name" '$1 == u { print $2 }' "${EQUIV_ALIASES_FILE:-$here/aliases.txt}" | paste -sd, -)"
 export EQUIV_ALIASES="$aliases"
 for al in ${aliases//,/ }; do extra+=(--alias "$al"); done
+# The family units play brc::kVoices (2) voices where the original has a Poly
+# knob (4 at boot): every scenario sets the original's to 2 (param_if, which
+# the family's driver skips).  Their Touch knob is their own: left out.
+extra+=(--their-boot Poly=2)
 python3 "$here/gen_scenarios.py" "$work/$name.list" --compare-with "$work/orig.list" \
     "${extra[@]}" "$@" > "$work/$name.script"
 
 "$work/drv_orig"  "$work/$name.script" > "$work/$name.orig.out"
+if ! grep -q '^scenario' "$work/$name.script"; then
+    echo "$name: nothing to compare — no preset in common with the original"
+    [ -n "${EQUIV_WORK:-}" ] || [ -n "${KEEP_WORK:-}" ] || rm -rf "$work"
+    exit 0
+fi
 "$work/drv_$name" "$work/$name.script" > "$work/$name.family.out"
 
 renders=$(wc -l < "$work/$name.orig.out")
