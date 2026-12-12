@@ -127,8 +127,10 @@ the demo renders, velocity 127, the time the band under 200 Hz takes to fall
 
 A short shell chokes the boom; past the shipped depth it grows little, since
 the heads' own losses then set the ring.  A change reaches a ringing kettle
-at its next strike.  On the other five presets `Depth` does nothing (the
-display shows `---`): their drums have no second head in the measurement.
+at its next strike.  On the other five presets `Depth` does nothing and the
+display shows `---` (so it does on Timpani, which the unit loads first):
+their recipes model no second head and no shell air (*For a later release*,
+below).
 
 At the knob values each preset ships with, the original two render **bit-identically** to
 the same preset in the original `brachetti` when built as before
@@ -138,6 +140,39 @@ ringing voices, Reset / Suspend and pitch bend (see Verification).  A knob
 moved off its shipped value follows the repaired `knob_exp2` curve, which
 differs from the original's by up to 3.9 %.  The shipped build tunes its
 modes with `cos_0_pi`, as accurate as `cosf`: −74 dB from the `cosf` build.
+
+### For a later release: the shell's air on the other drums
+
+Proposed in December 2026 and left for a later release; not started.
+Tenor, GrCassa, Taiko and Odaiko are double-headed drums with a closed
+shell, so they could get the shell's air and a live `Depth` too.  Timpani
+stays out: a kettle has one head over a closed bowl, a different system,
+and its measured modes already include it.  What it would take, per drum:
+
+1. **Find the partials that do not bend with the strike**: the resonant
+   head's and the air column's (on the floor tom, 169 and 405 Hz).  Tenor
+   and Taiko have their recordings among the original's reference samples
+   (`Tom1-001-CloseRoom.wav`, `Taiko-Hit.wav`, on the `original_brachetti`
+   branch).  Odaiko and GrCassa play Taiko's and Timpani's tables
+   transposed, and there is no recording of either drum here: they need
+   dry single hits at several velocities, with the shell's depth and
+   diameter if known.  Tenor's main partial sits in a cluster of close
+   modes (above), so its pair may be harder to tell apart than the floor
+   tom's.
+2. **A `ModalDrumCavity` for each** (as `kLowTomCavity`: the two head modes
+   and the column's mode in its table, the heads alone, the fitted depth,
+   the coupling, the losses, the force), and the recipe's glide refit with
+   it, as FlrTom's was.  `Depth` then shows its value on that preset
+   (the display reads `recipe->cavity`); nothing else in the knobs changes.
+3. **Listen before shipping.**  The air changes a preset's sound at the
+   shipped `Depth` too (FlrTom's boom rang shorter at its own pitch with
+   it), so each needs renders and a hardware check.  Taiko would then
+   differ from the original by design (`run_equiv.sh` compares it today):
+   say so in the commit.
+
+Cost: ~25 model cycles per frame per struck kettle, as on FlrTom.  The
+heaviest Program change (GrCassa → Timpani, ~1,270, table below) stays far
+under the ~2,900 ceiling.  Brachetti picks it up with the family code.
 
 ### CPU
 

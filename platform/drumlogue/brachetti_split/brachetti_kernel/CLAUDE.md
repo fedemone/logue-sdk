@@ -154,7 +154,10 @@ README.md lists the presets and what every knob does.
   `Depth` (`knob::shell_depth`, stored ×10) is anchored like every knob:
   the shipped 167 gives `depth` exactly 1.  Its constants were fitted to
   the floor-tom recording (README *The shell's air*): refit them, and
-  FlrTom's glide, together.
+  FlrTom's glide, together.  Giving Tenor, GrCassa, Taiko and Odaiko the
+  air too is planned for a later release, not started: README *For a later
+  release* lists the steps (each needs its own fit, renders and a hardware
+  listen, since the air changes the shipped sound).
 - Only one kettle runs a full bank at a time (the aggregate cost bound in
   `modal_drum_kernel.h`): two full banks measured ~110 µs/block, about twice
   what is known to run on the drumlogue.
