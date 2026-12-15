@@ -370,12 +370,21 @@ private:
 
     // The air column's coefficients in place of table mode ax (it neither
     // glides nor follows the head tension).  Its pole radius is the table
-    // mode's, with the fill damping folded in as for any mode.
+    // mode's, with the fill damping folded in as for any mode.  In a shell
+    // shorter than the fit, its loss grows with its frequency (a constant Q:
+    // as many cycles to die away as at the fitted depth).  With the table's
+    // loss, a short shell's column (847 Hz at 8 in, 1,350 at 5) rang on
+    // alone above the drum, two to three times as many cycles as at 405 Hz:
+    // a metallic tone.  In a deeper shell it keeps the table's loss (a
+    // constant Q there would let the low column ring ~25 dB longer, a boom
+    // the drum never had); at the fitted depth the factor is exactly 1.
     void DeriveAirMode(Voice& vc) {
         const int ax = m_recipe->cavity->ax;
         const float th = vc.th_ax;
         if (ax >= m_num_modes || th <= 0.0f || th >= kThetaMax) return;   // a padding lane stays as derived
-        const float rr = (ax >= m_skeleton_padded) ? (m_base_r[ax] * vc.fill_damp) : m_base_r[ax];
+        float rr = (ax >= m_skeleton_padded) ? (m_base_r[ax] * vc.fill_damp) : m_base_r[ax];
+        const float q = (vc.cav_L > 0.0f) ? m_recipe->cavity->L0 / vc.cav_L : 1.0f;   // the column's Hz ÷ the fit's
+        if (q > 1.0f && rr > 0.0f) rr = expf(logf(rr) * q);
 #if defined(BRC_PLAY_AS_BEFORE)
         const float cs = cosf(th), sn = sinf(th);
 #else

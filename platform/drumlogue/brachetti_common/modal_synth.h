@@ -392,9 +392,12 @@ protected:
 
     // This strike's human touch and accent (StrikeFeel), from MIDI velocity.
     // The touch is drawn on every strike, unless BRC_PLAY_AS_BEFORE builds a
-    // family that had none (Unit::kTouchBefore: BrcWorld always had it).
+    // family that had none (Unit::kTouchBefore: BrcWorld always had it); a
+    // ratchet's stroke (strike_voice asked the RollClock) takes the ratchet's
+    // wider touch, from two hands.
     StrikeFeel feel(uint8_t midi) {
-        return strike_feel(m_touch, strike_velocity(midi), !kPlayAsBefore || Unit::kTouchBefore);
+        return strike_feel(m_touch, strike_velocity(midi), !kPlayAsBefore || Unit::kTouchBefore,
+                           m_carry.roll ? m_roll.stroke : (uint8_t)0);
     }
     static constexpr bool kTouchBefore = false;
 

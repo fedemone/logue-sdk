@@ -13,6 +13,10 @@ single-family units it is built from stay available in
   the instrument actually playing (Kick2, Djambe, Marmba, …).  The drumlogue
   shows the preset name only in that menu, so the family is not on the panel
   while you play; the table below is where the families are written down.
+  After the twelve families come eight more presets, your own files
+  (`1 Kick2`, `Empty 2`, …): `File` and `Action` on page 1 save every knob
+  and the family into one, and selecting it loads them back
+  ([The player's files](../brachetti_common/README.md#the-players-files)).
 - **Every family plays exactly as its own unit.**  The engines are the
   family units' code, compiled in unchanged (`families.h`), and
   [`brachetti_check.sh`](../tools/brachetti_equiv/brachetti_check.sh) checks
@@ -26,7 +30,7 @@ single-family units it is built from stay available in
 | Presets | 12, one per family |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 164,612 · .rodata 91,584 · .data.rel.ro 3,076 · .data 52,704 · .bss 357,792 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 179,304 · .rodata 91,952 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,432 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -80,9 +84,11 @@ The drumlogue reads the knobs' names and ranges once, from `header.c`, so
 they are the same whatever the family.
 
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
-unit): `Program` · `Pitch` · (blank) · (blank), then `Tone` · `Cutoff` ·
-`Resnc` · `Gain`.  The two blank slots are kept free for loading and saving
-your own knob settings (to come); they held `Touch` and `Velocity`, and before
+unit): `Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` ·
+`Resnc` · `Gain`.  `File` and `Action` save every knob, and the
+family, into one of your eight files, and the presets after the twelve
+families load them ([The player's files](../brachetti_common/README.md#the-players-files):
+a file loads its family, its instrument, then its knobs); they held `Touch` and `Velocity`, and before
 them `Poly`: every family plays two voices (where Poly shipped), and a Program
 change keeps within them (*The CPU budget*).  A strike takes the incoming
 velocity as it is, with the human touch (below).  Noise has no `Pitch` (nothing in a noise
@@ -192,8 +198,8 @@ Every strike varies a little, as a player's does: velocity by up to ±6 %, level
 
 | File | What it holds |
 |---|---|
-| `header.c` | the unit header: 12 presets, the 24 knobs |
-| `unit.cc` | the drumlogue callbacks, routed to `brachetti::Synth` |
+| `header.c` | the unit header: 12 presets (then the 8 files), the 24 knobs |
+| `unit.cc` | the drumlogue callbacks, routed to `brachetti::Synth`; `File`, `Action` and the file presets to `brc::UserFiles` (`../brachetti_common/user_files.h`) |
 | `brachetti_synth.h` | the routing: the family table (`kFamilies`: preset name, engine, which family knob sits in each slot), the knob translation, the family switch and its fade |
 | `families.h` | the twelve family engines, each family unit's `synth_engine.h` included inside a namespace of its own (`fam_kick` … `fam_cordiera`) |
 | `family_headers.c` | each family unit's own `header.c`, compiled under another name (`brc_hdr_<family>`): the knob ranges, types and names the translation reads |
@@ -269,16 +275,18 @@ Two causes, both fixed:
 
 Later, NEON lowered every family that rings a mode bank: four modes per
 vector, and in the kernel four samples per pass (the families' own READMEs
-have the details).  Brachetti still costs what each family unit does:
+have the details).  Brachetti still costs what each family unit does.  The
+×4 rows (four notes struck at once) halved again when Poly went: every unit
+now plays two voices, so they ring two of the four:
 
 | `unit_cycles.sh` | before | now (Brachetti / family unit) |
 |---|---|---|
-| Kernel GrCassa → Timpani (the heaviest case) | 3,030 | 1,272 / 1,269 |
-| Kernel Timpani ×2 | 2,135 | 780 / 777 |
-| Cordiera ×4 | 1,971 | 1,583 / 1,579 |
-| Kick ×4 | 1,673 | 1,417 / 1,413 |
-| Snare ×4, Program change, ×4 | 1,579 | 1,433 / 1,429 |
-| Bar ×4 | 1,094 | 823 / 819 |
+| Kernel GrCassa → Timpani (the heaviest case) | 3,030 | 1,270 / 1,274 |
+| Kernel Timpani ×2 | 2,135 | 781 / 781 |
+| Cordiera ×4 | 1,971 | 812 / 808 |
+| Kick ×4 | 1,673 | 749 / 745 |
+| Snare ×4, Program change, ×4 | 1,579 | 753 / 749 |
+| Bar ×4 | 1,094 | 449 / 445 |
 
 The drumlogue may call the knob and preset callbacks from another thread
 than the audio: a preset load sets the new engine up completely and then

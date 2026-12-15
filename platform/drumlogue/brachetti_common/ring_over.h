@@ -38,12 +38,26 @@
 // KNOB STEPS (knob_steps.h).  Given the unit's header, it shows Cutoff and
 // NzFltFrq in 0.1 kHz steps while the engine keeps its 10 Hz values.
 //
+// A RATCHET'S LAG.  A ratchet's strokes after its first (a strike on the same
+// note, or the gate again, within kRollGlueSec of the last: RollClock) are
+// held back 0 to kRollLagSec, drawn per stroke, most near the middle: a
+// player's fast strokes do not land exactly on the sequencer's grid (the
+// engines' human touch varies their level and colour; this, their timing).
+// processBlock cuts its block where the stroke lands, so it lands on its
+// sample.  Whatever comes before it lands — a note-off, the gate's release,
+// another strike, a Program change — plays it first, so the order of events
+// is kept; Reset and Suspend drop it.  A held stroke counts as sounding (a
+// unit with several engines renders it).  Not with BRC_PLAY_AS_BEFORE or
+// BRC_NO_TOUCH: every strike then lands on its tick.
+//
 // Provides: RingOver.
 #include <cstddef>
 #include <cstdint>
 #include "unit.h"
+#include "constants.h"
 #include "knob_steps.h"
 #include "knobs.h"
+#include "voice_layers.h"
 
 namespace brc {
 
@@ -75,6 +89,8 @@ public:
         }
         m_cur = 0;
         m_gate = 0;
+        m_held = Held();
+        m_lag_clock.reset();
         return k_unit_err_none;
     }
 
@@ -89,6 +105,7 @@ public:
 
     void LoadPreset(uint8_t idx) {
         if (idx >= S::k_NumPrograms) return;
+        land();   // a held stroke belongs to the instrument it was played on
         S& a = m_eng[m_cur];
         if (idx == a.getPresetIndex() || !m_sounding[m_cur]) { a.LoadPreset(idx); return; }
         // The current copy still sounds: the other one takes the instrument.
@@ -99,8 +116,8 @@ public:
         m_cur = n;
     }
 
-    // True while either copy still sounds.
-    bool Sounding() const { return m_sounding[0] || m_sounding[1]; }
+    // True while either copy still sounds, or a stroke is held back.
+    bool Sounding() const { return m_sounding[0] || m_sounding[1] || m_held.on; }
 
     // The voice budget seen from outside, for a unit with several engines
     // (Brachetti, across a family switch): the live voices of both copies,
@@ -128,24 +145,86 @@ public:
 
     // ── Notes ───────────────────────────────────────────────────────────────
     void NoteOn(uint8_t note, uint8_t velocity) {
+        land();
+        if (!hold(note, false, velocity)) strike_note(note, velocity);
+    }
+    void NoteOff(uint8_t note) { land(); m_eng[0].NoteOff(note); m_eng[1].NoteOff(note); }
+    void GateOn(uint8_t velocity) {
+        if (velocity == 0) { GateOff(); return; }
+        land();
+        if (!hold(kGateKey, true, velocity)) strike_gate(velocity);
+    }
+    void GateOff()    { land(); m_eng[m_gate].GateOff(); }
+    void AllNoteOff() { land(); m_eng[0].AllNoteOff(); m_eng[1].AllNoteOff(); }
+    void PitchBend(uint16_t bend) { m_eng[0].PitchBend(bend); m_eng[1].PitchBend(bend); }
+
+    // ── Audio ───────────────────────────────────────────────────────────────
+    // A held stroke lands on its sample: the block is cut there.
+    void processBlock(float* __restrict out, size_t frames) {
+        m_lag_clock.advance(frames);
+        if (m_held.on) {
+            if (m_held.wait < frames) {
+                const size_t at = m_held.wait;
+                if (at > 0) render(out, at);
+                land();
+                render(out + 2 * at, frames - at);
+                return;
+            }
+            m_held.wait -= (uint32_t)frames;
+        }
+        render(out, frames);
+    }
+
+private:
+    // The gate's key on the lag's RollClock (a MIDI note is 0..127).
+    static constexpr uint8_t kGateKey = 0xFF;
+
+    // A stroke held back (the ratchet's lag): what lands, and when.
+    struct Held {
+        bool     on   = false;
+        bool     gate = false;   // a gate's stroke (else a note's)
+        uint8_t  note = 0;
+        uint8_t  vel  = 0;
+        uint32_t wait = 0;       // frames until it lands
+    };
+
+    // Hold a ratchet's later stroke back (A RATCHET'S LAG, above); false when
+    // it lands now.  Every strike is clocked, so a roll is told the same way
+    // whichever of its strokes was held.
+    bool hold(uint8_t key, bool gate, uint8_t velocity) {
+        const bool roll = m_lag_clock.strike(key);
+        if (!roll || kPlayAsBefore || !kHumanTouchOn) return false;
+        const uint32_t wait = (uint32_t)((1.0f + m_lag_touch.triangular()) * (0.5f * kRollLagSamples));
+        if (wait == 0) return false;
+        m_held.on   = true;
+        m_held.gate = gate;
+        m_held.note = key;
+        m_held.vel  = velocity;
+        m_held.wait = wait;
+        return true;
+    }
+    // The held stroke, now (nothing when none is held).
+    void land() {
+        if (!m_held.on) return;
+        m_held.on = false;
+        if (m_held.gate) strike_gate(m_held.vel);
+        else             strike_note(m_held.note, m_held.vel);
+    }
+    void strike_note(uint8_t note, uint8_t velocity) {
         make_room();
         m_eng[m_cur].NoteOn(note, velocity);
         m_sounding[m_cur] = true;
     }
-    void NoteOff(uint8_t note) { m_eng[0].NoteOff(note); m_eng[1].NoteOff(note); }
-    void GateOn(uint8_t velocity) {
-        if (velocity == 0) { GateOff(); return; }
+    void strike_gate(uint8_t velocity) {
         m_gate = m_cur;
         make_room();
         m_eng[m_cur].GateOn(velocity);
         m_sounding[m_cur] = true;
     }
-    void GateOff()    { m_eng[m_gate].GateOff(); }
-    void AllNoteOff() { m_eng[0].AllNoteOff(); m_eng[1].AllNoteOff(); }
-    void PitchBend(uint16_t bend) { m_eng[0].PitchBend(bend); m_eng[1].PitchBend(bend); }
 
-    // ── Audio ───────────────────────────────────────────────────────────────
-    void processBlock(float* __restrict out, size_t frames) {
+    // Both copies into out: the current one, then the one ringing out (if
+    // it still sounds) added in chunks.
+    void render(float* __restrict out, size_t frames) {
         const uint8_t c = m_cur, o = c ^ 1;
         m_eng[c].processBlock(out, frames);
         m_sounding[c] = any_nonzero(out, frames);
@@ -161,7 +240,6 @@ public:
         m_sounding[o] = heard;
     }
 
-private:
     const S& cur() const { return m_eng[m_cur]; }
 
     // Before a strike of the current copy: the copy ringing out gives voices
@@ -182,7 +260,7 @@ private:
     int32_t to_engine(uint8_t index, int32_t v) const {
         return (index < kMaxKnobs && m_step[index]) ? step_to_engine(*m_step[index], v) : v;
     }
-    void both_silent() { m_sounding[0] = m_sounding[1] = false; }
+    void both_silent() { m_sounding[0] = m_sounding[1] = false; m_held.on = false; }
     static bool any_nonzero(const float* buf, size_t frames) {
         for (size_t i = 0; i < 2 * frames; ++i)
             if (buf[i] != 0.0f) return true;
@@ -194,6 +272,9 @@ private:
     uint8_t m_cur  = 0;   // the copy new strikes and the knobs go to
     uint8_t m_gate = 0;   // the copy the last gate struck (its GateOff goes there)
     const KnobStep* m_step[kMaxKnobs] = {};   // SetHeader: the stepped knobs
+    Held       m_held;        // a ratchet's stroke held back (hold / land)
+    RollClock  m_lag_clock;   // which strikes are a ratchet's later strokes
+    HumanTouch m_lag_touch;   // the lag's draws (its own: the engines' touch draws as before)
 };
 
 }  // namespace brc

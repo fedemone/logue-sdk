@@ -43,6 +43,16 @@ README.md has where they come from, the knobs and the credits;
   knob ships 0 (static_asserts); `fixed_knob` gives the displaced knobs their
   values.  `TubRad` is relabelled `ApDelay`.  The knobs are anchored:
   `layer_knobs()` is exactly the identity at each preset's shipped values.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and the unit's
+  presets are `--` and eight files: `unit.cc` hands them to `brc::UserFiles`
+  (`../../brachetti_common/user_files.h`; its README section *The player's
+  files*), so the engine never sees them and every preset row ships 0 there.
+  Save writes every named knob (the panel's numbers, by name) into
+  `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
+  Program, then each knob in slot order.  A knob you add is saved and loaded
+  with no change here; a knob you rename is skipped in older files (its
+  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Shared code.**  The engine is `../../brachetti_common/modal_synth.h`; a
   change in the library reaches all twelve units.  Each file's `From
   brachetti_common` block lists the helpers it uses
@@ -54,7 +64,10 @@ README.md has where they come from, the knobs and the credits;
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
   little, as a player's would (the human touch, no knob: ±6 % velocity,
   ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
-  tools).  A velocity past 0.8 (MIDI 102 and up)
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  Each stroke takes the next of the two voices
@@ -86,7 +99,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23020 · .rodata 1536 · .data.rel.ro 100 · .data 4 · .bss 104448).
+  (shipped: .text 30676 · .rodata 1888 · .data.rel.ro 100 · .data 40 · .bss 109024).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

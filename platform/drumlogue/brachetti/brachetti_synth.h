@@ -131,8 +131,9 @@ static brc::RingOver<fam_cordiera::BrachettiSynth> s_cordiera;
 // NzFltFrq.  The nine families built on that layout keep it (their own
 // relabelled or re-purposed knobs stay in their slot); the cymbal, the kernel
 // and the noise family, which have fewer knobs, are placed so that each knob
-// lands in the slot of its own kind.
-#define BRC_COMMON_SLOTS 0, 1, 2, 3, 4, 5, 6, 7
+// lands in the slot of its own kind.  Slots 2-3 (File, Action) are the
+// unit's own (unit.cc, brachetti_common/user_files.h): no family's.
+#define BRC_COMMON_SLOTS 0, 1, N, N, 4, 5, 6, 7
 #define N kNone
 static const Family kFamilies[kNumFamilies] = {
     {"Kick",     &s_kick,     &brc_hdr_kick,
@@ -283,7 +284,8 @@ public:
         else
             f.init(f.engine, &m_desc);   // fresh: knobs at defaults, voices silent, instrument 0
         for (uint8_t p = brc::CommonLayout::k_paramPitch; p <= brc::CommonLayout::k_paramResnc; ++p)
-            if (!blank(f, p)) f.set(f.engine, p, to_family(p, f.hdr->params[p], m_echo[p]));
+            if (f.slot[p] != kNone && !blank(f, f.slot[p]))
+                f.set(f.engine, f.slot[p], to_family(p, f.hdr->params[f.slot[p]], m_echo[p]));
         for (uint8_t i = brc::CommonLayout::k_firstDedicated; i < kNumSlots; ++i)
             m_echo[i] = unit_header.params[i].init;   // the unused slots rest at their default
         m_family.store(idx, std::memory_order_release);

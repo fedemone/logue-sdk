@@ -37,7 +37,8 @@
 //                    midi_velocity, seed_host_knobs, voiced_at
 //   master_stage.h   MasterControls, brickwall, tanh_knee, tone_tilt,
 //                    write_stereo
-//   voice_layers.h   HumanTouch, Punch, StrikeFeel, punch_amount, strike_feel
+//   voice_layers.h   HumanTouch, Punch, RollClock, StrikeFeel, punch_amount,
+//                    strike_feel
 #include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
@@ -75,6 +76,7 @@ public:
         m_accent_tone = 0.0f;
         m_master.clear_filter();
         m_punch.reset();
+        m_roll.reset();
     }
 
     inline void Resume() {}
@@ -173,7 +175,11 @@ public:
         // are linear and a restrike adds to the ring already there.  The
         // kernel's own limiter is a waveshaping knee that already drives a
         // hard hit's attack (tanh_knee), so it takes no attack drive.
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore);
+        // A ratchet's stroke (brc::RollClock) takes the ratchet's wider touch,
+        // from two hands; it is not glued (no attack drive, as above).
+        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore,
+                                                   roll ? m_roll.stroke : (uint8_t)0);
         const float ratio = exp2f(((float)note - m_kernel.RootNote()) * 0.0833333333f);
         m_kernel.Trigger(note, ratio, f.velocity, f.gain);
         // The kettles share one output: the accent's brightness on the unit's
@@ -213,6 +219,7 @@ public:
     // strike back into the body, so there is none.
     inline void processBlock(float* __restrict out, size_t frames) {
         const float drive_rel = m_master.drive / m_kernel.RefDrive();
+        m_roll.advance(frames);
         for (size_t done = 0; done < frames; ) {
             float mono[kChunk];
             const size_t todo = (frames - done > kChunk) ? kChunk : (frames - done);
@@ -384,6 +391,7 @@ private:
     float               m_depth_anchor = 16.7f;         // Depth, inches
     brc::Punch          m_punch;    // the Punch knob's transient shaper
     brc::HumanTouch     m_touch;    // one per engine, never reset (brc::HumanTouch)
+    brc::RollClock      m_roll;     // which strokes are a ratchet's, numbered (brc::RollClock)
     float               m_accent_tone = 0.0f;   // the accent's Tone offset, fading
     brc::CommonKnobs    m_common;   // Pitch (the sequencer's note)
 };

@@ -13,8 +13,10 @@ here="$(cd "$(dirname "$0")" && pwd)"
 drum="$(cd "$here/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-CXXF="-std=gnu++14 -O2 -fPIC -w -I$drum/common"
-CF="-std=c11 -O2 -fPIC -w -I$drum/common"
+# Without the player's files (user_files_check.sh checks them): both units
+# compare their knobs and presets as before.
+CXXF="-std=gnu++14 -O2 -fPIC -w -I$drum/common -DBRC_NO_USER_FILES"
+CF="-std=c11 -O2 -fPIC -w -I$drum/common -DBRC_NO_USER_FILES"
 
 b="$drum/brachetti"
 gcc $CF -c "$b/header.c" -o "$work/b.h.o"

@@ -21,8 +21,8 @@
 enum ParamIndex : uint8_t {
     k_paramProgram   = brc::CommonLayout::k_paramProgram,  // 0  page 1: common (brc::CommonLayout)
     k_paramPitch     = brc::CommonLayout::k_paramPitch,  // 1
-    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  blank: load / save (to come)
-    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  blank: load / save (to come)
+    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  File: the unit's (user_files.h)
+    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  Action: the unit's (user_files.h)
     k_paramTone      = brc::CommonLayout::k_paramTone,  // 4  page 2: common (brc::CommonLayout)
     k_paramCutoff    = brc::CommonLayout::k_paramCutoff,  // 5
     k_paramResnc     = brc::CommonLayout::k_paramResnc,  // 6
@@ -93,7 +93,7 @@ static constexpr int16_t kPresetKnobs[kNumPresets][k_lastParamIndex] = {
 };
 static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
               brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
-              "slots 2-3 are blank (load / save to come): every row ships 0");
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),

@@ -16,6 +16,9 @@
 # gcc 13 rejects the Makefile's -finline-limit=9999999999 (> INT_MAX);
 # 2000000000 behaves the same.  This is not the vendor gcc 6.5, so .text moves
 # a little between toolchains; .rodata/.data/.bss are exact.
+#
+# ARM_SIZE_FLAGS adds compiler flags (ARM_SIZE_FLAGS=-DBRC_NO_USER_FILES: the
+# unit without the player's files, to see what they cost).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 common="$(cd "$here/../../common" && pwd)"
@@ -24,6 +27,7 @@ OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector 
      -falign-functions=16 -fno-math-errno -fomit-frame-pointer"
 CXXO="-std=gnu++14 -fno-threadsafe-statics -fno-exceptions -fno-rtti \
       -finline-limit=2000000000 --param max-inline-insns-single=2000000000"
+OPT="$OPT ${ARM_SIZE_FLAGS:-}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 rc=0

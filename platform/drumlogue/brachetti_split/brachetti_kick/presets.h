@@ -75,7 +75,7 @@ static constexpr brc::RetunedKnob kRetuned[] = {
 };
 static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
               brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
-              "slots 2-3 are blank (load / save to come): every row ships 0");
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramTone, 0, 0),

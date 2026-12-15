@@ -108,8 +108,8 @@ public:
         beater_click(v);
         shape_attack(v);
         shape_dive(v);
-        // The boom is the body: it keeps a 10 ms hit, then drops (τ 25 ms).
-        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]), 10.0f, 25.0f);
+        // The boom is the body: it keeps the hit, then tightens (constants.h).
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]), kKickPunchHoldMs, kKickPunchBodyMs);
     }
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
@@ -213,6 +213,8 @@ private:
         const float d_mr = brc::knob::mallet_res(m_params[k_paramMlltRes]) - m_anchor.mallet_res;
         const float d_st = brc::knob::mallet_stiff(m_params[k_paramMlltStif]) - m_anchor.mallet_stiff;
         float thump_amt = fmaxf(0.0f, 1.35f * d_mr + 0.85f * d_st);
+        // Punch up: the harder beater's thump (constants.h).
+        thump_amt += kKickPunchThump * fmaxf(0.0f, brc::punch_amount(m_params[k_paramPunch]));
 
         const float vel   = brc::clampf(v.current_velocity, 0.0f, 1.0f);
         const float d_kvr = brc::knob::percent(m_params[k_paramVlMllRes]) - m_anchor.vel_res;
@@ -313,16 +315,17 @@ private:
     // identity, so the presets play as voiced.
 
     // Punch: the kick's transient.  It drives the shared shaper (brc::Punch:
-    // up, the body drops after a 10 ms hit; down, a softened attack) and the
-    // kick's own attack: up punchier (a shorter onset ramp, a faster boom
-    // rise), down softer — the onset stretches up to ×5.7 and, where a preset
-    // has none (808Sub), up to 30 ms; the boom rises up to ×5.7 slower.
+    // up, the body tightens once the hit has passed; down, a softened attack)
+    // and the kick's own attack: up a harder beater (its thump, dial_thump,
+    // and a faster boom rise, the onset ramp as voiced: constants.h), down
+    // softer — the onset stretches up to ×5.7 and, where a preset has none
+    // (808Sub), up to 30 ms; the boom rises up to ×5.7 slower.
     // attack_knob() is that second half's direction: −Punch.
     float attack_knob() const { return -brc::punch_amount(m_params[k_paramPunch]); }
     float attack_ms() const {
         const float a = attack_knob();
-        if (a == 0.0f) return voicing().onset_ms;
-        return voicing().onset_ms * brc::knob_exp2(2.5f * a) + fmaxf(0.0f, a) * 30.0f;
+        if (a <= 0.0f) return voicing().onset_ms;   // up: the click stays as voiced
+        return voicing().onset_ms * brc::knob_exp2(2.5f * a) + a * 30.0f;
     }
     void shape_attack(VoiceState& v) const {
         const float a = attack_knob();

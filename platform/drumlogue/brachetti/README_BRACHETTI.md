@@ -80,9 +80,11 @@ The drumlogue reads the knobs' names and ranges once, from `header.c`, so
 they are the same whatever the family.
 
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
-unit): `Program` · `Pitch` · (blank) · (blank), then `Tone` · `Cutoff` ·
-`Resnc` · `Gain`.  The two blank slots are kept free for loading and saving
-your own knob settings (to come); they held `Touch` and `Velocity`, and before
+unit): `Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` ·
+`Resnc` · `Gain`.  `File` and `Action` save every knob, and the
+family, into one of your eight files, and the presets after the twelve
+families load them ([The player's files](../brachetti_common/README.md#the-players-files):
+a file loads its family, its instrument, then its knobs); they held `Touch` and `Velocity`, and before
 them `Poly`: every family plays two voices (where Poly shipped), and a Program
 change keeps within them (*The CPU budget*).  A strike takes the incoming
 velocity as it is, with the human touch (below).  Noise has no `Pitch` (nothing in a noise

@@ -101,10 +101,12 @@ for Timpani.  The family's checks are in its `CLAUDE.md`.
 A recipe need not play the whole table.  The fill, and measured modes high up
 where a tom's spectrum is really a noise-like wash, ring as steady separate
 tones that sound synthetic: FlrTom and DkTenor play only `LowTom`'s first 36
-modes (to 610 Hz) and let the kernel's noise wedge play the band above.  The
+modes (to 610 Hz), and Tenor only `HighTom`'s first 26 (to 642 Hz; two close
+modes above, at 1,015 and 1,043 Hz, rang on as a metallic beat), and let the
+kernel's noise wedge play the band above.  The
 recipe's other fields shape what the table gives: `glide_damp` (an extra
 decay while the strike still stretches the head), `amp_tilt` (the modes
 tilted down per octave: DkTenor's darker drum) and `material_hz` (where
-`Mterl` starts acting: below a short table's top mode).  FlrTom's wedge and
-`glide_damp` were fitted against the recording itself, band by band
-(BrcKernel's README).
+`Mterl` starts acting: below a short table's top mode).  FlrTom's and
+Tenor's wedges and `glide_damp` were fitted against their recordings, band
+by band (BrcKernel's README).

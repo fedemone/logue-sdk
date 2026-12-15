@@ -31,7 +31,10 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
   little, as a player's would (the human touch, no knob: ±6 % velocity,
   ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
-  tools).  A velocity past 0.8 (MIDI 102 and up)
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  Each stroke takes the next of the two voices
@@ -76,6 +79,16 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   shipped value, `kShippedRel`): `role_at` returns `brc::kFamilyKnob` there,
   VlMllRes plays at 0 (the default `fixed_knob`) and the slot loads with the
   preset.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and the unit's
+  presets are `--` and eight files: `unit.cc` hands them to `brc::UserFiles`
+  (`../../brachetti_common/user_files.h`; its README section *The player's
+  files*), so the engine never sees them and every preset row ships 0 there.
+  Save writes every named knob (the panel's numbers, by name) into
+  `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
+  Program, then each knob in slot order.  A knob you add is saved and loaded
+  with no change here; a knob you rename is skipped in older files (its
+  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **The layers' knobs are anchored too.**  `layer_knobs()` turns seven knobs
   into factors once per strike (length, bend, body, material, density,
   presence, rattle), each `knob_exp2(slope × (knob − anchor))`, so exactly 1
@@ -106,7 +119,7 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 24720 · .rodata 3536 · .data.rel.ro 116 · .data 4 · .bss 43392).
+  (shipped: .text 32364 · .rodata 3904 · .data.rel.ro 116 · .data 40 · .bss 47968).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .` (needs
   qemu-user; not yet measured).
 

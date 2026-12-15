@@ -14,7 +14,7 @@
 //   Contact     a physical strike: force pulse, knock    kick (Boom)
 //   HumanTouch  per-strike velocity / level / hit jitter all twelve
 //   StrikeFeel  one strike's touch and accent            all twelve
-//   RollClock   which strokes are a ratchet's            all but kernel
+//   RollClock   which strokes are a ratchet's, numbered  all twelve
 //   carry_boom  a restruck boom keeps ringing            kick tom snare cordiera
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cmath>
@@ -489,18 +489,24 @@ inline float accent_amount(float velocity) {
 // frames and asks it at every strike; such a stroke's attack is glued
 // (MasterStage::accent at kRollGlue), so the limiter does not duck the ring
 // under every stroke.
+// It also numbers a roll's strokes (stroke: 0 the first, or a lone stroke;
+// then 1, 2, ...), so the human touch can play them from two hands
+// (strike_feel).  The number runs 1..128 and round again, keeping the hands'
+// alternation.
 struct RollClock {
-    uint32_t since = 0xFFFFFFFFu;   // samples since the last strike (stops counting past the window)
-    uint8_t  note  = 0;
+    uint32_t since  = 0xFFFFFFFFu;   // samples since the last strike (stops counting past the window)
+    uint8_t  note   = 0;
+    uint8_t  stroke = 0;             // the last strike's number in its roll
 
     bool strike(uint8_t n) {
         const bool roll = (n == note) && (since < kRollGlueSamples);
-        since = 0;
-        note  = n;
+        since  = 0;
+        note   = n;
+        stroke = roll ? (uint8_t)((stroke & 0x7Fu) + 1u) : 0u;
         return roll;
     }
     void advance(size_t frames) { if (since < kRollGlueSamples) since += (uint32_t)frames; }
-    void reset() { since = 0xFFFFFFFFu; }
+    void reset() { since = 0xFFFFFFFFu; stroke = 0; }
 };
 
 // ── One strike's feel ───────────────────────────────────────────────────────
@@ -522,12 +528,23 @@ struct StrikeFeel {
 
 // velocity: the incoming velocity, 0..1.  draw: false where the strike takes
 // no human touch (under BRC_PLAY_AS_BEFORE, where the family had none; and
-// under BRC_NO_TOUCH, for every strike).
-inline StrikeFeel strike_feel(HumanTouch& t, float velocity, bool draw) {
+// under BRC_NO_TOUCH, for every strike).  roll_stroke: the strike's number in
+// a ratchet (RollClock::stroke; 0 for its first stroke and a lone strike).
+// A ratchet's later strokes take a wider touch (kRollTouch*), and the odd
+// ones come from the other hand: a little off the first hand's spot and a
+// little softer (kRollHand*).  The draw is the same either way, so a strike
+// that is not a ratchet's plays exactly as before ratchets had their own.
+inline StrikeFeel strike_feel(HumanTouch& t, float velocity, bool draw, uint8_t roll_stroke = 0) {
     StrikeFeel f;
     f.velocity = velocity;
     if (draw && kHumanTouchOn) {
-        const HumanTouch::Strike h = t.roll(kTouchVel, kTouchGainDb, kTouchHit);
+        HumanTouch::Strike h = (roll_stroke == 0)
+            ? t.roll(kTouchVel, kTouchGainDb, kTouchHit)
+            : t.roll(kRollTouchVel, kRollTouchGainDb, kRollTouchHit);
+        if (roll_stroke & 1u) {
+            h.vel *= kRollHandVel;
+            h.hit += kRollHandHit;
+        }
         f.velocity = velocity * h.vel;
         f.gain     = h.gain;
         f.hit      = h.hit;

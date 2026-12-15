@@ -21,8 +21,8 @@
 enum ParamIndex : uint8_t {
     k_paramProgram   = brc::CommonLayout::k_paramProgram,  // 0  page 1: common (brc::CommonLayout)
     k_paramPitch     = brc::CommonLayout::k_paramPitch,  // 1
-    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  blank: load / save (to come)
-    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  blank: load / save (to come)
+    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  File: the unit's (user_files.h)
+    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  Action: the unit's (user_files.h)
     k_paramTone      = brc::CommonLayout::k_paramTone,  // 4  page 2: common (brc::CommonLayout)
     k_paramCutoff    = brc::CommonLayout::k_paramCutoff,  // 5
     k_paramResnc     = brc::CommonLayout::k_paramResnc,  // 6
@@ -116,7 +116,7 @@ static constexpr brc::RetunedKnob kRetuned[] = {
 };
 static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
               brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
-              "slots 2-3 are blank (load / save to come): every row ships 0");
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),
@@ -188,7 +188,12 @@ static const brc::HostKnob kHostKnobs[] = {
 //    250 Hz, since none rings above 610 (700 on the others).
 //  * Tenor (root 50, D3, 147 Hz): a tight-headed tom (Tom1-001-CloseRoom,
 //    233 Hz) 8 semitones down: a bigger shell, little glide (10 %), a
-//    bright stick attack.  No noise wedge (NzMix adds one, as on Timpani).
+//    bright stick attack.  Only the table's first 26 modes (to 642 Hz) ring,
+//    as FlrTom's 36: with the whole table its 1,015 and 1,043 Hz modes rang
+//    on alone, beating, over the recording's wash (a metallic ring, built up
+//    by a ratchet).  The noise wedge and glide_damp were fitted to the
+//    recording band by band (six bands, eight windows to 1.4 s: mean gap
+//    2.6 dB, 3.5 with the whole table); material_hz 300, under its top mode.
 //    Its attack peak depends on the pitch (the knock and the modes add or
 //    cancel): at the root they partly cancel, so its gains are higher, and
 //    the kernel's limiter shaves the attack at other pitches (by up to ~8 dB
@@ -231,7 +236,7 @@ static const ModalDrumCavity kLowTomCavity = {
 static const ModalDrumRecipe kOdaikoRecipe    = { kTaikoModes,    71, kTaikoTransient48,   3360, 0.11f, 0.36f,  2.5f, 28.0f, 0.12f, 0.10f, 1.6f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f, nullptr };
 static const ModalDrumRecipe kGranCassaRecipe = { kTimpaniModes, 100, kTimpaniTransient48, 3360, 0.14f, 0.15f,  1.0f, 12.0f, 0.00f, 0.04f, 1.5f, 0.150000f, 0.007352f, 2.0f, 0.961f, 52.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f, nullptr };
 static const ModalDrumRecipe kFloorTomRecipe  = { kLowTomModes,   36, kLowTomTransient48,  3360, 0.13599f, 0.94509f, 1.0f, 0.0f, 1.00f, 0.12f, 6.6f, 0.63f, 0.05f, 0.56f, 0.961f, 46.73f, 0.407f, 12.16f, 6.45f, 0.0f, 250.0f, &kLowTomCavity };
-static const ModalDrumRecipe kTenorRecipe     = { kHighTomModes,  81, kHighTomTransient48, 3360, 0.10283f, 1.67699f, 1.0f, 0.0f, 1.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 58.00f, 0.100f, 8.48f, 0.0f, 0.0f, 700.0f, nullptr };
+static const ModalDrumRecipe kTenorRecipe     = { kHighTomModes,  26, kHighTomTransient48, 3360, 0.10283f, 1.67699f, 1.0f, 0.0f, 1.00f, 0.61f, 7.2f, 0.362f, 0.235f, 6.1f, 0.961f, 58.00f, 0.100f, 8.48f, 40.0f, 0.0f, 300.0f, nullptr };
 static const ModalDrumRecipe kDarkTenorRecipe = { kLowTomModes,   36, kLowTomTransient48,  3360, 0.31831f, 0.55305f, 1.0f, 0.0f, 1.00f, 0.12f, 6.6f, 0.35f, 0.05f, 0.56f, 0.961f, 46.73f, 0.300f, 12.16f, 8.5f, 1.5f, 250.0f, &kLowTomCavity };
 
 // The kernel recipe behind each preset: the approved standalone renders

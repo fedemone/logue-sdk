@@ -45,6 +45,7 @@ every helper, what it does and which units use it.
 | `modal_synth.h` | `ModalSynth`: the engine of the eight modal units |
 | `ring_over.h` | `RingOver`: two copies of a unit's engine, so a Program change lets the ringing sound ring out; it also applies the panel's knob steps |
 | `knob_steps.h` | the knobs the panel steps more coarsely than the engine stores (Cutoff, NzFltFrq: 0.1 kHz) |
+| `user_files.h`, `user_files_header.h` | the player's own files: page 1's `File` and `Action`, which save every knob into a JSON file, and the unit presets that load one (the unit's `unit.cc` uses them, never the engine; [The player's files](#the-players-files)) |
 | `filter.h`, `envelope.h` (and `float_math.h`, now in `../common`) | the original's support headers: fast math approximations, the TPT state-variable filter, the AR/ADSR envelope |
 
 ## Helper index
@@ -63,11 +64,13 @@ are in its `constants.h`.  Look here before writing a number into code
 (the repository's `CODING_GUIDE.md` has the rule).  The ones below are the
 platform's and the decays'; the file lists the rest (the hit-position
 clamps, the contact layer's, the human touch's `kTouch*`, the accent's
-`kAccent*` and its clip curve's `kClip*`, the ratchet's `kRollGlue*` and `kStrikeKeep`, and
+`kAccent*` and its clip curve's `kClip*`, the ratchet's `kRollGlue*`, `kRollTouch*`, `kRollHand*`,
+`kRollLag*` and `kStrikeKeep`, and
 `kPlayAsBefore`, which `-DBRC_PLAY_AS_BEFORE` sets: the equivalence tools
 build with it to play the way the original did — no join, touch, accent or
 roll glue; and `kHumanTouchOn`, which `-DBRC_NO_TOUCH` clears: every strike
-alike, for the tools that compare two strikes, `restrike_check.py`).
+alike and on its tick (no ratchet lag), for the tools that compare two
+strikes, `restrike_check.py`).
 
 ### `dsp_math.h` — small math (and, through `constants.h`, the constants)
 
@@ -104,12 +107,13 @@ alike, for the tools that compare two strikes, `restrike_check.py`).
 ### `common_knobs.h` — the common knobs
 
 Every Brachetti unit puts the same eight slots on its first two pages —
-`Program` · `Pitch` · (blank) · (blank), then `Tone` · `Cutoff` · `Resnc` ·
+`Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` · `Resnc` ·
 `Gain` — and its family's own (DEDICATED) knobs from page 3 on.  A unit
 without one of them leaves its slot blank in `header.c` (BrcNoise has no
 Pitch), so a common knob is in the same place on every unit.  Slots 2-3
-(`k_paramReserved2`, `k_paramReserved3`) are kept free for loading and saving
-the player's own knob settings (to come); every preset row ships 0 there.
+(`k_paramReserved2`, `k_paramReserved3`) are `File` and `Action`, the
+player's files ([below](#the-players-files)): the unit's `unit.cc` takes
+them, the engine never sees them, and every preset row ships 0 there.
 They held `Poly`, then `Touch` and `Velocity`: every unit plays two voices
 (`kVoices`), a stroke on a ringing note joins it, and a strike takes the
 incoming velocity as it is, with the human touch as shipped.
@@ -120,6 +124,64 @@ incoming velocity as it is, with the human touch as shipped.
 | `CommonKnobs` | their state (the played note) and `set()`, which also drives the unit's master stage | kernel, cymbal, noise; library |
 | `kCommonHostKnobs`, `BRC_COMMON_HOST_KNOBS` | the common knobs the host owns, with their `header.c` defaults (a unit's host-knob table starts with them; the macro is the table's rows) | cymbal (the macro); library |
 | `is_common_knob`, `common_knob_text` | is a slot a common knob; its display string | kernel, cymbal, noise; library |
+
+### The player's files
+
+`user_files.h` and `user_files_header.h`.  Every unit saves the player's knobs into eight JSON files and loads them back
+(ported from the file prototype on the `claude/happy-thompson-3f13ty` branch:
+FileProbe's way of writing, Braquetti's reader, and what those found on the
+drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
+
+- **`File`** (slot 2): 1-8, the file `Action` saves into.  It shows the
+  file's number and name: `3 Kick2`, `Empty 3`, or `Bad3 jsn` (a file the
+  reader refuses, and why).
+- **`Action`** (slot 3): `--` · `Save?` · `Saved`.  Turned down to `Saved`,
+  it saves every knob into the file `File` shows; `Err 28` if the write
+  failed (the error's number: 28 is a full disk), `Err clk` without a clock.
+- **The presets**: the unit's own (a family unit has one, `--`, which loads
+  nothing; Brachetti's are its twelve families), then one per file, named
+  as `File` shows them.  Selecting one loads the file: Brachetti's family,
+  then the instrument (which puts every knob at its own values), then each
+  knob the file names.  Loading is a preset because the drumlogue reads a
+  unit's knobs back only after a program or preset load (finding 3): a load
+  from a knob would leave the panel showing the old numbers.
+- **The files**: `<unit>_<n>.json` (`brckick_1.json` … `brachetti_8.json`),
+  straight in `/var/lib/drumlogued/userfs/Programs`, the folder the drumlogue
+  shows over USB (a subfolder is not kept in step: finding 20).  The knobs are
+  the panel's own numbers, by their names on the panel; `user_files.h` has
+  the format.  A file can be copied, kept, renamed to another number and
+  edited: a knob it leaves out keeps the instrument's value, an unknown name
+  is skipped, a value is clamped to its knob's range, the instrument is
+  found by name, else by `Program`'s number.  The reader refuses a file
+  (changing nothing) that is not JSON (`jsn`), not `brachetti-knobs`
+  version 1 (`fmt`), another unit's (`unt`), names no such family (`fam`)
+  or instrument (`prg`), is over 4 KB (`big`) or cannot be read (`rd`).
+- **Not the knobs' doing**: a program load sets all 24 knobs in a row
+  (finding 4).  A set within `kUserBurstUs` (5 ms) of a set of another
+  knob is part of such a burst and never saves, nor does `Action` within
+  `kUserQuietUs` (250 ms) of a preset load; a file preset loaded within
+  `kUserQuietUs` after a burst is skipped.  `unit_get_preset_index` gives
+  the unit's own preset (`--`, Brachetti's family), never a file, so a
+  program stores that and loading a program never reads a file.
+- **Writing**: a temporary file, flushed, renamed over the file, the folder
+  flushed (findings 18-19: any time, from the knob thread).  No heap, no
+  static locals (see *Nothing shared between units* in the units'
+  CLAUDE.md); the audio thread never touches a file.
+- **Size** (`arm_size.sh`): about 6.8 KB of `.text` and 4.6 KB of `.bss`
+  (the 4 KB file buffer) per unit; the functions stay out of line
+  (`BRC_FILE_CODE`), since the SDK's inlining flags would otherwise copy
+  them into every caller.
+- **Built out** with `-DBRC_NO_USER_FILES`: both slots blank, the preset
+  counts as before.  The check tools that compare sound (`run_equiv.sh`,
+  `brachetti_check.sh`, `arm_*`, `ring_budget_check.sh`, `unit_cycles.sh`)
+  build so; `user_files_check.sh` checks the files on all thirteen units,
+  and `multi_load.sh` and `arm_size.sh` build them in, as shipped.
+
+| Helper | What it does | Used by |
+|---|---|---|
+| `BRC_USER_FILE_PARAMS`, `BRC_FAMILY_PRESETS`, `BRC_USER_FILE_PRESETS`, `BRC_ACTION_*` | `header.c`'s two rows and preset counts (plain C) | every unit's `header.c` |
+| `UserFiles`, `UserFilesHost` | the knobs, the presets, the reader and the writer; the unit gives it its knob and preset calls | every unit's `unit.cc` |
+| `kUserBurstUs`, `kUserQuietUs` (`constants.h`) | the burst guard's times | library |
 
 ### `master_stage.h` — the output side
 
@@ -168,8 +230,8 @@ incoming velocity as it is, with the human touch as shipped.
 | `MetalChirp`, `Onset`, `PitchEnv`, `Boom`, `Transient`, `NoiseGate`, `GlideCurve` | `voice_layers.h` | shared voice layers (the table in the file says which family uses which); `GlideCurve` is a held, then S-shaped bend | kick, tom, snare, bar, plate, noise, world, lippa, pizzico, cordiera |
 | `Contact` | `voice_layers.h` | a physical strike: a half-sine force pulse lasting the contact time (a felt beater 3-6 ms, a stick 0.5-1.5 ms; longer = darker by itself), sounded as its thud, a short knock it rings and a little grain only while the two touch — the alternative to the exciter's sub-millisecond mallet tick, which is heard as a digital click where nothing masks it | kick (Boom) |
 | `HumanTouch` | `voice_layers.h` | per-strike jitter, as a player's: `roll()` draws a velocity factor, a level factor (dB) and a hit-position offset, triangular in `kTouchVel` (±6 %), `kTouchGainDb` (±0.6 dB) and `kTouchHit` (±0.05) (no knob: `-DBRC_NO_TOUCH` turns it off for the check tools), BrcWorld's ranges, which it had before every family did; one generator per engine (not per voice: alike seeds repeat), never reset, zero state seeds itself (keeps a synth object in `.bss`) | kernel, cymbal, noise; library (every modal unit, through `ModalSynth::feel`) |
-| `StrikeFeel`, `strike_feel`, `accent_amount` | `voice_layers.h` | one strike's feel from its velocity: the touch, then the accent — past `kAccentFrom` (0.8: MIDI 102 and up) a hard hit gains up to +6 dB (growing as the square of the way to 1), a brighter Tone for that voice's ring (`kAccentTone`; the kernel's Tone is the unit's, so its accent fades over 0.5 s) and the master's attack drive (`MasterStage::accent`); below it only the touch varies a stroke | all twelve (`StrikeFeel`); kernel, cymbal, noise (`strike_feel`); library |
-| `RollClock` | `voice_layers.h` | which strokes are a ratchet's: the same note again inside `kRollGlueSec` (100 ms) of the last; the engine then glues the stroke (`MasterStage::accent(kRollGlue, kRollClip)`) so the limiter does not cut the ring at every stroke | cymbal, noise; library (`ModalSynth`) |
+| `StrikeFeel`, `strike_feel`, `accent_amount` | `voice_layers.h` | one strike's feel from its velocity: the touch, then the accent — past `kAccentFrom` (0.8: MIDI 102 and up) a hard hit gains up to +6 dB (growing as the square of the way to 1), a brighter Tone for that voice's ring (`kAccentTone`; the kernel's Tone is the unit's, so its accent fades over 0.5 s) and the master's attack drive (`MasterStage::accent`); below it only the touch varies a stroke.  A ratchet's later strokes (`RollClock::stroke` > 0) take a wider touch, `kRollTouchVel` (±15 %), `kRollTouchGainDb` (±1.5 dB) and `kRollTouchHit` (±0.10), and come from two hands: the odd strokes `kRollHandHit` (+0.05) off the first hand's spot and `kRollHandVel` (0.92) as hard; the draw is the same either way, so a strike that is not a ratchet's plays exactly as before | all twelve (`StrikeFeel`); kernel, cymbal, noise (`strike_feel`); library |
+| `RollClock` | `voice_layers.h` | which strokes are a ratchet's: the same note again inside `kRollGlueSec` (100 ms) of the last, numbered (`stroke`: 0 the first, then 1, 2, ...); the engine then glues the stroke (`MasterStage::accent(kRollGlue, kRollClip)`) so the limiter does not cut the ring at every stroke (not the kernel, whose own knee drives the attack), and gives it the ratchet's touch (`strike_feel`) | kernel, cymbal, noise; library (`ModalSynth`, `RingOver`) |
 | `carry_ring(bank, old, old_scale, new_scale)`, `carry_boom` | `modal_bank.h`, `voice_layers.h` | a restroke on a ringing voice keeps its ring: each mode's (or the boom's) amplitude becomes the energy sum of `kStrikeKeep` (0.7) of what rang and the new strike, at the phase they sum to — a roll grows by at most +2.9 dB, never to the coherent pile-up | library (`ModalSynth::finish_strike`) |
 | `VoiceBase::hand_over(dec)` | `voice_base.h` | the copy of a restruck voice that plays on in a free slot, fading out linearly as the exact complement of the new stroke's onset ramp, so the mallet's raw impulse never passes and the ring never dips | library (`ModalSynth::strike_voice`) |
 | `Punch`, `punch_amount` | `voice_layers.h` | the Punch knob's transient shaper: a gain curve from the strike — up, the attack passes and the body drops after it (never a boost: the master limiter would take it back); down, a softened attack; off at 0 (every voice has one in `VoiceBase`) | all twelve |
@@ -181,7 +243,7 @@ incoming velocity as it is, with the human touch as shipped.
 | `ModalLayout`, `kModalHostKnobs`, `kFamilyKnob`, `ModalSynth` | `modal_synth.h` | the 24-knob layout (the common pages, then the standard dedicated set) and the engine of the eight modal units | kick, tom, snare, bar, plate, world, lippa, pizzico, cordiera |
 
 | `KnobStep`, `knob_step`, `header_to_engine`, `engine_to_header` | `knob_steps.h` | Cutoff and NzFltFrq: 1-200 on the panel (0.1 kHz), the engine's /10 value behind it | every unit through `RingOver`; equiv_driver |
-| `RingOver<Synth>` | `ring_over.h` | two copies of the engine: on a Program change while one sounds, the other takes the new instrument and the first rings out under its own settings, within one instrument's voice budget (each strike of the new instrument fades the old copy's oldest voice first); an engine with file-scope buffers gives each copy its own (`SetBank`); the engine provides `LiveVoices()`, `VoiceBudget()`, `FadeOldestVoice()` | every unit's `unit.cc` and Brachetti (lippa, pizzico, cordiera and world have `SetBank`) |
+| `RingOver<Synth>` | `ring_over.h` | two copies of the engine: on a Program change while one sounds, the other takes the new instrument and the first rings out under its own settings, within one instrument's voice budget (each strike of the new instrument fades the old copy's oldest voice first); an engine with file-scope buffers gives each copy its own (`SetBank`); the engine provides `LiveVoices()`, `VoiceBudget()`, `FadeOldestVoice()`.  The ratchet's lag: a ratchet's later strokes (its own `RollClock`, the gate on a key of its own) are held back 0 to `kRollLagSec` (3 ms), triangular, and `processBlock` cuts the block where one lands; anything that comes first (a note-off, the gate's release, another strike, a Program change) plays it first, Reset and Suspend drop it, and a held stroke counts as sounding (Brachetti renders it); none under `BRC_PLAY_AS_BEFORE` or `BRC_NO_TOUCH` | every unit's `unit.cc` and Brachetti (lippa, pizzico, cordiera and world have `SetBank`) |
 | `live_voices`, `fade_out_oldest`, `VoiceBase::age` | `voice_base.h` | the voice budget across a ring-over: voices ringing and not fading; the oldest of them out with the preset-change fade | library (`ModalSynth`), noise, cymbal |
 
 `ModalSynth` also hands its units these building blocks for their `NoteOn`:

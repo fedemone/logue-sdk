@@ -2,7 +2,7 @@
 // Brachetti common library — the COMMON knobs: the first two pages, the same
 // slots, names and meaning on all twelve Brachetti units.
 //
-//   page 1  Program · Pitch · (blank) · (blank)   performance
+//   page 1  Program · Pitch · File · Action       performance, the files
 //   page 2  Tone · Cutoff · Resnc · Gain          master stage
 //   page 3+ the family's own (DEDICATED) knobs
 //
@@ -10,11 +10,12 @@
 // no Pitch), so every common knob sits in the same place on every unit and
 // the family's knobs always start on page 3.
 //
-// Slots 2 and 3 are blank on every unit, kept for loading and saving a
-// player's own knob settings (to come).  They were Poly, then Touch, and
-// Velocity: a strike now takes the incoming velocity as it is, with the
-// human touch as shipped (HumanTouch, voice_layers.h), and every unit plays
-// kVoices (voice_base.h) voices.
+// Slots 2 and 3, File and Action, are the unit's own on every unit: they save
+// the knobs into the player's files, and the unit's presets load them
+// (user_files.h, in unit.cc; the engine never sees them).  They were Poly,
+// then Touch, and Velocity: a strike now takes the incoming velocity as it
+// is, with the human touch as shipped (HumanTouch, voice_layers.h), and
+// every unit plays kVoices (voice_base.h) voices.
 //
 // Provides: CommonLayout (the eight slots), CommonKnobs (their state and
 // setter: the note and the master controls), kCommonHostKnobs (the common
@@ -30,8 +31,8 @@ struct CommonLayout {
     enum CommonParam : uint8_t {
         k_paramProgram = 0,  // 0  page 1: performance
         k_paramPitch,        // 1
-        k_paramReserved2,    // 2  blank: load / save (to come)
-        k_paramReserved3,    // 3  blank: load / save (to come)
+        k_paramReserved2,    // 2  File: the unit's (user_files.h)
+        k_paramReserved3,    // 3  Action: the unit's (user_files.h)
         k_paramTone,         // 4  page 2: master
         k_paramCutoff,       // 5
         k_paramResnc,        // 6

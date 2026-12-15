@@ -11,7 +11,8 @@
 // Provides: kSampleRate, kInvSampleRate, kMsToSec, kPi, kNyquistGuard,
 // kLn0001, kSilence, kInvDbPerDoubling, kSqrt3, kLn2, kInv6, kHitPos*, kContact*,
 // kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch*, kPlayAsBefore, kHumanTouchOn,
-// kRollGlue*, kStrikeKeep, kAccent*, kClip*.
+// kRollGlue*, kRollTouch*, kRollHand*, kRollLag*, kStrikeKeep, kAccent*, kClip*,
+// kUserBurstUs, kUserQuietUs.
 #include <cstdint>
 
 namespace brc {
@@ -90,6 +91,20 @@ constexpr float    kRollGlueSec     = 0.1f;
 constexpr uint32_t kRollGlueSamples = (uint32_t)(kRollGlueSec * kSampleRate);
 constexpr float    kRollGlue        = 1.0f;
 constexpr float    kRollClip        = 2.0f;
+// A ratchet's strokes after its first (RollClock::stroke) vary more than
+// single strikes, as a player's fast strokes do (strike_feel): a wider human
+// touch, triangular as the single strike's ...
+constexpr float    kRollTouchVel    = 0.15f;   // ± 15 %
+constexpr float    kRollTouchGainDb = 1.5f;    // ± 1.5 dB (the most exp2_near0 takes: HumanTouch::roll)
+constexpr float    kRollTouchHit    = 0.10f;   // ± 0.10 (HitPos units)
+// ... from two hands: the second hand's strokes (the odd ones) land
+// kRollHandHit off the first hand's spot, kRollHandVel as hard ...
+constexpr float    kRollHandHit     = 0.05f;
+constexpr float    kRollHandVel     = 0.92f;
+// ... and a little late: 0 to kRollLagSec after the sequencer's tick, most
+// near the middle (RingOver holds the stroke back).
+constexpr float    kRollLagSec      = 0.003f;
+constexpr float    kRollLagSamples  = kRollLagSec * kSampleRate;
 // Of a ring struck again, this share of its motion goes on under the new
 // stroke (the stick's contact damps the rest), and the two add as energies:
 // a roll of even strokes settles at most 1 / sqrt(1 - kStrikeKeep^2) above
@@ -122,5 +137,15 @@ constexpr float kAccentToneOff = 0.01f;
 constexpr float kClipPadeA = 27.0f;
 constexpr float kClipPadeB = 9.0f;
 constexpr float kClipRange = 3.0f;
+
+// ── The player's files (user_files.h) ───────────────────────────────────────
+// A program load sets every knob in a row (the drumlogue does: Braquetti's
+// PLAN.md, finding 4).  A set that comes within kUserBurstUs of a set of
+// another knob is part of such a burst, not a player's turn, so Action does
+// not save on it.  Within kUserQuietUs after a burst a file preset's load is
+// skipped (the program's own knobs win), and within kUserQuietUs after a
+// preset load Action does not save.
+constexpr uint64_t kUserBurstUs = 5000;     // µs
+constexpr uint64_t kUserQuietUs = 250000;   // µs
 
 }  // namespace brc

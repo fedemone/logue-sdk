@@ -79,7 +79,10 @@ credits, the presets and what the knobs do.
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
   little, as a player's would (the human touch, no knob: ±6 % velocity,
   ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
-  tools).  A velocity past 0.8 (MIDI 102 and up)
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  Each stroke takes the next of the two voices
@@ -125,6 +128,16 @@ credits, the presets and what the knobs do.
   preset's `kShippedRel`, Partls 2, Model Drumhd, NzRes 300, NzFltr LP,
   VlMllRes 0).  Every family knob ships 0 (static_asserts) and loads with the
   preset.  `TubRad` is relabelled `ApDelay`.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and the unit's
+  presets are `--` and eight files: `unit.cc` hands them to `brc::UserFiles`
+  (`../../brachetti_common/user_files.h`; its README section *The player's
+  files*), so the engine never sees them and every preset row ships 0 there.
+  Save writes every named knob (the panel's numbers, by name) into
+  `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
+  Program, then each knob in slot order.  A knob you add is saved and loaded
+  with no change here; a knob you rename is skipped in older files (its
+  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **The loop's knobs are anchored.**  `layer_knobs()` turns the knobs into
   factors (or offsets) once per strike, each exactly 1 (0) at the preset's
   shipped value, so a preset renders byte-identically until a knob moves.  A
@@ -140,7 +153,7 @@ credits, the presets and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 27148 · .rodata 2416 · .data.rel.ro 112 · .data 4 · .bss 106368).
+  (shipped: .text 34800 · .rodata 2784 · .data.rel.ro 112 · .data 40 · .bss 110944).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

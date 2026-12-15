@@ -41,6 +41,9 @@
  *                        bit-identical, e.g. two -ffast-math ARM builds
  *                        (compare_dumps.py)
  */
+// The player's files (File, Action, the file presets) are the unit.cc's,
+// not the engine's: built out, header.c reads as the engine is compared.
+#define BRC_NO_USER_FILES
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

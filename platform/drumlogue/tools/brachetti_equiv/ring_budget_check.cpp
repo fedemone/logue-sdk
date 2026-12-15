@@ -14,6 +14,7 @@
 // voice left.
 //
 // ring_budget_check.sh runs both.  Exit 0 = within budget everywhere.
+#define BRC_NO_USER_FILES   // header.c without the player's files (user_files.h)
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

@@ -48,15 +48,32 @@ cinematic sub drop, added after the split), and nothing else.  README.md lists t
   its role and is listed in `../../tools/brachetti_equiv/aliases.txt`, so
   `run_equiv.sh` still compares it with the original; a knob with a new job is
   left out of the comparison and named.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and the unit's
+  presets are `--` and eight files: `unit.cc` hands them to `brc::UserFiles`
+  (`../../brachetti_common/user_files.h`; its README section *The player's
+  files*), so the engine never sees them and every preset row ships 0 there.
+  Save writes every named knob (the panel's numbers, by name) into
+  `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
+  Program, then each knob in slot order.  A knob you add is saved and loaded
+  with no change here; a knob you rename is skipped in older files (its
+  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Punch** is the shared transient shaper (`brc::Punch`, `voice_layers.h`):
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+  Up, the kick's Punch is a harder beater (`constants.h`, `kKickPunch*`): it
+  adds the thump (`dial_thump`), keeps the onset ramp as voiced (a shorter
+  ramp let the raw click through: a stick, not a beater) and tightens the
+  boom only after a 25 ms hit.  Down is as before.
 - **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
   little, as a player's would (the human touch, no knob: ±6 % velocity,
   ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
-  tools).  A velocity past 0.8 (MIDI 102 and up)
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
   is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
   the master's soft clip drives the attack for 10 ms where the limiter alone
   would duck the body.  A stroke on the note still ringing joins its ring at
@@ -115,7 +132,7 @@ cinematic sub drop, added after the split), and nothing else.  README.md lists t
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 22604 · .rodata 1280 · .data.rel.ro 96 · .data 5856 · .bss 292).
+  (shipped: .text 30300 · .rodata 1632 · .data.rel.ro 96 · .data 5904 · .bss 4864).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

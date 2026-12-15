@@ -32,7 +32,7 @@ measured drum.
 | 2 | Odaiko | 34 | added — the great taiko of a trailer hit: Taiko's modes a fifth down (58 Hz), ringing ~2.5× longer (T60 ~3 s), a slower bloom, a heavier knock, a long dark air |
 | 3 | GrCassa | 36 | added — concert bass drum (gran cassa): Timpani's modes 16 semitones down (66 Hz) under a felt beater, with a dark rumble; its first 100 modes only (below) |
 | 4 | FlrTom | 41 | added — floor tom: a loose-headed tom measured from a recording, 5.7 semitones down (87 Hz); a big strike pitch drop (the batter head bends 41 % at full velocity, over ~80 ms), a stick attack; its low modes ring, a noise wash plays the rest; two heads and the shell's air (`Depth`) |
-| 5 | Tenor | 50 | added — tenor drum: a tight-headed tom measured from a recording, 8 semitones down (147 Hz); little glide, a bright stick attack, a shorter ring than FlrTom |
+| 5 | Tenor | 50 | added — tenor drum: a tight-headed tom measured from a recording, 8 semitones down (147 Hz); little glide, a bright stick attack, a shorter ring than FlrTom; its modes ring to 405 Hz, a noise wash above |
 | 6 | DkTenor | 48 | added — dark tenor drum: FlrTom's drum tuned up to 131 Hz with a tighter head, darker, a soft stick; more boom than Tenor, ringing twice as long; the shell's air as FlrTom (`Depth`) |
 
 The five added presets have no counterpart in the original: each is a recipe
@@ -70,11 +70,25 @@ against 3.2 with the whole table and no wedge.  What remains is the first
 10 ms under 150 Hz, ~10 dB hotter than the recording, whose 1.5 ms stick
 spike the knock does not carry.
 
-Tenor matches its recording within 2.8 dB per third-octave band and time
-window (the median gap; the tool's README lists the known ones).  Its attack
-peak depends on the pitch, because its knock and its modes add or cancel: at
-the root they partly cancel, so the kernel's limiter takes up to ~8 dB off
-the attack at other pitches (at Pitch +9).
+Tenor rings only its table's first 26 modes, up to 642 Hz (405 Hz at its
+root), and the noise wedge plays the band above, as on FlrTom.  With the
+whole table, two close modes at 1,015 and 1,043 Hz (640 and 660 Hz at the
+root) rang on alone, beating, where the recording has a noise-like wash: a
+metallic ring, plain in a ratchet, where each stroke built it up.  The
+wedge and `glide_damp` were fitted to the recording as FlrTom's were (six
+bands, eight windows to 1.4 s, levels taken against the first 10-100 ms):
+mean gap 2.6 dB, 3.5 with the whole table.  Between 600 Hz and 2 kHz the
+strongest partial now stands 12 dB over the band's median at 0.15-0.45 s
+(the recording: 18 dB; the whole table: 33 dB).  At the shipped `TubRad`
+(10.0) and Tenor's root, struck at velocity 100: the strongest partial above
+500 Hz is now 50 dB under the strike's peak (27 before), a four-stroke
+ratchet's 600-1500 Hz band falls 30 dB in 0.33 s (0.53 before), and the
+band under 200 Hz rings as before (0.46 s, 0.47).  The early level, over
+the first 300 ms, is 1.7 dB lower, the late ring's 4 dB: the mid ring that
+went.  `Mterl` acts on the modes above 300 Hz (`material_hz`).  Its attack
+peak depends on the pitch, because its knock and its modes add or cancel:
+at the root they partly cancel, so the kernel's limiter takes up to ~8 dB
+off the attack at other pitches (at Pitch +9).
 
 DkTenor (`kDarkTenorRecipe`) is the darker tenor drum with more boom.
 Tenor's own drum cannot give it: its main partial sits in a cluster of close
@@ -82,13 +96,13 @@ modes that beat its low ring away in ~0.4 s.  So it plays FlrTom's drum
 1.3 semitones above the recording (131 Hz), with less glide (30 %, a tighter
 head), the modes tilted down 9 dB per octave above the fundamental
 (`amp_tilt`), a quarter of the stick's knock and a darker wedge.  Against
-Tenor, over the first 300 ms and relative to its 150-600 Hz band: under
+Tenor as it was first voiced (its whole table), over the first 300 ms and relative to its 150-600 Hz band: under
 150 Hz +5 dB, 0.6-2 kHz −20 dB, 2-8 kHz −15 dB, and the low band rings
 ~2× longer (0.9 s to −30 dB, Tenor's 0.43).  On these two `Mterl` acts on
-the modes above 250 Hz (`material_hz`; 700 Hz on the others), since none
-rings above 610.
+the modes above 250 Hz (`material_hz`; 300 on Tenor, 700 Hz on the others),
+since none rings above 610.
 
-Struck twice, FlrTom and DkTenor cost ~50 cycles per frame more than Tenor
+Struck twice, FlrTom and DkTenor cost ~70 cycles per frame more than Tenor
 (their shell's air, below), and a Program change from any of the three to
 Timpani costs about what Taiko → Timpani does (the table under *CPU*).
 
@@ -126,7 +140,16 @@ the demo renders, velocity 127, the time the band under 200 Hz takes to fall
 | 26.0 in | 260 Hz | 0.46 s | 0.79 s |
 
 A short shell chokes the boom; past the shipped depth it grows little, since
-the heads' own losses then set the ring.  A change reaches a ringing kettle
+the heads' own losses then set the ring.  In a shell shorter than the
+shipped one the column also loses more per second as it rises (the same
+number of cycles to die away as at 16.7 in: `DeriveAirMode`).  With the
+table's loss alone, a short shell's column (847 Hz at 8 in, 1,350 Hz at 5)
+rang on over the drum for 0.8-1.3 s, only 13-16 dB under it, a metallic
+tone; it now dies with the drum, 25-30 dB under it on FlrTom.  At 16.7 in
+and deeper nothing changed (a deeper shell keeps the table's loss: a
+constant Q there would let its low column ring ~25 dB longer, a boom the
+drum never had), and the band under 200 Hz rings as in the table at every
+depth.  A change reaches a ringing kettle
 at its next strike.  On the other five presets `Depth` does nothing and the
 display shows `---` (so it does on Timpani, which the unit loads first):
 their recipes model no second head and no shell air (*For a later release*,
@@ -171,7 +194,7 @@ and its measured modes already include it.  What it would take, per drum:
    say so in the commit.
 
 Cost: ~25 model cycles per frame per struck kettle, as on FlrTom.  The
-heaviest Program change (GrCassa → Timpani, ~1,270, table below) stays far
+heaviest Program change (GrCassa → Timpani, ~1,275, table below) stays far
 under the ~2,900 ceiling.  Brachetti picks it up with the family code.
 
 ### CPU
@@ -184,19 +207,19 @@ shell's air adds ~25 per struck kettle on FlrTom and DkTenor:
 
 | | before | now |
 |---|---|---|
-| Timpani ×2 | 2,131 | 777 |
-| Taiko ×2 | 780 | 440 |
-| Odaiko ×2 | 795 | 455 |
-| GrCassa ×2 | 968 | 500 |
-| FlrTom ×2 | 540 | 414 |
-| Tenor ×2 | 755 | 367 |
-| DkTenor ×2 | 554 | 426 |
-| Timpani → FlrTom (Program change while it rings, then ×2) | 1,953 | 921 |
-| Taiko → Timpani | 2,917 | 1,239 |
-| GrCassa → Timpani (the heaviest) | 3,026 | 1,269 |
-| FlrTom → Timpani | 2,772 | 1,250 |
-| Tenor → Timpani | 2,853 | 1,152 |
-| DkTenor → Timpani | 2,785 | 1,262 |
+| Timpani ×2 | 2,131 | 781 |
+| Taiko ×2 | 780 | 444 |
+| Odaiko ×2 | 795 | 453 |
+| GrCassa ×2 | 968 | 501 |
+| FlrTom ×2 | 540 | 420 |
+| Tenor ×2 | 755 | 356 |
+| DkTenor ×2 | 554 | 431 |
+| Timpani → FlrTom (Program change while it rings, then ×2) | 1,953 | 930 |
+| Taiko → Timpani | 2,917 | 1,247 |
+| GrCassa → Timpani (the heaviest) | 3,026 | 1,274 |
+| FlrTom → Timpani | 2,772 | 1,260 |
+| Tenor → Timpani | 2,853 | 1,208 |
+| DkTenor → Timpani | 2,785 | 1,272 |
 
 **Retuned by ear on the drumlogue.**  Odaiko's `Dkay` now ships at 1030 (was
 1600), GrCassa's at 1200 (was 1700), and Tenor's `TubRad` at 10.0 (was 7.0):
@@ -210,7 +233,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · (blank) · (blank) |
+| 1 | common | `Program` · `Pitch` · `File` · `Action` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `Knock` · `MlltStif` · `VlMllRes` · `VlMllStf` |
 | 4 | dedicated | `Fill` · `Dkay` · `Rel` · `Mterl` |
@@ -223,7 +246,8 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the root: retunes a kettle (a new note takes the second kettle) |
-| (blank) ×2 | free, for loading and saving your own knob settings (to come); they held `Touch` and `Velocity` |
+| File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
+| Action | `--` · `Save?` · `Saved`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets load the files: `--` loads nothing, then one per file ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity` |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
@@ -267,7 +291,7 @@ Every strike varies a little, as a player's does: velocity by up to ±6 %, level
 
 ### Knob review
 
-Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani and Tenor, which ship no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot is blank: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Depth` (in `NzRes`'s place in Brachetti) is new, and acts on FlrTom and DkTenor only.  `Gain` is drive re-anchored so the shipped value is transparent.
+Every knob is live on the kernel (`NzFltFrq` needs `NzMix` up on Timpani, which ships no noise), so none got a new job; two are named for what they do here (`Knock`, `Fill`).  Removed in the split, and still absent: `Poly` (its slot is blank: the kernel always has its two kettles), `Model`, `NzRes` and `NzFltr`.  `Depth` (in `NzRes`'s place in Brachetti) is new, and acts on FlrTom and DkTenor only.  `Gain` is drive re-anchored so the shipped value is transparent.
 
 Measured with [`knob_liveness.py`](../../tools/brachetti_equiv/knob_liveness.py), which moves each knob to both ends on every preset and scores how much the sound changes.
 

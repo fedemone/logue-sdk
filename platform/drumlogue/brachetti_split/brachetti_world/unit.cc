@@ -6,6 +6,9 @@
 #include "unit.h"
 #include "synth_engine.h"
 #include "../../brachetti_common/ring_over.h"
+#ifndef BRC_NO_USER_FILES
+#include "../../brachetti_common/user_files.h"
+#endif
 
 // ==============================================================================
 // 1. Global Synth Instance
@@ -16,6 +19,20 @@
 // out under its own instrument (brachetti_common/ring_over.h).
 static brc::RingOver<BrachettiSynth> s_synth;
 static unit_runtime_desc_t s_runtime_desc;
+
+#ifndef BRC_NO_USER_FILES
+// The player's files: File and Action (slots 2-3) and the presets after "--"
+// (brachetti_common/user_files.h).
+static brc::UserFiles s_files;
+static int32_t     files_get(uint8_t id) { return s_synth.getParameterValue(id); }
+static void        files_set(uint8_t id, int32_t v) { s_synth.setParameter(id, v); }
+static const char* files_text(uint8_t id, int32_t v) { return s_synth.getParameterStrValue(id, v); }
+static const char* files_base_name(uint8_t) { return "--"; }
+static void        files_load_base(uint8_t) {}
+static uint8_t     files_base_index() { return 0; }
+static int         files_programs(uint8_t) { return unit_header.params[0].max + 1; }
+static const char* files_program_name(uint8_t, int p) { return BrachettiSynth::getPresetName(uint8_t(p)); }
+#endif
 
 // ==============================================================================
 // 2. Lifecycle Callbacks
@@ -29,7 +46,13 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t * desc) {
 
     // Hand over initialization to our synth engine
     s_synth.SetHeader(&unit_header);   // the panel's knob steps (knob_steps.h)
-    return s_synth.Init(desc);
+    const int8_t err = s_synth.Init(desc);
+#ifndef BRC_NO_USER_FILES
+    if (err == k_unit_err_none)
+        s_files.init(&unit_header, {files_get, files_set, files_text, 1, files_base_name, files_load_base,
+                                    files_base_index, files_programs, files_program_name});
+#endif
+    return err;
 }
 
 __unit_callback void unit_teardown() { s_synth.Teardown(); }
@@ -51,14 +74,24 @@ __unit_callback void unit_render(const float * in, float * out, uint32_t frames)
 // ==============================================================================
 __unit_callback void unit_set_param_value(uint8_t id, int32_t value) {
     // Routes UI knob turns to your pre-calculation logic
+#ifndef BRC_NO_USER_FILES
+    if (s_files.set_param(id, value)) return;   // File and Action are the files'
+#endif
     s_synth.setParameter(id, value);
 }
 
 __unit_callback int32_t unit_get_param_value(uint8_t id) {
+#ifndef BRC_NO_USER_FILES
+    int32_t v;
+    if (s_files.get_param(id, v)) return v;
+#endif
     return s_synth.getParameterValue(id);
 }
 
 __unit_callback const char * unit_get_param_str_value(uint8_t id, int32_t value) {
+#ifndef BRC_NO_USER_FILES
+    if (const char* t = s_files.param_text(id, value)) return t;
+#endif
     return s_synth.getParameterStrValue(id, value);
 }
 
@@ -97,13 +130,25 @@ __unit_callback void unit_channel_pressure(uint8_t pressure) { }
 __unit_callback void unit_aftertouch(uint8_t note, uint8_t aftertouch) { }
 
 __unit_callback void unit_load_preset(uint8_t idx) {
+#ifndef BRC_NO_USER_FILES
+  s_files.load_preset(idx);   // "--" loads nothing; the files load
+#else
   s_synth.LoadPreset(idx);
+#endif
 }
 
 __unit_callback uint8_t unit_get_preset_index() {
+#ifndef BRC_NO_USER_FILES
+  return s_files.preset_index();
+#else
   return s_synth.getPresetIndex();
+#endif
 }
 
 __unit_callback const char * unit_get_preset_name(uint8_t idx) {
+#ifndef BRC_NO_USER_FILES
+  return s_files.preset_name(idx);
+#else
   return BrachettiSynth::getPresetName(idx);
+#endif
 }

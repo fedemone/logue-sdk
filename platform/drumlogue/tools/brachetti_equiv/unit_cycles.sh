@@ -22,7 +22,7 @@ drum="$(cd "$here/../.." && pwd)"
 unit="$(cd "$1" && pwd)"; fam="$2"; prog="$3"; notes="$4"; frames="${5:-4800}"; prog2="${6:-}"
 w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
 ARCH="-march=armv7-a -mtune=cortex-a7 -marm -mfloat-abi=hard -mfpu=neon-vfpv4"
-OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing \
+OPT="-DBRC_NO_USER_FILES -Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing \
      -falign-functions=16 -fno-math-errno -fomit-frame-pointer -finline-limit=2000000000 \
      --param max-inline-insns-single=2000000000 -ffunction-sections -fdata-sections"
 objs=()

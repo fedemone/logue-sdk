@@ -83,7 +83,7 @@ static constexpr brc::RetunedKnob kRetuned[] = {
 };
 static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
               brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
-              "slots 2-3 are blank (load / save to come): every row ships 0");
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramChirp, 0, 0),
               "Chirp is 0 on every preset: its mapping is the identity there");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),

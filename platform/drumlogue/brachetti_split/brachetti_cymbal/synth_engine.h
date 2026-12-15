@@ -184,7 +184,11 @@ public:
         // after the human touch (velocity, level) and with the accent (level,
         // Tone, the attack's drive): brc::StrikeFeel.
         const float vel = brc::midi_velocity(velocity);
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, !brc::kPlayAsBefore);
+        // A ratchet's stroke (RollClock): its attack is glued, and it takes
+        // the ratchet's wider touch, from two hands.
+        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, !brc::kPlayAsBefore,
+                                                   roll ? m_roll.stroke : (uint8_t)0);
         m_last_voice = pick_voice(note);
         VoiceState& v = m_voices[m_last_voice];
 
@@ -223,8 +227,7 @@ public:
         // A cymbal's body is its wash: up, the stick and bite pass and the
         // wash drops after them (τ 40 ms).
         v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 5.0f, 40.0f);
-        // The accent's attack drive, or full for a ratchet's stroke (RollClock).
-        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        // The accent's attack drive, or full for a ratchet's stroke.
         m_master.accent(f.drive);
         if (roll) m_master.accent(brc::kRollGlue, brc::kRollClip);
     }

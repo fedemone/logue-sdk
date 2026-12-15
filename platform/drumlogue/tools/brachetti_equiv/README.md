@@ -178,9 +178,12 @@ where a standard name hid what a knob does in a family, it was relabelled:
 | cymbal | — | a slot of its own | `Tang` `Density` |
 | kernel | `Depth` (a slot of its own: the shell's air on FlrTom and DkTenor) | a slot of its own | `Knock` `Fill` |
 
-The common slots 2-3 are blank on every unit, kept for loading and saving
-the player's knob settings (to come).  They held `Poly`, then `Touch` and
-`Velocity`: with a restroke joining the ring it lands on, the voice count no
+The common slots 2-3 are `File` and `Action` on every unit: the player's
+own files, which the unit's `unit.cc` handles and the engine never sees
+(`brachetti_common/user_files.h`; [The player's files](#the-players-files)
+below).  The tools that compare sound build them out (`-DBRC_NO_USER_FILES`:
+both slots blank, the preset counts as before).  They held `Poly`, then
+`Touch` and `Velocity`: with a restroke joining the ring it lands on, the voice count no
 longer shaped a ratchet, so every unit plays two voices (`brc::kVoices`), and
 a strike takes the incoming velocity as it is, with the human touch as
 shipped (`-DBRC_NO_TOUCH` builds it out, for the tools that compare two
@@ -402,6 +405,28 @@ and BrcLippa's mymembrane~ presets, 512,286; with BrcPizzico, 512,206
 (twelve: the same thirteen loop presets in two units, eighty fewer Program
 names).  With Brachetti added (thirteen units; it is walked preset by preset,
 every Program of every family): 1,196,872 (fewer since Brachetti's number slots stopped being strings knobs and Cutoff / NzFltFrq became 1-200).
+With the player's files built in (as shipped: every unit has presets now,
+`--` and eight files, and is walked through each, with `File`'s and
+`Action`'s texts): 2,904,189.
+
+### The player's files
+
+[`user_files_check.sh`](user_files_check.sh) builds each of the thirteen
+units as a host shared library whose files go to an empty folder of its own
+(`-DBRC_USER_DIR`), and drives it through its SDK callbacks
+([`user_files_check.cpp`](user_files_check.cpp)): `File`, `Action` and the
+file presets (names, counts); a save, then a load from another state, gives
+every knob back; a program load's burst of sets never saves, nor does
+`Action` just after a preset load, and a file preset right after a burst is
+skipped; the reader's refusals, each with its reason and changing nothing,
+and its leniency (a name in another case, an unknown knob, a value out of
+range, the instrument by number, a copy under another number); Brachetti's
+file loads its family.  Then every file a save wrote must read as JSON, and
+no temporary file may be left.
+
+```
+./user_files_check.sh    # ~5 s a unit (the guard's waits); exit 0 = all thirteen pass
+```
 
 ### Brachetti: all twelve in one unit
 

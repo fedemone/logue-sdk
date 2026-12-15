@@ -7,6 +7,7 @@
  */
 
 #include "unit.h"
+#include "../../brachetti_common/user_files_header.h"
 
 const __unit_header unit_header_t unit_header = {
     .header_size = sizeof(unit_header_t),
@@ -16,10 +17,11 @@ const __unit_header unit_header_t unit_header = {
     .unit_id = 0x42724B6EU,                                // 'BrKn' (Brachetti Kernel)
     .version = 0x00010000U,
     .name = "BrcKernel",
-    // Zero on purpose: the Program parameter
-    // is the preset control (stored with the pattern, automatable), and a
-    // non-zero count would draw a second, competing preset UI.
-    .num_presets = 0,
+    // The presets are not the instruments (Program picks those: it is stored
+    // with the pattern and automatable).  They are "--", which loads nothing
+    // (a program stores it), and the player's eight files: selecting one
+    // loads it (brachetti_common/user_files.h).
+    .num_presets = BRC_FAMILY_PRESETS,
     .num_params = 23,
     .params = {
 
@@ -30,11 +32,11 @@ const __unit_header unit_header_t unit_header = {
         {0, 6, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // Slots 2-3: blank, kept for loading and saving your own knob settings
-        // (to come).  They held Touch and Velocity: a strike now takes the
-        // incoming velocity as it is, with the human touch as shipped.
-        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
-        {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},
+        // File: which of the eight files Action saves into ("3 Kick2", "Empty 3").
+        // Action: "--" · "Save?" · "Saved": turned down to Saved, it saves
+        // every knob into File's file (brachetti_common/user_files.h).  The
+        // presets load the files.  (Before: Touch and Velocity, then blank.)
+        BRC_USER_FILE_PARAMS,
 
         // Page 2 — common: master
         {-10, 30, 0, 0, k_unit_param_type_none, 1, 0, 0, {"Tone"}},

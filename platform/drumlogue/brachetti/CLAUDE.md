@@ -3,6 +3,10 @@
 `brachetti` (`Brachetti` on the drumlogue, unit_id 'BrAl') is the twelve
 Brachetti family units of `../brachetti_split` in one unit: its 12 presets
 are the families, `Program` picks the instrument in the selected family.
+After them come the player's 8 files (`File` and `Action`, slots 2-3, save
+into them; `unit.cc` hands those slots and presets to `brc::UserFiles`,
+`../brachetti_common/user_files.h`, so no family ever sees them, and
+`kFamilies` maps slots 2-3 to `kNone`).
 README.md has the presets, the knob tables and the verification.
 
 ## Before changing anything

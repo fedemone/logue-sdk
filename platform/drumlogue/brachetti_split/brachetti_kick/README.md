@@ -68,7 +68,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · (blank) · (blank) |
+| 1 | common | `Program` · `Pitch` · `File` · `Action` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `Thump` · `Snap` · `VelThmp` · `VelSnap` |
 | 4 | dedicated | `DiveTm` · `Punch` · `Dkay` · `Rel` |
@@ -81,7 +81,8 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the preset's root (the booms are absolute Hz: Pitch moves Kick2's modal body and the roll-fusion note) |
-| (blank) ×2 | free, for loading and saving your own knob settings (to come); they held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); same-note strokes inside 80 ms fuse into one voice |
+| File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
+| Action | `--` · `Save?` · `Saved`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets load the files: `--` loads nothing, then one per file ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); same-note strokes inside 80 ms fuse into one voice |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
@@ -97,7 +98,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | `VelThmp` | `VlMllRes` | velocity-weighted thump prominence: trades boom for punch (host-owned) |
 | `VelSnap` | `VlMllStf` | velocity-weighted beater knock; down = rounder, weightier |
 | `DiveTm` | **own** | how fast the pitch dive falls, ×¼ .. ×4: 808Sub's dive, Kick's 90 → 55 Hz sweep, Kick2's dive once `Dive` is up |
-| `Punch` | **own** | the transient (see below): + a shorter onset ramp, a faster boom rise and the boom dropped after a 10 ms hit; − softer and slower (808Sub, which ships no onset, gets up to 30 ms) |
+| `Punch` | **own** | the transient (see below): + a harder beater (its thump, a faster boom rise, the boom tightened after a 25 ms hit); − softer and slower (808Sub, which ships no onset, gets up to 30 ms) |
 | `Dkay` | `Dkay` | boom decay length (coarse); also how fast AllNoteOff fades a voice |
 | `Rel` | `Rel` | boom decay length (fine) |
 | `Weight` | `Mterl` | boom body WEIGHT, down to silence at the floor (a thump-only kick with `Thump` up) |
@@ -110,9 +111,9 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 ### Punch: the transient shaper
 
-`Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, the first 10 ms pass untouched and then the boom drops (τ 25 ms), down to −15 dB at the top of the knob.  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
+`Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, it is a harder beater: the first 25 ms pass untouched (the beater's thump and the boom's first cycle) and then the boom tightens (τ 40 ms), down to −15 dB at the top of the knob; the thump (the fast pitch-dropping punch around 115 Hz that `Thump` dials) comes in with it, up to `Thump`'s full amount at the top; and the boom rises faster.  The onset ramp keeps its voiced length: shortening it, as `Punch` first did, let the beater's raw click through (up to +15 dB at 2-9 kHz on Kick2), and the kick sounded struck by a stick (`constants.h`, `kKickPunch*`).  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
 
-It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 11-15 dB with the strike's peak unchanged.  It is `brc::Punch`, shared by all nine units.
+It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 13 dB from 120 ms on (4-6 dB over 30-120 ms) with the strike's peak unchanged; the 150-400 Hz thump rises 14 dB in Kick's first 5 ms and 808Sub's first 30, while Kick2 and Boom, which already strike with it, gain under 2 dB there; 2-9 kHz rises at most 2 dB (Boom's first 5 ms).  It is `brc::Punch`, shared by all nine units.
 
 ### Human touch, accent and ratchets
 

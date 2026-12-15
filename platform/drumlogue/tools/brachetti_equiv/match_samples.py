@@ -48,7 +48,7 @@ MAX_BATCH = 200          # Preset is a uint8_t enum: keep every build under 256
 # Rows: how a spec becomes C initialisers, per unit layout
 # ---------------------------------------------------------------------------
 # The columns in slot order: the common pages (Program, Pitch = the root,
-# two blank slots ("-2", "-3": load / save, to come), Tone, Cutoff, Resnc,
+# the File and Action slots ("-2", "-3": the unit's own, always 0), Tone, Cutoff, Resnc,
 # Gain), then the family's.  A column
 # no spec sets is 0 — the value of every family knob in a standard slot
 # (bar Attack, plate Chirp, world Rattle in VlRs'; noise GFad / Swel / Band /

@@ -192,8 +192,11 @@ public:
             m_last_voice = brc::next_voice(m_last_voice, brc::kVoices);
         VoiceState& v = m_voices[m_last_voice];
         // The human touch (velocity, level) and the accent (level, Tone, the
-        // attack's drive): brc::StrikeFeel.
-        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore);
+        // attack's drive): brc::StrikeFeel.  A ratchet's stroke (RollClock):
+        // its attack is glued, and it takes the ratchet's wider touch.
+        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore,
+                                                   roll ? m_roll.stroke : (uint8_t)0);
         v.start(note, f.velocity);
         v.exciter.shape_strike(v.current_velocity, kShippedHitPos,
                                m_params[k_paramGrnRate], kShippedVelKnob,
@@ -207,8 +210,7 @@ public:
         v.out_gain    = brc::MasterStage::kBusGain * f.gain;
         v.accent_tone = f.tone;
         v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]));
-        // The accent's attack drive, or full for a ratchet's stroke (RollClock).
-        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        // The accent's attack drive, or full for a ratchet's stroke.
         m_master.accent(f.drive);
         if (roll) m_master.accent(brc::kRollGlue, brc::kRollClip);
     }
