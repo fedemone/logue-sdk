@@ -121,7 +121,7 @@ enum pillar_t : int {
 #define HALL_ER_LEVEL (0.6f)
 // cinema's wet trim (its colour is wood's, but its level is its own): puts its
 // peak on a hit where the other presets' are (the level check in the tests).
-#define CINEMA_MAKEUP (2.5f)
+#define CINEMA_MAKEUP (3.07f)
 #define HALL_ER_LP    (0.51324f)
 // How the network's input is made in hall routing: the source, and the
 // reflections (which is what makes the tail bloom).  Fed this hot, the tail
@@ -129,5 +129,17 @@ enum pillar_t : int {
 // (0.6 / 0.25 left them standing apart, the hall far behind them).
 #define HALL_SRC_SEND (1.2f)
 #define HALL_ER_SEND  (0.9f)
+// The hall's input, before the reflections and the tail: a high-pass at
+// 150 Hz (second-order Butterworth, the coefficients of the bilinear
+// transform at 48 kHz: K = tan(pi 150 / 48000), b0 = 1 / (1 + sqrt(2) K + K^2),
+// b1 = -2 b0, b2 = b0, a1 = 2 (K^2 - 1) b0, a2 = (1 - sqrt(2) K + K^2) b0).
+// A mixing engineer's reverb send cuts the lows (150-250 Hz) for the same
+// reason: fed a kick's or a taiko's 40-100 Hz, the hall rang it for
+// seconds under every hit, which is a long, muddy, dark tail rather than
+// a warm one.  150 keeps the drums' 125-500 Hz body in the room.
+#define HALL_IN_HP_B0 (0.98621190f)
+#define HALL_IN_HP_B1 (-1.97242379f)
+#define HALL_IN_HP_A1 (-1.97223377f)
+#define HALL_IN_HP_A2 (0.97261399f)
 // Below this the hall blend counts as off and the stage does not run.
 #define HALL_BLEND_OFF (0.0001f)

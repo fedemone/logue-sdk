@@ -102,6 +102,8 @@ struct AudioFpuScope {
 // one channel read as a flanger); a tail whose density builds after the hit
 // rather than starting at full (the bloom); and a darker top as the room
 // absorbs it.  PILL=5 is the full 8-channel network plus:
+//   - the stage's input cut below 150 Hz (HALL_IN_HP_*: a reverb send's low
+//     cut, so a kick's or a taiko's sub does not ring for seconds);
 //   - 16 reflections a side off the pre-delayed input, 7-95 ms, louder early
 //     (exp(-t / 45 ms)), each side its own pattern;
 //   - two Schroeder all-passes a side that smear each reflection into a wash,
@@ -215,10 +217,11 @@ static const int32_t k_presets[k_preset_number][k_total] = {
     {k_esotico,   58,  30,   80,  800,  80,    50,    4,    45,    0,  30,  180,    0},
     // 4: stellare - long, subtle, "spacey" shimmer (8-ch + shimmer)
     {k_stellare,  90,  70,   80,  520,  190,   8,    4,   35,   20,   5,  180,    0},
-    // 5: cinema  - a scoring stage for drums (hall routing, PILL=5): 3 s mid,
-    //    lows x1.3 and highs x0.41 either side of 900 Hz, the wood colour's
-    //    gentle low-pass (~7 kHz here), 22 ms pre-delay, early reflections
-    {k_cinema,    82,  80,   20,   90,  140,   50,    5,    0,   22,  10,  180,    0},
+    // 5: cinema  - a scoring stage for drums (hall routing, PILL=5): 2.3 s mid,
+    //    lows x1.05 and highs x0.94 either side of 250 Hz, the wood colour's
+    //    gentle low-pass (~7.8 kHz here, darker as DAMP goes up), 22 ms
+    //    pre-delay, early reflections, the send cut below 150 Hz
+    {k_cinema,    62,  55,   45,   25,  140,   50,    5,    0,   22,  10,  180,    0},
 };
 
 // ============================================================================
@@ -2474,6 +2477,7 @@ private:
         memset(hallEr, 0, sizeof(hallEr));
         memset(hallAp, 0, sizeof(hallAp));
         hallLpL = hallLpR = 0.0f;
+        hallHpZ1 = hallHpZ2 = 0.0f;
         hallPos = 0;
     }
 
@@ -2494,6 +2498,24 @@ private:
     void processHall4(float32x4_t p, float32x4_t& netIn, float32x4_t& erL, float32x4_t& erR) {
         if (!hallRunning) { clearHall(); hallRunning = true; }
         const uint32_t w = hallPos;
+        const int lanes = hallLanes;   // real frames in this block
+
+        // The send's low cut (HALL_IN_HP_*), one sample after another
+        // (transposed direct form II).  The network's own input, crossfaded
+        // below, stays the unfiltered p.
+        const float32x4_t raw = p;
+        {
+            float q4[NEON_LANES];
+            vst1q_f32(q4, p);
+            for (int s = 0; s < lanes; s++) {
+                const float x = q4[s];
+                const float y = HALL_IN_HP_B0 * x + hallHpZ1;
+                hallHpZ1 = HALL_IN_HP_B1 * x - HALL_IN_HP_A1 * y + hallHpZ2;
+                hallHpZ2 = HALL_IN_HP_B0 * x - HALL_IN_HP_A2 * y;
+                q4[s] = y;
+            }
+            p = vld1q_f32(q4);
+        }
 
         // The input into the reflections' line; then the reflections, each
         // tap's four samples in one load.
@@ -2511,7 +2533,7 @@ private:
         float l4[NEON_LANES], r4[NEON_LANES];
         vst1q_f32(l4, aL);
         vst1q_f32(r4, aR);
-        for (int s = 0; s < NEON_LANES; s++) {
+        for (int s = 0; s < lanes; s++) {
             hallLpL += HALL_ER_LP * (l4[s] - hallLpL);
             hallLpR += HALL_ER_LP * (r4[s] - hallLpR);
             l4[s] = hallLpL;
@@ -2529,7 +2551,7 @@ private:
         hallPos = w + NEON_LANES;
 
         const float h = hallBlend;
-        netIn = vmlaq_n_f32(p, vsubq_f32(x, p), h);
+        netIn = vmlaq_n_f32(raw, vsubq_f32(x, raw), h);
         erL = vmulq_n_f32(eL, h * HALL_ER_LEVEL);
         erR = vmulq_n_f32(eR, h * HALL_ER_LEVEL);
     }
@@ -2572,7 +2594,8 @@ private:
      * to a full block and the surplus outputs are discarded. The write heads are
      * then wound back to advance by exactly the frames the host asked for, so
      * the padding cannot make the reverb run fast: the delay-line frames written
-     * past the end are simply overwritten by the next call. Only the filter and
+     * past the end are simply overwritten by the next call. The hall stage's
+     * serial filters skip the padding (hallLanes); the network's filter and
      * LFO states see the extra samples of silence, which is a sub-microsecond
      * error once per render call and does not accumulate.
      *
@@ -2593,8 +2616,10 @@ private:
         const int pdp0 = preDelayWritePos;
         const uint32_t hp0 = hallPos;
 
+        hallLanes = n;
         if (hallBlend > HALL_BLEND_OFF) process4Samples<true>(padL, padR, tmpL, tmpR);
         else                            process4Samples<false>(padL, padR, tmpL, tmpR);
+        hallLanes = NEON_LANES;
 
         writePos = (wp0 + n) & BUFFER_MASK;
         // The hall's lines share one write counter; wind it back the same way
@@ -2773,6 +2798,12 @@ private:
     float    hallEr[HALL_ER_SIZE + 2 * NEON_LANES] __attribute__((aligned(16)));
     float    hallAp[HALL_AP_COUNT][HALL_AP_SIZE + 2 * NEON_LANES] __attribute__((aligned(16)));
     float    hallLpL = 0.0f, hallLpR = 0.0f;   // the reflections' air absorption
+    float    hallHpZ1 = 0.0f, hallHpZ2 = 0.0f; // the send's low cut (HALL_IN_HP_*)
+    // How many of a block's lanes are real frames: NEON_LANES, except during
+    // processPartial's padded block, whose padding the hall's serial filters
+    // then skip (a step to silence, which the send's high-pass passes at full
+    // level: one frame per call left cinema at a third of its level).
+    int      hallLanes = NEON_LANES;
     uint32_t hallPos = 0;
     float    hallBlend = 0.0f;                 // 0 = stage off .. 1 = hall routing, slewed
     bool     hallRunning = false;              // the stage ran on the last block
