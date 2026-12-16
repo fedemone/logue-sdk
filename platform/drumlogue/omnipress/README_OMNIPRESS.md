@@ -674,6 +674,14 @@ saving, and they stay. Where float_math.h did help:
   and lets NaN through it as the hardware does, so the watchdog bench (R2)
   still sees a poisoned state. State the scalar VFP computes keeps
   `flush_denormal()`: the VFP does not flush by itself.
+  On the unit this also mends R2. Under `-ffast-math` the compiler may assume
+  there are no NaNs, and `fabsf(x) < floor ? 0 : x` comes out as zero for a
+  NaN, so in the old build for ARM the flush wiped a poisoned envelope,
+  Distressor envelope, tube level or drive level before the watchdog could
+  see it. The output stayed finite, but the watchdog never tripped and the
+  bench failed those four rows (the host bench, built without `-ffast-math`,
+  passed). With the flush gone, the poison reaches the watchdog, and the ARM
+  build of the bench passes every row.
 
 **What the NEON rewrite did.** Most of the cost was not arithmetic but its
 plumbing: scalar recursions that stored a vector to memory and ran four
