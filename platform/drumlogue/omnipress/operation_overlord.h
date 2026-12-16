@@ -49,6 +49,12 @@ typedef struct {
     // Level matching behind the tube (DRIVE_LEVEL_* in constants.h)
     level_match_t level;
 
+    // The input transformer (XFMR_* in constants.h): the core's flux, [L R]
+    float32x2_t xf_flux;
+    float xf_inv_sat;     // 1 / the knee's flux: 2 pi XFMR_FSAT, from DRIVE
+    float xf_low_cut;     // c: the core's linear corner, 2 pi XFMR_LOW_CUT_HZ
+    float xf_dt;          // 1 / fs
+
     // Parameters
     float drive;          // 0.0 to 1.0
     float slam_gain;      // extra preamp push above the slam knee (1.0 = off)
@@ -127,6 +133,9 @@ fast_inline void overlord_clear_state(overlord_t* ov) {
     ov->dyn_bias_l1 = 0.0f; ov->dyn_bias_r1 = 0.0f;
     ov->dyn_bias_l2 = 0.0f; ov->dyn_bias_r2 = 0.0f;
 
+    // The transformer's core demagnetised
+    ov->xf_flux = vdup_n_f32(0.0f);
+
     level_match_clear(&ov->level);
 }
 
@@ -143,6 +152,9 @@ fast_inline void overlord_init(overlord_t* ov, float sample_rate) {
     ov->tone_rev_seen = ov->tone_rev;
 
     level_match_init(&ov->level, sample_rate);
+    ov->xf_low_cut = 2.0f * (float)M_PI * XFMR_LOW_CUT_HZ;
+    ov->xf_dt = 1.0f / sample_rate;
+    ov->xf_inv_sat = 2.0f * (float)M_PI * XFMR_FSAT_MIN_HZ;
     overlord_clear_state(ov);
 }
 
@@ -166,6 +178,63 @@ fast_inline void overlord_set_drive(overlord_t* ov, float drive_percent, float s
     // of the range still fades the parallel blend in, so the tube's character
     // arrives as a ramp rather than at the first click.
     ov->blend = (drive < 0.1f) ? (drive * 10.0f) : 1.0f;
+
+    // The transformer's knee moves up with DRIVE, the same number of octaves
+    // per step all the way: XFMR_FSAT is where a full-scale sine just reaches
+    // it, so the knee's flux is 1 / (2 pi f).
+    ov->xf_inv_sat = 2.0f * (float)M_PI * XFMR_FSAT_MIN_HZ *
+                     powf(XFMR_FSAT_MAX_HZ / XFMR_FSAT_MIN_HZ, drive);
+}
+
+/**
+ * Standard's input transformer, ahead of overlord_process() and called from
+ * process_block() in Standard mode only.  It sits outside the tube's dry tap
+ * on purpose: the tube's level matching would otherwise answer the core's
+ * low-end sag with broadband gain, pumping the whole bus up on every kick and
+ * undoing the character it is there for.  And the Distressor's fall-through
+ * to this tube never sees it, because the slam bias that region adds ahead of
+ * the tube is DC, which the core's low cut would strip.
+ *
+ * Both channels in the lanes of one D register.  Per sample: the voltage
+ * left across the primary once the magnetising current has taken its share,
+ * v = x - c flux - (K3 u^3 + K5 u^5) with u = flux / knee, and the core
+ * integrates it, flux += v / fs.  Below the knee this is a first-order
+ * high-pass at XFMR_LOW_CUT_HZ; past it the voltage sags at the flux peaks,
+ * which a low tone reaches and a high one never does (XFMR_* in constants.h).
+ *
+ * u is clamped at XFMR_U_MAX knees, which keeps the explicit step from
+ * ringing however hard it is driven (constants.h asserts the bound); past it
+ * the core is a wall no bus level pushes through.  A semi-implicit step --
+ * v divided by 1 + dt times the curve's slope -- needs no clamp that low, and
+ * was tried: it agrees with this one to 0.03 dB on the fundamental and
+ * 0.1-0.6 dB on H3-H7 at the top of DRIVE, up to twice full scale, but its
+ * reciprocal sits in the per-sample chain and cost 24 of its 64 cycles.
+ * The output fades in with the tube's blend (overlord_set_drive).
+ */
+fast_inline void overlord_transformer(overlord_t* ov, float32x4_t* l, float32x4_t* r) {
+    const float32x4x2_t lr = vzipq_f32(*l, *r);
+    float32x2_t f[NEON_LANES] = {
+        vget_low_f32(lr.val[0]), vget_high_f32(lr.val[0]),
+        vget_low_f32(lr.val[1]), vget_high_f32(lr.val[1]) };
+    const float32x2_t umax = vdup_n_f32(XFMR_U_MAX), umin = vdup_n_f32(-XFMR_U_MAX);
+    const float32x2_t k3 = vdup_n_f32(XFMR_K3);
+    const float inv_sat = ov->xf_inv_sat, low_cut = ov->xf_low_cut, dt = ov->xf_dt;
+    float32x2_t flux = ov->xf_flux;
+    for (int t = 0; t < NEON_LANES; ++t) {
+        const float32x2_t u  = vmin_f32(vmax_f32(vmul_n_f32(flux, inv_sat), umin), umax);
+        const float32x2_t u2 = vmul_f32(u, u);
+        const float32x2_t knee = vmul_f32(vmul_f32(u, u2), vmla_n_f32(k3, u2, XFMR_K5));
+        const float32x2_t v = vsub_f32(vmls_n_f32(f[t], flux, low_cut), knee);
+        flux = vmla_n_f32(flux, v, dt);
+        f[t] = v;
+    }
+    // Silence decays the flux into the subnormal range otherwise (G9)
+    ov->xf_flux = flush_denormal_neon_d(flux);
+    const float32x4x2_t u = vuzpq_f32(vcombine_f32(f[0], f[1]), vcombine_f32(f[2], f[3]));
+    // Faded in across the bottom tenth of DRIVE with the tube's own blend,
+    // so the first click is a ramp here too
+    *l = vmlaq_n_f32(*l, vsubq_f32(u.val[0], *l), ov->blend);
+    *r = vmlaq_n_f32(*r, vsubq_f32(u.val[1], *r), ov->blend);
 }
 
 
@@ -273,7 +342,7 @@ fast_inline float32x4x2_t overlord_process(overlord_t* ov, float32x4_t in_l, flo
     // ==========================================
 
     // 1. Run through smooth, non-inverting rational preamp stage
-    float32x4_t pre_l = stage1_continuous_preamp(dry_l, v_drive_stage1, TUBE_STAGE1_BIAS); // Mild asymmetric warming
+    float32x4_t pre_l = stage1_continuous_preamp(in_l, v_drive_stage1, TUBE_STAGE1_BIAS); // Mild asymmetric warming
 
     // 2. Cascade into the dynamic-bias Pirkle triode stage
     float32x4_t v_gk_l = vaddq_f32(vmulq_f32(pre_l, v_drive_stage2), vaddq_f32(v_static_bias2, vdupq_n_f32(ov->dyn_bias_l1)));
@@ -295,7 +364,7 @@ fast_inline float32x4x2_t overlord_process(overlord_t* ov, float32x4_t in_l, flo
     // CHANNEL RIGHT HYBRID LAYER
     // ==========================================
 
-    float32x4_t pre_r = stage1_continuous_preamp(dry_r, v_drive_stage1, TUBE_STAGE1_BIAS);
+    float32x4_t pre_r = stage1_continuous_preamp(in_r, v_drive_stage1, TUBE_STAGE1_BIAS);
 
     float32x4_t v_gk_r = vaddq_f32(vmulq_f32(pre_r, v_drive_stage2), vaddq_f32(v_static_bias2, vdupq_n_f32(ov->dyn_bias_r1)));
     float32x4_t wet_r  = stage2_pirkle_triode(v_gk_r, OVERLORD_STAGE2_SHAPE_POS, OVERLORD_STAGE2_SHAPE_NEG);

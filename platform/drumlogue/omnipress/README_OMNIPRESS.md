@@ -14,10 +14,10 @@ A third engine, modelled on the **Empirical Labs EL8 Distressor**, is still in t
 |---------|-------------|
 | **2 Compression Modes** | Standard (Omnipressor transfer curve) and Multiband (the same curve, per band, 3 bands) |
 | **External Sidechain** | 4-channel input for ducking/pumping — add 4 to the DETECT parameter (ID 11) to key from SC L/R instead of the main bus. In Multiband the key is split by its own crossover, so it ducks the bands the key actually occupies |
-| **Drive** | Standard: the Overlord tube, broadband. Multiband: a shaper per band — a wavefold on the lows, the Overlord tube on the mids, an even-harmonic exciter on the highs. Level-matched everywhere, so DRIVE changes the character and not the level |
+| **Drive** | Standard: an input transformer whose core saturates on the lows, then the Overlord tube, broadband. Multiband: a shaper per band — a wavefold on the lows, the Overlord tube on the mids, an even-harmonic exciter on the highs. Level-matched everywhere, so DRIVE changes the character and not the level |
 | **Overlord EQ** | 3-band semi-parametric EQ (Bass/Treble/Presence) in the dynamics chain |
 | **Multiband on the panel** | Page 1 sets every band; one offset and one ratio knob per band move it from there; two independent crossover points, and a Solo/Mute selector |
-| **Exact ballistics** | ATTACK and RELEASE are applied once, by the gain smoother, in both modes and to every band — attack while the level rises, release while it falls |
+| **Omnipressor ballistics** | Standard and every Multiband band run the Eventide 2830's detector: ATTACK charges it in the log domain while the level is above it, and it falls at a constant 10 dB per RELEASE time — see [How close is it to the Omnipressor?](#how-close-is-it-to-the-omnipressor) |
 | **Bad-sample guard** | A NaN, infinity or absurd sample on the bus cannot latch the master; a watchdog clears the state if anything goes wrong inside |
 | **NEON Optimization** | Fully vectorized for ARM Cortex-A7 |
 | **24 User Parameters** | Every slot the SDK allows, across 6 control pages |
@@ -30,11 +30,15 @@ A third engine, modelled on the **Empirical Labs EL8 Distressor**, is still in t
 ### Mode 0: Standard Compressor
 An Omnipressor-style function knob over one broadband detector:
 - **Threshold**: -60 to 0 dB — the pivot of the curve
-- **SLOPE**: expansion → 1:1 → compression → limiting → reverse, on both sides
-  of the pivot (below it, compression lifts quiet material toward the
-  threshold), bounded by **ATT LMT** and **GAIN LMT**
-- **Attack**: 0.1 to 100 ms, **Release**: 10 to 2000 ms
-- **Peak/RMS detection** with blend
+- **SLOPE**: the FUNCTION knob — a 1:9.4 expansion (a gate) at full left →
+  1:1 → compression → limiting → reverse (10 dB louder in comes out 30 dB
+  quieter at full right), on both sides of the pivot (below it, compression
+  lifts quiet material toward the threshold), bounded by **ATT LMT** and
+  **GAIN LMT**
+- **Attack**: 0.1 to 100 ms, **Release**: 10 to 2000 ms, as the 2830 defines
+  them: ATTACK charges the log detector (a 10 dB step moves the gain 9 dB in
+  about the ATTACK time), RELEASE lets it fall at 10 dB per RELEASE time
+- **Peak/RMS detection** with blend, ahead of the detector
 
 ### Mode 1: Multiband — Standard, per band
 Three bands split by Linkwitz-Riley 24 dB/oct crossovers, each running
@@ -46,7 +50,7 @@ modes, so switching COMP MODE keeps the character and moves it into the bands:
 | **THRESH** | Every band's pivot. **Lo/Mid/Hi Thresh** are offsets from it, −30…+30 dB; at +0.0 a band pivots where Standard would |
 | **SLOPE** | Every band's curve. **Lo/Mid/Hi Ratio** is a second ratio in series on top: at 1.0:1 a band follows SLOPE exactly, at 4.0:1 it compresses four times harder than SLOPE alone (SLOPE 2:1 + Ratio 2:1 measures 3.9:1) |
 | **ATT LMT / GAIN LMT** | Every band's limits. GAIN LMT 0 makes the bands downward-only |
-| **ATTACK / RELEASE** | Every band's gain smoother |
+| **ATTACK / RELEASE** | Every band's detector |
 | **DRIVE** | A different shaper per band — fold on the lows, Standard's tube on the mids, an exciter on the highs — level-matched band by band; see [Multiband DRIVE](#multiband-drive-a-shaper-per-band) |
 | **MAKEUP, MIX, BASS/TREBLE/PRESENCE** | After the bands, as in Standard |
 
@@ -62,12 +66,11 @@ modes, so switching COMP MODE keeps the character and moves it into the bands:
 - **SoloMute** solos or mutes one band at a time: Off, Lo-Solo, Mi-Solo,
   Hi-Solo, Lo-Mute, Mi-Mute, Hi-Mute. It acts after the drive stage, so muting
   a band does not disturb its tube.
-- Each band's detector is a peak follower on max(|L|, |R|); the gain smoother
-  behind it carries the ballistics.
+- Each band runs Standard's 2830 detector on max(|L|, |R|) of the band.
 
 At the factory settings a −20 dBFS 1 kHz tone comes out of Multiband within
 0.3 dB of Standard, and each band, soloed, follows Standard's curve within
-0.6 dB at every SLOPE from Exp to Rev (bench M8). What Multiband adds is that
+0.5 dB at every SLOPE from Exp to Rev (bench M8). What Multiband adds is that
 each band finds its own level: a band with little in it is lifted toward the
 threshold just as Standard lifts a quiet passage, so with GAIN LMT open the
 quiet parts of the spectrum come up (the "upward" half of an upward/downward
@@ -79,19 +82,24 @@ the pivot, so a band's Thresh offset sets where that band sits on it, not how
 hard it works. Above 0, the band sits under its pivot and is lifted toward
 GAIN LMT. A Ratio steepens the lift, so the band comes forward and its body
 thickens. Below 0, the band sits over its pivot and is pushed down toward ATT
-LMT. Its hits keep their attack, so it gets quieter and more transient, not
-denser. On a 1 kHz hit (mid band soloed, factory page 1):
+LMT. Its hits keep some of their attack, so it gets quieter and more
+transient, not denser. On a 1 kHz hit (mid band soloed, factory page 1; onset
+is the first 5 ms):
 
-| Mid Thresh, Ratio | hit onset | hit body (100–150 ms) |
-|---|---|---|
-| +0, 1:1 | +2.9 dB | −0.9 dB |
-| +10, 1:1 | +3.8 dB | +1.1 dB |
-| +10, 3:1 | +4.4 dB | +3.2 dB |
-| +20, 3:1 | +5.5 dB | +5.8 dB |
-| −20, 3:1 | −3.0 dB | −17.3 dB |
+| Mid Thresh, Ratio | hit onset | hit body (100–150 ms) | before the 2830 detector |
+|---|---|---|---|
+| +0, 1:1 | +0.9 dB | −0.6 dB | +2.9 / −0.9 dB |
+| +10, 1:1 | +2.9 dB | +1.4 dB | +3.8 / +1.1 dB |
+| +10, 3:1 | +5.5 dB | +5.5 dB | +4.4 / +3.2 dB |
+| +20, 3:1 | +5.5 dB | +5.8 dB | +5.5 / +5.8 dB |
+| −20, 3:1 | −9.0 dB | −16.2 dB | −3.0 / −17.3 dB |
 
 Mid and Hi Thresh above 0 with a moderate Ratio is the setting that gave punch
-on the drumlogue. Bench M10 holds it.
+on the drumlogue. Bench M10 holds it. **Listen to it again** after this pass:
+with the 2830's detector, which falls in a straight line between hits, a band
+at +10 / 3:1 comes up harder (+5.5 dB on the body where it was +3.2), but its
+onset no longer stands 1.2 dB proud of the body, and a band under its pivot
+(−20 / 3:1) has its onset caught 6 dB sooner.
 
 **Tried and reverted: the Distressor's compressor as the band Ratio.** The
 Ratio was briefly made downward-only: 1:1 below the pivot, r:1 above it, with
@@ -122,6 +130,88 @@ Before this, per-band controls sat behind a band selector (MBand); then one
 absolute threshold and one downward-only ratio per band. Programs saved with
 either layout load with their old values in IDs 16-22 clamped to the new
 ranges.
+
+---
+
+## How close is it to the Omnipressor?
+
+Closer than it was, and still a drum-bus unit rather than a clone. The Eventide
+2830, from its manual (the [Omnipressor 2830\*Au user guide](https://cdn.eventideaudio.com/uploads/2023/10/Omnipressor2830-Au_UserGuide.pdf))
+and the [Sound On Sound review](https://www.soundonsound.com/reviews/eventide-omnipressor)
+of the reissue:
+
+- It is open loop. A log detector feeds a VCA through an inverting amplifier
+  whose gain is the FUNCTION knob, so the curve is a straight line in dB
+  through the threshold, on both sides of it.
+- FUNCTION sweeps that gain continuously, "parabolically, to give spread near
+  center": expansion up to 10:1 (a gate) at full left, 1:1 at 12 o'clock, ∞:1
+  at about half past two, and on past it into reversal, where louder comes out
+  quieter; fully clockwise attenuates everything above the threshold.
+- ATTEN LIMIT and GAIN LIMIT clamp how far the amplifier may swing, 0–30 dB
+  each way, after the detector.
+- The detector is a peak detector: an op-amp charges a capacitor through the
+  ATTACK resistor while the level is above it, and the release circuit
+  discharges it at a set *rate*. The manual defines both times as the time to
+  move the gain 10 dB after a 10 dB step at infinite compression: ATTACK
+  100 µs–100 ms, RELEASE 1 ms–1 s. At fast settings it follows the waveform,
+  and the review notes what that does to low frequencies.
+- BASS CUT is a 200 Hz high-pass in the detector only.
+
+OmniPress had the control concept — the threshold pivot, FUNCTION from
+expansion through reversal, the two limits — around a generic modern core.
+This pass put the 2830's detector and FUNCTION range in:
+
+| | 2830 | OmniPress before | OmniPress now |
+|---|---|---|---|
+| Detector | log domain; RC charge, constant-rate discharge | linear peak follower with a 10 ms hold and an exponential release, then an exponential gain smoother | log domain: charges through ATTACK as an RC, falls at a constant 10 dB per RELEASE |
+| Release | a constant rate in dB | exponential | a constant rate in dB: a 10 dB step recovers in exactly RELEASE |
+| Limits | on the amplifier, after the detector | before the smoother | after the detector |
+| FUNCTION | 10:1 expansion → 1:1 → ∞ → reversal | 1:4 expansion → 1:1 → ∞ → k = 2 ("Rev 1.0") | 1:9.4 expansion → 1:1 → ∞ → k = 4 ("Rev 0.3") |
+| Fast times | the detector rides the waveform | smoothed away | the detector rides the waveform |
+| VCA, transformers | a VCA trimmed for low distortion; 600 Ω transformers | not modelled | VCA not modelled; an input transformer in Standard's DRIVE (below) |
+
+The detector is `omni_detect()` and the curve `omni_gain_db()` in `filters.h`,
+the knob law `k_slope` in `masterfx.h`, the constants under "The Omnipressor's
+detector" in `constants.h`. Multiband runs the same detector per band, the
+three bands in the lanes of one register.
+
+What you will hear on a drum bus:
+
+- **The release is a ramp.** After a hit the gain comes back at a constant
+  10 dB per RELEASE, so recovery is even instead of fast-then-slow: a 10 dB
+  step at RELEASE 200 recovers in 200 ms and is done, where the old smoother
+  was still 0.7 dB short after 2.5 s. Bench H1 shows it as equal steps
+  (Standard, RELEASE 200: −10.2, −6.4, −2.7, +1.0, +4.7 dB per 100 ms).
+- **More comes up between hits.** Below THRESH the curve lifts (GAIN LMT allows
+  +6 dB by default), and the straight-line release reaches the quiet parts
+  sooner. At the factory settings the bench drum loop's mean gain is −0.4 dB
+  where it was −1.5, and its peaks stay put.
+- **A hit after silence comes through at GAIN LMT** until ATTACK catches it:
+  in silence the detector rests at its floor, as the 2830's does. At fast
+  ATTACK that is a click's worth; at 15 ms it is the front of the hit, louder.
+  Starting the drumlogue's sequencer after a stop does this.
+- **Fast times grit.** At ATTACK 1 ms / RELEASE 20 ms the detector rides a
+  kick's fundamental and the gain modulates it: limiting a 60 Hz tone there
+  gives 6% THD (H3 −25 dB), where the old smoother gave 0.3%. Slower times
+  take it away.
+- **SLOPE's outer thirds go further.** Full left is a gate (1:9.4); full right
+  puts loud hits under the quiet parts (k = 4: 10 dB louder in comes out
+  30 dB quieter). The middle third, 1:1 to ∞, is unchanged knob for knob, so
+  programs saved there keep their ratio. The outer thirds follow a square law,
+  the manual's spread near centre.
+- **THRESH, SLOPE and the limits glide** with a 20 ms time constant. They used
+  to step and let the gain smoother hide it; with the smoother gone they would
+  click.
+
+Not modelled: the 2830's VCA and its residual distortion, its noise, the
+output transformer, and the tolerances of its analogue log detector. BASS CUT
+is the SC HPF here (20–500 Hz, 12 dB/oct), not the 2830's fixed 200 Hz.
+
+To hear any setting without the hardware: `bench/make_drum_loop.py loop.wav`
+writes a fixed 120 bpm drum bus (a synthesised kit with the pelle_legno hand
+percussion over it), and `bench/render_wav.cpp` runs any WAV through the real
+`MasterFX::Process()` in 64-frame renders, taking raw panel values
+(`render_wav loop.wav out.wav thresh=-300 slope=66 attack=10 release=50`).
 
 ---
 
@@ -185,6 +275,44 @@ Multiband's three shapers are matched the same way, one band at a time (the
 three matchers run side by side in NEON lanes), so DRIVE never moves the
 balance between the bands either — see
 [Multiband DRIVE](#multiband-drive-a-shaper-per-band).
+
+### Standard's input transformer
+
+Standard's DRIVE now goes through a transformer before the tube. The tube
+saturates whatever it is given alike. A transformer's core saturates on flux,
+the integral of the voltage, so it reaches its knee on low notes long before
+high ones: a kick's sub thickens into odd harmonics and compresses while the
+snare and hats go through clean. That is the character the tube alone could
+not give, and the iron in front of the glass is what most transformer-coupled
+valve gear sounds like. DRIVE moves the knee up geometrically, from where a
+full-scale 50 Hz sine just reaches it to 320 Hz.
+
+On a kick whose 48 Hz sub reaches the drive at −11 dBFS (the bench drum loop
+under the factory compression), and on two higher tones for comparison:
+
+| DRIVE | kick sub: H3 | kick sub: level | 200 Hz at −10 dBFS: H3 | 1 kHz at −6 dBFS: H3 |
+|---|---|---|---|---|
+| 25 | −31 dB | −0.2 dB | −66 dB | −100 dB |
+| 50 | −21 dB | −0.7 dB | −54 dB | −88 dB |
+| 75 | −13 dB | −2.6 dB | −42 dB | −76 dB |
+| 100 | −9 dB | −5.6 dB | −30 dB | −64 dB |
+
+The core sits outside the tube's level matching on purpose. Matched, the sag
+on each kick would come back as broadband gain, pumping the hats up on every
+hit. So the low end does get quieter toward the top of the knob — the core's
+own compression, which BASS can give back. On the bench drum loop the
+transformer's difference from the tube alone sits 18 dB under the output at
+DRIVE 30 and 9 dB under at 60; at 100 everything from 20 Hz to 2 kHz comes out
+1.3–1.6 dB lower (the kick drives the tube less hard, so the tube makes less
+of its mid-range out of it) and the hats are unchanged. Bench N4: a kick's sub
+at DRIVE 100 is now 2.9 dB under DRIVE 0 (it was 0.5).
+
+It fades in with the tube across the bottom tenth of DRIVE, and it is
+Standard's alone: the Distressor's fall-through to the same tube adds a slam
+bias in front of it, DC that the core's low cut would strip. Both channels run
+in one D register, one explicit step per sample, held stable by clamping the
+flux at three knees (`overlord_transformer()` in `operation_overlord.h`,
+`XFMR_*` in `constants.h`; the cost is under [CPU, third pass](#cpu-third-pass-latency-the-transformer-and-the-last-leftovers)).
 
 Bench: `./test_levels panel` M6 (pass/fail, Standard and each Multiband band:
 within 1 dB of DRIVE 0 from −60 to −6 dBFS while THD climbs), G3, G4.
@@ -442,9 +570,9 @@ across 6 pages of 4. IDs below match `header.c`.
 | ID | Name | Range | Description |
 |----|------|-------|-------------|
 | 0 | THRESH | -60.0 to 0.0 dB | Threshold (x0.1 dB) — Standard, and every Multiband band's pivot |
-| 1 | SLOPE | 1 to 100 | Omnipressor function knob: expansion → 1:1 → limiting → reverse — Standard, and every Multiband band |
-| 2 | ATTACK | 0.1 to 100.0 ms | Attack of the gain smoother — Standard and every Multiband band |
-| 3 | RELEASE | 10 to 2000 ms | Release of the gain smoother — Standard and every Multiband band |
+| 1 | SLOPE | 1 to 100 | Omnipressor FUNCTION knob: 1:9.4 expansion (a gate) → 1:1 → limiting → reverse — Standard, and every Multiband band |
+| 2 | ATTACK | 0.1 to 100.0 ms | The detector's attack: a 10 dB step moves the gain 9 dB in about this time — Standard and every Multiband band |
+| 3 | RELEASE | 10 to 2000 ms | The detector's release: it falls 10 dB per RELEASE time — Standard and every Multiband band |
 
 ### Page 2: Character & Output
 
@@ -524,12 +652,11 @@ Standard's curve in each band.
 │  ┌──────────────────────────┐   ┌──────────────────────────┐     │
 │  │  STANDARD                │   │  MULTIBAND               │     │
 │  │  • Peak/RMS/Blend level  │   │  • LR4 split, Xover Lo/Hi│     │
-│  │    follower              │   │    (+ low-band all-pass) │     │
-│  │  • Omnipressor curve     │   │  • per-band peak follower│     │
-│  │    (THRESH, SLOPE, LMTs) │   │  • the same curve per    │     │
-│  │  • gain smoother:        │   │    band, + offset, Ratio │     │
-│  │    ATTACK / RELEASE      │   │  • gain smoother:        │     │
-│  │                          │   │    ATTACK / RELEASE      │     │
+│  │  • 2830 log detector:    │   │    (+ low-band all-pass) │     │
+│  │    ATTACK charges it,    │   │  • the 2830 detector per │     │
+│  │    RELEASE falls in dB   │   │    band                  │     │
+│  │  • Omnipressor curve     │   │  • the same curve per    │     │
+│  │    (THRESH, SLOPE, LMTs) │   │    band, + offset, Ratio │     │
 │  │                          │   │  • DRIVE per band: fold, │     │
 │  │                          │   │    tube, exciter; matched│     │
 │  │                          │   │  • SoloMute              │     │
@@ -537,6 +664,7 @@ Standard's curve in each band.
 └───────────────┼──────────────────────────────┼───────────────────┘
                 ▼                              ▼
 ┌──────────────────────────────┐               │
+│  INPUT TRANSFORMER, then the │               │
 │  OVERLORD TUBE (DRIVE > 0)   │               │
 └───────────────┬──────────────┘               │
                 └──────────────┬───────────────┘
@@ -571,9 +699,10 @@ float32x4_t main_r = interleaved.val[1];  // R0, R1, R2, R3
 float32x4_t sc_l   = interleaved.val[2];  // SC L0, SC L1, SC L2, SC L3
 float32x4_t sc_r   = interleaved.val[3];  // SC R0, SC R1, SC R2, SC R3
 
-// Process all 4 samples in parallel
-float32x4_t envelope = envelope_detect(&envelope_, main_l, sidechain);
-float32x4_t gain_db = gain_computer_process(&gain_comp_, envelope_db, thresh_db_, ratio_);
+// Standard: all 4 samples in parallel, the detector's recursion lane by lane
+float32x4_t level  = envelope_level(&envelope_, sidechain);           // Peak / RMS / Blend
+float32x4_t det_db = omni_detect(&omni_det_, omni_level_db(level));   // the 2830's detector
+float32x4_t gain   = db_to_gain(omni_gain_db(det_db, curve_));        // FUNCTION, THRESH, limits
 ```
 
 ### CPU
@@ -658,7 +787,8 @@ were the ones in use — `neon_log2q_f32` (exponent field plus a minimax cubic,
 operations). An exponent-field exp2 with a cubic or quartic costs the same 10–11
 operations, so swapping either function would change the sound (the exp is
 0.05 dB off at 30 dB of reduction; a polynomial would be 0.001 dB) for no
-saving, and they stay. Where float_math.h did help:
+saving, and they stay. (The third pass measured the exp's latency, which this
+figure cannot see, and it still stays.) Where float_math.h did help:
 
 - The RMS/Blend detector's `sqrtf` per sample became `neon_sqrtq_f32` over
   four samples (one Newton step, 2e-5 low: 0.0002 dB), and the level matcher's
@@ -749,13 +879,78 @@ program material the effect is the −70 dB residue above.  Every other bench
 number is unchanged to its printed precision, bar residues already 126 dB
 or more down.
 
-What is left on the table: Multiband evaluates log2 and exp per sample on
-[low mid high −], so a quarter of that work is a lane nobody reads (packing
-three bands × four samples into three vectors would save it, for some
-shuffling); the dynamics loop still reloads its constants under register
-pressure; and `neon_expq_f32` is a chain of ten dependent multiplies, whose
-latency on the in-order A7 the ~A7 figure does not see — a shorter-chained
-exp2 is the first thing to try on the hardware.
+What was left on the table — Multiband's log2 and exp on a lane nobody reads,
+the dynamics loop's constant reloads, and the latency of `neon_expq_f32` — is
+taken up in the third pass below. (The detector and gain smoother described
+above have since been replaced by the 2830's detector, and with the 10 ms hold
+gone, H1 now shows the straight-line release instead.)
+
+### CPU, third pass: latency, the transformer and the last leftovers
+
+**A latency model.** The ~A7 figure counts issue slots, so a chain of dependent
+instructions costs it no more than the same instructions side by side. The A7
+issues in order and waits for each operand, so on the hardware the chain costs
+a latency per link. `bench/a7_latency.py` is an in-order scoreboard over the
+executed instruction stream: an instruction issues once its sources are ready
+and the one before it has issued; NEON and VFP share one 64-bit pipe (a
+Q-register operation holds it two cycles), integer instructions have their
+own; results arrive after the A7's latencies (float add and multiply 4,
+multiply-accumulate 8, bitwise and permutes 3, loads 3, VDIV 18, …). `arm_cpu.sh
+--latency` adds its figure as a third column, **lat**. It is a model as well —
+no caches, no branch prediction, estimated latencies — so compare builds with
+each other; but it is the first figure here that sees a dependency chain, and
+it reads 10–50% above ~A7.
+
+| Scenario | instr before | instr now | ~A7 before | ~A7 now | lat before | lat now | lat |
+|----------|------:|------:|------:|------:|------:|------:|------:|
+| Standard, DRIVE 0 (factory default) | 5,250 | 4,202 | 6,565 | 5,562 | 9,512 | 8,383 | −12% |
+| Standard, DRIVE 23 | 9,814 | 10,813 | 12,409 | 13,581 | 17,582 | 20,532 | +17% |
+| Standard, DRIVE 67 + BASS/TREBLE/PRESENCE | 11,782 | 12,782 | 14,458 | 15,630 | 21,744 | 24,695 | +14% |
+| Standard, DRIVE 0 + BASS/TREBLE/PRESENCE | 7,219 | 6,171 | 8,615 | 7,611 | 13,723 | 12,594 | −8% |
+| Standard, RMS detection | 5,843 | 4,794 | 7,398 | 6,394 | 10,777 | 9,679 | −10% |
+| Standard, Blend from the SC input | 6,114 | 5,051 | 7,845 | 6,827 | 11,304 | 10,143 | −10% |
+| Multiband, DRIVE 0 | 12,693 | 12,605 | 17,609 | 17,198 | 23,022 | 18,820 | −18% |
+| Multiband, DRIVE 23 | 25,948 | 25,892 | 32,208 | 31,829 | 45,062 | 40,830 | −9% |
+| Multiband, DRIVE 67 + EQ, band knobs off centre | 27,917 | 27,862 | 34,257 | 33,879 | 49,274 | 45,041 | −9% |
+| Multiband, keyed from the SC input | 15,861 | 15,709 | 21,049 | 20,574 | 28,222 | 24,148 | −14% |
+
+("before" is the end of the second pass.) What moved:
+
+- **The 2830's detector is cheaper** than the peak follower, hold and gain
+  smoother it replaced: one recursion per sample instead of two, and no hold
+  counter. That is the −10 to −12% in Standard without DRIVE, and most of
+  Multiband's.
+- **The transformer costs about 4,000 cycles** per render in the latency model
+  (2,200 in ~A7), which turns Standard with DRIVE from cheaper into +14–17%: a
+  per-sample recursion whose chain — flux, clamp, the curve, the update — is
+  about 40 cycles long, 64 times a render. That is 0.3% of the render. A
+  semi-implicit step was tried first and cost 6,000: its reciprocal added 24
+  cycles to each link of the chain for a difference of 0.03 dB.
+- **Multiband's log2 and exp run on the bands' rows**: three bands × four
+  samples in three vectors, transposed in and out around the detector's
+  recursion, instead of four vectors with an empty lane. −2.4% in ~A7. On the
+  host it is bit-identical; on the ARM build two of four scenarios are
+  bit-identical and two null at −135 dB (`-ffast-math` contracting a
+  multiply-add differently).
+- **The exp stays.** A shorter-chained exp2 (the exponent field for 2^n and a
+  cubic, 0.0009 dB, about 50 cycles of latency against 60) measured −2% in
+  Standard and +6% in Multiband, where its constants crowd the band loop's
+  registers. The first version of it used immediates, which the compiler
+  fetched from the literal pool one by one: thirteen loads a call. That is
+  the "constant reloads" leftover, and it was worst in the new code, not the
+  old.
+- The transformer's flux is flushed like every other state, so silence costs
+  no more than signal (G9: it read 2.2× before the flush).
+
+**What it does to the sound.** Multiband is the 2830 detector's change and
+nothing else; Standard is that plus, with DRIVE up, the transformer. Both are
+meant to be heard — see [How close is it to the Omnipressor?](#how-close-is-it-to-the-omnipressor)
+and [Standard's input transformer](#standards-input-transformer). The bench
+passes on the host and on the ARM build. Tables that moved: H1 (the release is
+a straight line now), M8 and M10 (above), N4 (the kick's sub under the
+transformer), D2 and N1's Standard columns at DRIVE 70 and up, and the tone
+gains in B, C, G2 and N1–N2, which read 0.1–0.5 dB differently through a
+log-domain detector.
 
 ---
 
@@ -770,7 +965,7 @@ exp2 is the first thing to try on the hardware.
 | Xover Hi | "1.0kHz" … "2.5kHz" … "16.0kHz" |
 | Lo/Mid/Hi Ratio | "4.0:1" |
 | Lo/Mid/Hi Thresh | "+0.0dB", "-6.0dB" (offset from THRESH) |
-| SLOPE | "Exp 1.5" / "2.0:1" / "Limit" / "Rev 1.5" |
+| SLOPE | "Exp 9.4" … "Exp 1.5" / "2.0:1" / "Limit" / "Rev 10.0" … "Rev 0.3" (Rev n is a reversal of −n:1) |
 | MIX | "DRY" (-100), "BAL" (0), "WET" (+100) |
 | DRIVE | "45%" |
 
@@ -859,8 +1054,8 @@ exciter's high-pass on hats (N3) and a kick's sub (N4).
 `./test_levels recover` is pass/fail and sets the exit status too: one NaN, ±Inf,
 1e30 or 1e20 sample on the bus in each mode, with the output three seconds
 later required to match an untouched run, and NaN planted directly in the
-detector, tube, slam, crossover and per-band drive state to prove the watchdog
-clears it. The
+detector, tube, transformer, slam, crossover and per-band drive state to prove
+the watchdog clears it. The
 NEON shim propagates NaN through `vmaxq_f32`/`vminq_f32` the way the hardware
 does, tested on the bits, since the DSP is compiled `Ofast` and an `x != x`
 test would be folded away.

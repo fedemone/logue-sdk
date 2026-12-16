@@ -278,7 +278,8 @@ fast_inline void envelope_set_attack_release(envelope_detector_t* env,
 
 /**
  * Make the detector a plain level follower (see DETECTOR_ATTACK_MS): ATTACK
- * and RELEASE are the gain smoother's business, not the detector's.
+ * and RELEASE are the Distressor's gain smoother's business, not the
+ * detector's.  (Standard reads envelope_level(), which has no ballistics.)
  */
 fast_inline void envelope_set_level_follower(envelope_detector_t* env) {
     envelope_set_attack_release(env, DETECTOR_ATTACK_MS, DETECTOR_RELEASE_MS);
@@ -352,6 +353,149 @@ fast_inline float32x4_t envelope_detect(envelope_detector_t* env,
     env->env_state = flush_denormal_neon(vget_lane_f32(state, 0));
     env->hold_counter = vget_lane_u32(hold, 0);
     return vcombine_f32(vext_f32(out[0], out[1], 1), vext_f32(out[2], out[3], 1));
+}
+
+/**
+ * What the Omnipressor detector listens to, per sample, before any ballistics:
+ * the rectified key (Peak), its 50 ms RMS (RMS), or the two in the SSL
+ * proportion (Blend).  The first half of envelope_detect(), without the
+ * follower: the 2830's ballistics run on the dB level (omni_detect).
+ */
+fast_inline float32x4_t envelope_level(envelope_detector_t* env, float32x4_t sidechain) {
+    const float32x4_t peak = vabsq_f32(sidechain);
+    if (env->mode != DETECT_MODE_RMS && env->mode != DETECT_MODE_BLEND) return peak;
+    const float32x4_t ms = one_pole_prefix(
+        vmulq_n_f32(vmulq_f32(sidechain, sidechain), env->rms_alpha),
+        env->rms_keep, env->rms_keep2, env->rms_keep_pow, vdupq_n_f32(env->rms_accum));
+    env->rms_accum = flush_denormal_neon(vgetq_lane_f32(ms, 3));
+    const float32x4_t root = neon_sqrtq_f32(ms);
+    return (env->mode == DETECT_MODE_RMS)
+         ? root
+         : vmlaq_n_f32(vmulq_n_f32(peak, ENV_BLEND_PEAK), root, ENV_BLEND_RMS);
+}
+
+/* ---------------------------------------------------------------------------
+ * THE OMNIPRESSOR DETECTOR (Eventide 2830, see OMNI_* in constants.h)
+ *
+ * Log first, ballistics after.  Each sample's level in dB (floored at the log
+ * detector's range) charges the detector towards itself through the ATTACK
+ * time constant while it is above it, and while it is below, the detector
+ * falls at a constant OMNI_STEP_DB per RELEASE ms.  There is no hold.  What
+ * that does:
+ *
+ *  - On a steady tone the detector settles where the charge it gets at each
+ *    crest balances the fall between crests: on a 1 kHz sine 0.7 dB under the
+ *    peak at the default 15 ms / 200 ms, 2.2 dB under at 100 ms, towards the
+ *    RMS (3 dB under; the manual calls the detector "RMS responding"), and on
+ *    the peak at 0.1 ms ("at 100 us ... it follows peaks").
+ *  - The fall between crests is ripple on the gain, and it grows with the
+ *    period: at fast RELEASE settings, compressing bass grows a grit of its
+ *    own, as the hardware's does ("near-instant attack and release will
+ *    generate distortion on anything with low-frequency content").
+ *  - Recovery takes a time proportional to the gain change: a light dip comes
+ *    back sooner than a deep one.
+ * --------------------------------------------------------------------------- */
+typedef struct {
+    float level_db;      // the detector's capacitor, dB
+    float charge;        // per sample, while the level is above it: 1 - exp(-1 / (tau fs))
+    float fall_db;       // per sample, while it is below: OMNI_STEP_DB per RELEASE
+} omni_detector_t;
+
+/** The charge coefficient for ATTACK ms (90% of a step in that time). */
+fast_inline float omni_charge(float attack_ms, float sr) {
+    return 1.0f - ballistics_coeff(attack_ms / OMNI_ATTACK_SETTLE, sr);
+}
+
+/** The fall per sample for RELEASE ms (OMNI_STEP_DB in that time). */
+fast_inline float omni_fall(float release_ms, float sr) {
+    return OMNI_STEP_DB / (release_ms * 0.001f * sr);
+}
+
+fast_inline void omni_detector_set(omni_detector_t* d, float attack_ms, float release_ms, float sr) {
+    d->charge  = omni_charge(attack_ms, sr);
+    d->fall_db = omni_fall(release_ms, sr);
+}
+
+/** At rest the detector sits on its floor: nothing has charged it. */
+fast_inline void omni_detector_clear(omni_detector_t* d) {
+    d->level_db = OMNI_DET_FLOOR_DB;
+}
+
+/** A linear level in dB, floored at the detector's range. */
+/**
+ * dB to linear gain, four at a time, for every gain path: neon_expq_f32,
+ * (1 + x/1024)^1024, which reads low by 0.05 dB at 30 dB of gain change.
+ *
+ * It is a chain of eleven dependent multiplies, so a shorter-chained exp2 was
+ * tried here: the exponent field for 2^n and a cubic for the fraction, 0.0009
+ * dB from exact, about 50 cycles end to end on the A7 against 60.  The
+ * latency model (bench/a7_latency.py) put Standard 2% faster with it and
+ * Multiband 6% slower -- its constants crowd the band loop's registers -- so
+ * the squarings stay.
+ */
+fast_inline float32x4_t db_to_gain(float32x4_t db) {
+    return neon_expq_f32(vmulq_n_f32(db, INV_DB_COEFF));
+}
+
+/**
+ * 4x4 transpose: four vectors of [a b c d] across time into four of one lane
+ * each, or back (it is its own inverse).  Two VTRNs and the D-register
+ * shuffles, which cost nothing once the compiler allocates registers to suit.
+ */
+fast_inline float32x4x4_t transpose4_f32(const float32x4_t v[NEON_LANES]) {
+    const float32x4x2_t a = vtrnq_f32(v[0], v[1]);   // [v00 v10 v02 v12] [v01 v11 v03 v13]
+    const float32x4x2_t b = vtrnq_f32(v[2], v[3]);   // [v20 v30 v22 v32] [v21 v31 v23 v33]
+    float32x4x4_t r;
+    r.val[0] = vcombine_f32(vget_low_f32(a.val[0]),  vget_low_f32(b.val[0]));
+    r.val[1] = vcombine_f32(vget_low_f32(a.val[1]),  vget_low_f32(b.val[1]));
+    r.val[2] = vcombine_f32(vget_high_f32(a.val[0]), vget_high_f32(b.val[0]));
+    r.val[3] = vcombine_f32(vget_high_f32(a.val[1]), vget_high_f32(b.val[1]));
+    return r;
+}
+
+fast_inline void transpose4_f32(const float32x4x4_t& m, float32x4_t out[NEON_LANES]) {
+    const float32x4x4_t r = transpose4_f32(m.val);
+    for (int k = 0; k < NEON_LANES; ++k) out[k] = r.val[k];
+}
+
+fast_inline float32x4_t omni_level_db(float32x4_t level) {
+    return vmulq_n_f32(neon_log2q_f32(vmaxq_f32(level, vdupq_n_f32(OMNI_DET_FLOOR_LIN))),
+                       DB_PER_LOG2);
+}
+
+/**
+ * Four samples of the detector, one at a time (it is an IIR), in a D register
+ * whose two lanes carry the same value; charge or fall is a select.
+ */
+fast_inline float32x4_t omni_detect(omni_detector_t* d, float32x4_t level_db) {
+    const float32x2_t charge = vdup_n_f32(d->charge);
+    const float32x2_t fall   = vdup_n_f32(d->fall_db);
+    const float32x2_t floor_ = vdup_n_f32(OMNI_DET_FLOOR_DB);
+    const float32x2_t zero2  = vdup_n_f32(0.0f);
+    const float32x2_t ll = vget_low_f32(level_db), lh = vget_high_f32(level_db);
+    float32x2_t v = vdup_n_f32(d->level_db);
+    float32x2_t out[NEON_LANES];
+    for (int i = 0; i < NEON_LANES; ++i) {
+        const float32x2_t l = (i == 0) ? vdup_lane_f32(ll, 0) : (i == 1) ? vdup_lane_f32(ll, 1)
+                            : (i == 2) ? vdup_lane_f32(lh, 0) : vdup_lane_f32(lh, 1);
+        const float32x2_t over = vsub_f32(l, v);
+        const uint32x2_t rising = vcgt_f32(over, zero2);
+        v = vbsl_f32(rising, vmla_f32(v, over, charge), vmax_f32(vsub_f32(v, fall), floor_));
+        out[i] = v;
+    }
+    d->level_db = vget_lane_f32(v, 0);
+    return vcombine_f32(vext_f32(out[0], out[1], 1), vext_f32(out[2], out[3], 1));
+}
+
+/**
+ * The function control and the limits: the gain, in dB, for a detector level.
+ * curve = [slope thresh atten_limit gain_limit], each already glided.
+ */
+fast_inline float32x4_t omni_gain_db(float32x4_t det_db, float32x4_t curve) {
+    const float32x2_t lo = vget_low_f32(curve), hi = vget_high_f32(curve);
+    float32x4_t g = vmulq_lane_f32(vsubq_f32(det_db, vdupq_lane_f32(lo, 1)), lo, 0);
+    g = vmaxq_f32(g, vdupq_lane_f32(hi, 0));
+    return vminq_f32(g, vdupq_lane_f32(hi, 1));
 }
 
 /* ---------------------------------------------------------------------------

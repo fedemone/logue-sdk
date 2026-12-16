@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# arm_cpu.sh [--profile] [--keep DIR] [scenario...]
+# arm_cpu.sh [--profile] [--latency] [--keep DIR] [scenario...]
 #
 # Render cost of OmniPress on the Cortex-A7 instruction set, per scenario of
 # cpu_bench.cpp (all of them by default).  Cross-builds the bench with the SDK
@@ -18,6 +18,12 @@
 #           rest 1.  A model with no pipeline, latency or cache: compare
 #           builds with each other, not with the device's clock.
 #
+# --latency adds a third number, "lat": the same render run through
+# a7_latency.py, an in-order Cortex-A7 scoreboard that waits for operands --
+# what ~A7 cannot see, a chain of dependent instructions costing a latency
+# each.  Also a model (no caches, no branch prediction, estimated latencies):
+# compare builds.  It traces each scenario twice more and takes a few minutes.
+#
 # --profile adds, per scenario, the share of ~A7 cycles by the innermost
 # source function (from the DWARF line table: everything is inlined into
 # Process(), so symbols alone would say nothing).
@@ -29,10 +35,11 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 unit="$(cd "$here/.." && pwd)"
 common="$(cd "$unit/../common" && pwd)"
-profile=0; keep=""
+profile=0; keep=""; latency=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --profile) profile=1; shift ;;
+        --latency) latency=1; shift ;;
         --keep) keep="$2"; shift 2 ;;
         *) break ;;
     esac
@@ -59,18 +66,31 @@ trace() {   # per-PC execution counts
         awk '/^Trace/ { split($0, f, "["); split(f[2], g, "/"); n[g[2]]++ } END { for (k in n) print k, n[k] }'
 }
 
+pcs() {     # the executed PCs in order, through the A7 scoreboard: "instr cycles"
+    qemu-arm -one-insn-per-tb -d exec,nochain -D /dev/stdout "$work/bench" "$@" |
+        awk '/^Trace/ { split($0, f, "["); split(f[2], g, "/"); print g[2] }' |
+        python3 "$here/a7_latency.py" "$work/map"
+}
+
 scenarios=("$@")
 [ ${#scenarios[@]} -eq 0 ] && mapfile -t scenarios < <(qemu-arm "$work/bench" --list)
 
-printf "%-14s %9s %9s\n" scenario instr "~A7"
+if [ $latency -eq 1 ]; then printf "%-14s %9s %9s %9s\n" scenario instr "~A7" lat
+else printf "%-14s %9s %9s\n" scenario instr "~A7"; fi
 for s in "${scenarios[@]}"; do
     out=""; [ -n "$keep" ] && out="$keep/$s.raw"
     trace "$s" render $out > "$work/r.pcs"
     trace "$s" setup > "$work/s.pcs"
-    python3 - "$work/map" "$work/r.pcs" "$work/s.pcs" "$s" "$profile" "$work/bench" <<'PY'
+    lat=""
+    if [ $latency -eq 1 ]; then
+        read -r _ cr < <(pcs "$s" render)
+        read -r _ cs < <(pcs "$s" setup)
+        lat=$(( cr - cs ))
+    fi
+    python3 - "$work/map" "$work/r.pcs" "$work/s.pcs" "$s" "$profile" "$work/bench" "$lat" <<'PY'
 import re, subprocess, sys
 from collections import defaultdict
-mapf, rf, sf, name, profile, binary = sys.argv[1:7]
+mapf, rf, sf, name, profile, binary, lat = sys.argv[1:8]
 BLOCKS = 375            # cpu_bench.cpp: kBlocks
 mnem, ops = {}, {}
 for line in open(mapf):
@@ -107,7 +127,8 @@ for a, n in r.items():
     n -= s.get(a, 0)
     if n <= 0: continue
     w = weight(a); ins += n; cyc += n * w; per[a] = n * w
-print("%-14s %9.0f %9.0f" % (name, ins / BLOCKS, cyc / BLOCKS))
+print("%-14s %9.0f %9.0f" % (name, ins / BLOCKS, cyc / BLOCKS)
+      + (" %9.0f" % (int(lat) / BLOCKS) if lat else ""))
 if profile == "1" and per:
     addrs = sorted(per)
     res = subprocess.run(["arm-linux-gnueabihf-addr2line", "-a", "-f", "-i", "-C", "-e", binary],

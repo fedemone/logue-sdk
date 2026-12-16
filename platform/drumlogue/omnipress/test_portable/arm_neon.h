@@ -137,6 +137,7 @@ NSHIM int32x4_t  vorrq_s32(int32x4_t a, int32x4_t b){ return a | b; }
 NSHIM float32x2_t vdup_n_f32(float v){ return (float32x2_t){v, v}; }
 NSHIM float32x2_t vld1_dup_f32(const float* p){ return (float32x2_t){*p, *p}; }
 #define vdup_lane_f32(v, i) ((float32x2_t){(v)[(i)], (v)[(i)]})
+#define vdupq_lane_f32(v, i) vdupq_n_f32((v)[(i)])
 NSHIM float32x2_t vsub_f32(float32x2_t a, float32x2_t b){ return a - b; }
 NSHIM float32x2_t vmul_f32(float32x2_t a, float32x2_t b){ return a * b; }
 NSHIM float32x2_t vmla_f32(float32x2_t a, float32x2_t b, float32x2_t c){ return a + b * c; }
@@ -153,6 +154,9 @@ NSHIM float32x2x2_t vzip_f32(float32x2_t a, float32x2_t b){
     float32x2x2_t r; r.val[0] = (float32x2_t){a[0], b[0]}; r.val[1] = (float32x2_t){a[1], b[1]}; return r; }
 NSHIM float32x2x2_t vtrn_f32(float32x2_t a, float32x2_t b){
     float32x2x2_t r; r.val[0] = (float32x2_t){a[0], b[0]}; r.val[1] = (float32x2_t){a[1], b[1]}; return r; }
+NSHIM float32x4x2_t vtrnq_f32(float32x4_t a, float32x4_t b){
+    float32x4x2_t r; r.val[0] = (float32x4_t){a[0], b[0], a[2], b[2]};
+    r.val[1] = (float32x4_t){a[1], b[1], a[3], b[3]}; return r; }
 NSHIM float32x4x2_t vzipq_f32(float32x4_t a, float32x4_t b){
     float32x4x2_t r; r.val[0] = (float32x4_t){a[0], b[0], a[1], b[1]};
     r.val[1] = (float32x4_t){a[2], b[2], a[3], b[3]}; return r; }

@@ -113,7 +113,8 @@ public:
         // it had just written, and every band came back on its own hardcoded
         // defaults instead of the header's.
         sc_hpf_hz_ = SC_HPF_DEFAULT;
-        gain_history_ = vdupq_n_f32(0.0f);
+        omni_detector_clear(&omni_det_);
+        curve_glide_ = 1.0f - expf(-(float)NEON_LANES / (CURVE_GLIDE_MS * 0.001f * samplerate_));
         sidechain_hpf_init(&sc_hpf_, sc_hpf_hz_, samplerate_);
         sc_hpf_live_ = true;
         wavefolder_init(&wavefolder_);
@@ -126,7 +127,7 @@ public:
 
         // Set default parameters
         setParameter(k_threhold, THRESH_DEFAULT);   // Thresh: -10.0 dB
-        setParameter(k_slope, SLOPE_DEFAULT);       // Slope: 0.4 (4.0:1)
+        setParameter(k_slope, SLOPE_DEFAULT);       // Slope: 1.25:1
         setParameter(k_attack, ATTACK_DEFAULT);     // Attack: 15.0 ms
         setParameter(k_release, RELEASE_DEFAULT);   // Release: 200 ms
         setParameter(k_makeup, MAKEUP_DEFAULT);     // Makeup: 0 dB
@@ -156,11 +157,15 @@ public:
         // Derived coefficients that depend on more than one parameter, so they
         // have to be refreshed once the whole set is in place.
         update_opto_coeff(&distressor_, release_coeff_);
-        // Both detectors are plain level followers in every mode -- the gain
-        // smoothers carry ATTACK and RELEASE (see DETECTOR_ATTACK_MS) -- which
-        // also keeps the three modes' detectors timed alike.
+        // Both level followers are plain followers in every mode: ATTACK and
+        // RELEASE belong to what comes after them -- the 2830's detector in
+        // Standard and in each Multiband band (omni_detect), the gain
+        // smoother in the Distressor (see DETECTOR_ATTACK_MS).
         envelope_set_level_follower(&envelope_);
         envelope_set_level_follower(&distressor_.distressor_env);
+        // A fresh unit starts on its curve, not gliding to it
+        curve_ = curve_target_;
+        multiband_snap_curve(&multiband_);
     }
 
     inline void Resume() {}
@@ -296,8 +301,8 @@ public:
         // =================================================================
         // Watchdog
         // =================================================================
-        // Every stage here is an IIR -- detector, gain smoother, tone stack,
-        // crossovers, DC blockers, bias trackers -- and a NaN that gets into
+        // Every stage here is an IIR -- detectors, gain smoother, tone stack,
+        // crossovers, DC blockers, bias trackers, the transformer -- and a NaN that gets into
         // one need never wash out.  Whether it does is up to the optimizer:
         // under -ffast-math each comparison it meets may or may not discard
         // it.  Measured on the shipped ARM build, one +Inf sample on the bus
@@ -368,11 +373,13 @@ private:
      * just stops updating, and nothing downstream ever sees a bad sample.
      */
     inline bool state_is_nonfinite() const {
-        return is_nonfinite(envelope_.env_state) ||
+        return is_nonfinite(omni_det_.level_db) ||
                is_nonfinite(envelope_.rms_accum) ||
                is_nonfinite(distressor_.distressor_env.env_state) ||
                level_match_is_nonfinite(&distressor_.level) ||
                level_match_is_nonfinite(&overlord_.level) ||
+               is_nonfinite(vget_lane_f32(overlord_.xf_flux, 0)) ||
+               is_nonfinite(vget_lane_f32(overlord_.xf_flux, 1)) ||
                is_nonfinite(vget_lane_f32(sc_hpf_.z, 0)) ||
                is_nonfinite(vget_lane_f32(sc_hpf_.z, 1)) ||
                is_nonfinite(slam_.env) ||
@@ -388,7 +395,8 @@ private:
      * because it only remembers the last band selection written.
      */
     inline void clear_dsp_state() {
-        gain_history_ = vdupq_n_f32(0.0f);
+        omni_detector_clear(&omni_det_);
+        curve_ = curve_target_;
         sidechain_hpf_clear(&sc_hpf_);
         sc_hpf_live_ = true;
         envelope_detector_clear(&envelope_);
@@ -415,10 +423,12 @@ private:
     }
 
     /**
-     * Hand page 1's curve to Multiband: SLOPE's function slope, THRESH and the
-     * two limits are the same knobs in both modes (see multiband.h).
+     * Page 1's curve -- SLOPE's function slope, THRESH and the two limits --
+     * for Standard (curve_target_, which curve_ glides to) and Multiband,
+     * where they are the same knobs (see multiband.h).
      */
-    fast_inline void refresh_multiband_curve() {
+    fast_inline void refresh_curve() {
+        curve_target_ = (float32x4_t){ function_slope_, thresh_db_, atten_limit_db_, gain_limit_db_ };
         multiband_set_curve(&multiband_, function_slope_, thresh_db_,
                             atten_limit_db_, gain_limit_db_);
     }
@@ -507,9 +517,10 @@ private:
 
         switch (comp_mode_) {
             case COMP_MODE_STANDARD: {
-                float32x4_t env = envelope_detect(&envelope_, sidechain);
-                float32x4_t env_db = linear_to_db(env);
-                standard_process(main_l, main_r, env_db, &processed_l, &processed_r);
+                // Log first, ballistics after: see omni_detect()
+                const float32x4_t level = envelope_level(&envelope_, sidechain);
+                const float32x4_t det_db = omni_detect(&omni_det_, omni_level_db(level));
+                standard_process(main_l, main_r, det_db, &processed_l, &processed_r);
                 break;
             }
             case COMP_MODE_DISTRESSOR: {
@@ -563,6 +574,11 @@ private:
             processed_l = eq_out.val[0];
             processed_r = eq_out.val[1];
         } else {
+            // Standard's input transformer ahead of the tube: its core
+            // saturates on the lows, DRIVE moving the knee (XFMR_* in
+            // constants.h).  The Distressor's fall-through tube goes without.
+            if (comp_mode_ == COMP_MODE_STANDARD)
+                overlord_transformer(&overlord_, &processed_l, &processed_r);
             float32x4x2_t driven = overlord_process(&overlord_, processed_l, processed_r, samplerate_);
             processed_l = driven.val[0];
             processed_r = driven.val[1];
@@ -587,81 +603,34 @@ private:
     }
 
     /**
-     * Standard compressor processing
-     * - Zero Zipper Noise: The gain applied to the VCA (gain_history_)
-     * is smoothed by a continuous single-pole IIR filter on every single sample block.
-     * Even if the input audio hovers aggressively right on the threshold pivot point,
-     * the filter prevents instantaneous steps.
-     * - Consistent Ballistics: Because the smoothing happens after the function_slope_
-     * multiplier, an attack setting of $20\text{ ms}$ means the gain will take exactly
-     * $20\text{ ms}$ to reach its target, regardless of whether you are doing a mild
-     * 2:1 compression or an extreme -2.0 reversal.
-     * - Smart Directional Switching: By checking fabsf(targets[i]) > fabsf(state),
-     * the smoother correctly understands that going from $0\text{ dB}$ to $+12\text{ dB}$
-     * (Expansion) and going from $0\text{ dB}$ to $-12\text{ dB}$ (Compression)
-     * are both Attack phases because the processor is actively responding to a transient spike.
+     * Standard: the Omnipressor's function control and limits behind its
+     * detector (omni_detect, already run on the key), then the VCA.
+     *
+     * The 2830 is open loop: its detector produces a voltage linear in dB,
+     * the FUNCTION control scales it -- a gain of k gives a curve of slope -k
+     * about the threshold, from expansion through 1:1, infinite compression
+     * at k = 1 and dynamic reversal beyond -- and ATTEN and GAIN LIMIT clamp
+     * that control voltage before it reaches the VCA.  The ballistics sit in
+     * the detector, so there is nothing to smooth here, and the limits clamp
+     * after them: a hit that drives the curve past ATT LMT holds the gain at
+     * the limit until the detector has fallen back inside it, so the bigger
+     * the hit, the longer the hold -- the 2830's program-dependent release.
+     *
+     * This replaced a gain smoother that carried ATTACK and RELEASE behind a
+     * held peak follower: exponential in dB both ways, limits applied before
+     * it, no ripple.  Attack while the level rises and release while it falls,
+     * whichever way that moves the gain, is now simply what the detector does.
+     *
+     * The curve's four settings glide (CURVE_GLIDE_MS): with the ballistics
+     * ahead of the function control, a SLOPE step would otherwise reach the
+     * gain at once.
      */
     fast_inline void standard_process(float32x4_t main_l, float32x4_t main_r,
-                                  float32x4_t envelope_db, // Assumed instantaneous peak dB here
-                                  float32x4_t* out_l, float32x4_t* out_r) {
-
-        // 1. Calculate raw displacement from the pivot
-        float32x4_t excess_db = vsubq_f32(envelope_db, vdupq_n_f32(thresh_db_));
-
-        // 2. Multiply by function slope to find target gain
-        float32x4_t target_gain_db = vmulq_f32(excess_db, vdupq_n_f32(function_slope_));
-
-        // 3. Clamp safely to your UI limits
-        target_gain_db = vmaxq_f32(target_gain_db, vdupq_n_f32(atten_limit_db_));
-        target_gain_db = vminq_f32(target_gain_db, vdupq_n_f32(gain_limit_db_));
-
-        // 4. BI-DIRECTIONAL SMOOTHING, one sample at a time (it is an IIR),
-        // in a NEON register: both lanes carry the same value, and the attack
-        // or release coefficient is picked with a select.  The scalar loop
-        // this replaces branched on a float compare every sample, which on
-        // the A7 means a VFP flags transfer (VMRS) and the wait for it.
-        //
-        // Attack while the level is rising, release while it falls --
-        // whichever way that moves the gain.  The curve has a sign
-        // (compression and reversal pull the gain down as the level rises,
-        // expansion pushes it up), so "rising" is the gain moving the way
-        // the slope points.  This used to be "attack when the gain moves
-        // away from 0 dB", which is right above the threshold and wrong
-        // below it: after a quiet passage the gain sits at +GAIN LMT, and
-        // a hit landing just over the threshold asks for a gain nearer
-        // 0 dB, so it was let through on the RELEASE time -- at Rev 9.8 a
-        // hit 3 dB over threshold came out ~9 dB above the curve for 200 ms
-        // -- and an expander closed on ATTACK and opened on RELEASE, the
-        // wrong way round for a gate.  Multiband's bands use the same rule.
-        //
-        // Single pole IIR.  The coefficient is the fraction of the distance
-        // *kept* each sample, so it multiplies (state - target): the old
-        // state += coeff * (target - state), with coeff near 1, jumped 97-99%
-        // of the way every sample and made ATTACK and RELEASE do nothing.
-        // Here state = target - coeff * (target - state), the same thing.
-        const float32x2_t att   = vdup_n_f32(attack_coeff_);
-        const float32x2_t rel   = vdup_n_f32(release_coeff_);
-        const float32x2_t slope = vdup_n_f32(function_slope_);
-        const float32x2_t zero2 = vdup_n_f32(0.0f);
-        const float32x2_t tl = vget_low_f32(target_gain_db), th = vget_high_f32(target_gain_db);
-        // the history: the last lane of the previous block
-        float32x2_t state = vdup_lane_f32(vget_high_f32(gain_history_), 1);
-        float32x2_t smoothed[NEON_LANES];
-        for (int i = 0; i < NEON_LANES; ++i) {
-            const float32x2_t t = (i == 0) ? vdup_lane_f32(tl, 0) : (i == 1) ? vdup_lane_f32(tl, 1)
-                                : (i == 2) ? vdup_lane_f32(th, 0) : vdup_lane_f32(th, 1);
-            const float32x2_t d = vsub_f32(t, state);
-            const uint32x2_t is_attack = vcgt_f32(vmul_f32(d, slope), zero2);
-            state = vbsl_f32(is_attack, vmls_f32(t, att, d), vmls_f32(t, rel, d));
-            smoothed[i] = state;
-        }
-        gain_history_ = flush_denormal_neon_q(vcombine_f32(vext_f32(smoothed[0], smoothed[1], 1),
-                                                           vext_f32(smoothed[2], smoothed[3], 1)));
-
-        // 5. Convert smoothly changing dB back to linear gain
-        float32x4_t gain_lin = neon_expq_f32(vmulq_f32(gain_history_, vdupq_n_f32(INV_DB_COEFF)));
-
-        // 6. Apply to VCA
+                                      float32x4_t det_db,
+                                      float32x4_t* out_l, float32x4_t* out_r) {
+        curve_ = vmlaq_n_f32(curve_, vsubq_f32(curve_target_, curve_), curve_glide_);
+        const float32x4_t gain_db = omni_gain_db(det_db, curve_);
+        const float32x4_t gain_lin = db_to_gain(gain_db);
         *out_l = vmulq_f32(main_l, gain_lin);
         *out_r = vmulq_f32(main_r, gain_lin);
     }
@@ -685,7 +654,7 @@ private:
                                                          attack_coeff_,
                                                          distressor_.opto_coeff);
 
-        float32x4_t gain_lin = neon_expq_f32(vmulq_f32(smoothed_gain_db, vdupq_n_f32(INV_DB_COEFF)));
+        float32x4_t gain_lin = db_to_gain(smoothed_gain_db);
 
         float32x4_t comp_l = vmulq_f32(main_l, gain_lin);
         float32x4_t comp_r = vmulq_f32(main_r, gain_lin);
@@ -766,10 +735,10 @@ public:
             /*===========================================================================*/
             case k_threhold: // THRESH (-60.0 to 0.0 dB), and every band's pivot
                 thresh_db_ = value * 0.1f;
-                refresh_multiband_curve();
+                refresh_curve();
                 break;
 
-            case k_slope: // RATIO: map 0 to 100 into 0.0 to 1.0 representing the physical knob turn
+            case k_slope: // SLOPE: the Omnipressor's FUNCTION knob
                 {
                     if (comp_mode_ == COMP_MODE_DISTRESSOR) {
                         int knob = value * 0.0799f;  // Map 0-100 to 0-7 for the distressor's 8 ratio steps
@@ -777,41 +746,41 @@ public:
                         update_opto_coeff(&distressor_, release_coeff_);
                         break;
                     }
-                    // Map your raw value to a normalized float position (0.0 to 1.0)
-                    // Adjust the math below depending on your actual minimum/maximum raw values
-                    float knob = value * 0.01f;
-
-                    // Map the normalized knob position across the 3 hardware regions:
-                    if (knob < 0.333f) {
-                        // 0.0 to 0.333: Expansion/Gating region
-                        // Slopes from +3.0 (Max expansion) down to 0.0 (Linear pass-through)
-                        function_slope_ = 3.0f * (1.0f - (knob * 3));
+                    // The 2830's FUNCTION range on SLOPE's three regions (see
+                    // OMNI_FUNCTION_* in constants.h).  k is the function
+                    // amplifier's gain; the curve's slope is -k.
+                    const float knob = value * 0.01f;
+                    float k;
+                    if (knob < OMNI_FUNCTION_UNITY) {
+                        // Expansion, gentle next to 1:1, a 10:1 gate at full left
+                        const float q = (OMNI_FUNCTION_UNITY - knob) * OMNI_FUNCTION_THIRD;
+                        k = -OMNI_EXPAND_K_MAX * q * q;
+                    } else if (knob < OMNI_FUNCTION_INFINITY) {
+                        // Compression: k from 0 (1:1) to 1 (infinite), as it always was
+                        k = (knob - OMNI_FUNCTION_UNITY) * OMNI_FUNCTION_THIRD;
+                    } else {
+                        // Dynamic reversal, gentle next to infinity, k = 4 at full right
+                        const float q = (knob - OMNI_FUNCTION_INFINITY) * OMNI_FUNCTION_THIRD;
+                        k = 1.0f + (OMNI_REVERSE_K_MAX - 1.0f) * q * q;
                     }
-                    else if (knob < 0.666f) {
-                        // 0.333 to 0.666: Compression region
-                        // Slopes from 0.0 down to -1.0 (Infinite limiting)
-                        function_slope_ = -1.0f * ((knob - 0.333f) * 3);
-                    }
-                    else {
-                        // 0.666 to 1.0: Dynamic Reversal region
-                        // Slopes from -1.0 down to -2.0 (Extreme reverse sucking envelope)
-                        function_slope_ = -1.0f - ((knob - 0.666f) * 3);
-                    }
+                    function_slope_ = -k;
                     // The same curve, per band, in Multiband
-                    refresh_multiband_curve();
+                    refresh_curve();
                 }
                 break;
 
             case k_attack: // ATTACK (0.1 to 100.0 ms), every mode and every band
                 attack_ms_ = value * 0.1f;
-                attack_coeff_ = ballistics_coeff(attack_ms_, samplerate_);
+                attack_coeff_ = ballistics_coeff(attack_ms_, samplerate_);   // the Distressor's smoother
+                omni_detector_set(&omni_det_, attack_ms_, release_ms_, samplerate_);
                 multiband_set_ballistics(&multiband_, attack_ms_, release_ms_);
                 break;
 
             case k_release: // RELEASE (10 to 2000 ms), every mode and every band
                 release_ms_ = static_cast<float>(value);
-                release_coeff_ = ballistics_coeff(release_ms_, samplerate_);
+                release_coeff_ = ballistics_coeff(release_ms_, samplerate_);   // the Distressor's smoother
                 update_opto_coeff(&distressor_, release_coeff_);
+                omni_detector_set(&omni_det_, attack_ms_, release_ms_, samplerate_);
                 multiband_set_ballistics(&multiband_, attack_ms_, release_ms_);
                 break;
 
@@ -824,11 +793,11 @@ public:
                 break;
             case k_attenuation_limit: // ATTEN LIMIT (-30.0 to 0.0 dB), every band too
                 atten_limit_db_ = value * 0.1f;
-                refresh_multiband_curve();
+                refresh_curve();
                 break;
             case k_gain_limit: // GAIN LIMIT (0.0 to 30.0 dB), every band too
                 gain_limit_db_ = value * 0.1f;
-                refresh_multiband_curve();
+                refresh_curve();
                 break;
 
             case k_drive: // DRIVE (0 to 100%)
@@ -1137,7 +1106,12 @@ private:
     float drive_;
     float mix_;   // 0.0 = dry, 1.0 = wet
     float sc_hpf_hz_;
-    float32x4_t gain_history_;
+    // Standard's curve, [slope thresh atten_limit gain_limit]: as the knobs
+    // set it, and as the audio thread has glided to it (CURVE_GLIDE_MS)
+    float32x4_t curve_target_;
+    float32x4_t curve_;
+    float curve_glide_;          // per block of NEON_LANES samples
+    omni_detector_t omni_det_;   // Standard's detector (filters.h)
 
     // DSP coefficients
     float attack_coeff_;

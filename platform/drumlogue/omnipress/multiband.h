@@ -167,10 +167,12 @@ typedef struct {
     lr4_mono_t   sc_lo, sc_hi;   // the external key's own tree (detection only)
 
     // ---- dynamics, lanes = [low mid high -] ---------------------------------
-    float32x4_t env;             // peak follower, linear
-    float32x4_t gain_db;         // smoothed gain
-    float32x4_t slope;           // each band's curve: (1 + f) / ratio - 1
-    float32x4_t thresh;          // THRESH + offset, dB
+    // Standard's Omnipressor detector and curve, per band (filters.h)
+    float32x4_t det_db;          // each band's detector, dB
+    float32x4_t slope, thresh;   // each band's curve as the knobs set it:
+                                 //   slope (1 + f) / ratio - 1, THRESH + offset
+    float32x4_t slope_g, thresh_g;   // ...and as the audio thread has glided to it
+    float32x2_t limits, limits_g;    // [ATT LMT, GAIN LMT], set and glided
 
     // ---- drive stage, each band's shaper on its own [L R] ------------------
     float32x2_t fold_env;        // low:  peak follower the fold is normalised to
@@ -193,8 +195,8 @@ typedef struct {
     float atten_db, boost_db;    // ATT LMT, GAIN LMT
     float band_offset[NUM_OF_BANDS];
     float band_ratio[NUM_OF_BANDS];
-    float att_coeff, rel_coeff;  // ATTACK / RELEASE, per sample
-    float env_pre_coeff;         // detector decay
+    float charge, fall_db;       // ATTACK / RELEASE: the detector's (omni_charge, omni_fall)
+    float curve_glide;           // per block (CURVE_GLIDE_MS)
     float lm_attack, lm_release, lm_slow;   // level matching, per block
     float drive;                 // 0..1
     float drive_g1, drive_g2;    // mid: the tube's two stages' gains
@@ -236,7 +238,15 @@ fast_inline void multiband_set_curve(multiband_t* mb, float slope, float thresh_
     mb->master_thresh = thresh_db;
     mb->atten_db      = atten_db;
     mb->boost_db      = boost_db;
+    mb->limits = (float32x2_t){ atten_db, boost_db };
     multiband_update_curve(mb);
+}
+
+/** Put the curve where the knobs are, without gliding (Reset, the watchdog). */
+fast_inline void multiband_snap_curve(multiband_t* mb) {
+    mb->slope_g  = mb->slope;
+    mb->thresh_g = mb->thresh;
+    mb->limits_g = mb->limits;
 }
 
 fast_inline void multiband_set_band_offset(multiband_t* mb, int band, float db) {
@@ -252,8 +262,8 @@ fast_inline void multiband_set_band_ratio(multiband_t* mb, int band, float ratio
 }
 
 fast_inline void multiband_set_ballistics(multiband_t* mb, float attack_ms, float release_ms) {
-    mb->att_coeff = ballistics_coeff(attack_ms,  mb->sample_rate);
-    mb->rel_coeff = ballistics_coeff(release_ms, mb->sample_rate);
+    mb->charge  = omni_charge(attack_ms, mb->sample_rate);
+    mb->fall_db = omni_fall(release_ms, mb->sample_rate);
 }
 
 /**
@@ -359,15 +369,15 @@ fast_inline void multiband_clear_state(multiband_t* mb) {
     mb->sc_lo.s2.z1 = mb->sc_lo.s2.z2 = zero2;
     mb->sc_hi.s1.z1 = mb->sc_hi.s1.z2 = zero2;
     mb->sc_hi.s2.z1 = mb->sc_hi.s2.z2 = zero2;
-    mb->env = zero;
-    mb->gain_db = zero;
+    mb->det_db = vdupq_n_f32(OMNI_DET_FLOOR_DB);
+    multiband_snap_curve(mb);
     multiband_prime_drive(mb);
     mb->drive_on = false;
 }
 
 /** Anything in the state gone non-finite?  See the watchdog in MasterFX::Process(). */
 fast_inline bool multiband_state_is_nonfinite(const multiband_t* mb) {
-    uint32x4_t m = vorrq_u32(nonfinite_mask_q(mb->env), nonfinite_mask_q(mb->gain_db));
+    uint32x4_t m = nonfinite_mask_q(mb->det_db);
     m = vorrq_u32(m, vorrq_u32(nonfinite_mask_q(mb->lm_in), nonfinite_mask_q(mb->lm_out)));
     m = vorrq_u32(m, vorrq_u32(nonfinite_mask_q(mb->lm_in_slow), nonfinite_mask_q(mb->lm_out_slow)));
     m = vorrq_u32(m, nonfinite_mask_q(mb->lm_gain));
@@ -388,15 +398,13 @@ fast_inline void multiband_init(multiband_t* mb, float sample_rate) {
     multiband_design(mb);
     mb->designed_rev = mb->xover_rev;
 
-    // Decay of the per-band peak follower. ENV_HOLD_MS matches the release
-    // Standard's detector applies, so both modes settle alike.
-    mb->env_pre_coeff = ballistics_coeff(ENV_HOLD_MS, sample_rate);
     const float block_rate = sample_rate * (1.0f / NEON_LANES);
     mb->lm_attack  = ballistics_coeff(DRIVE_LEVEL_ATTACK_MS,  block_rate);
     mb->lm_release = ballistics_coeff(DRIVE_LEVEL_RELEASE_MS, block_rate);
     mb->lm_slow    = ballistics_coeff(DRIVE_LEVEL_SLOW_MS,    block_rate);
     mb->fold_env_coeff = ballistics_coeff(MB_FOLD_ENV_MS,   sample_rate);
     mb->exc_env_coeff  = ballistics_coeff(MB_EXCITE_ENV_MS, sample_rate);
+    mb->curve_glide = 1.0f - expf(-(float)NEON_LANES / (CURVE_GLIDE_MS * 0.001f * sample_rate));
 
     // What the mid tube settles on with no signal: stage 1 is offset to idle
     // at zero, so stage 2 sees only its own bias, b / sqrt(1 + shape_neg b^2).
@@ -668,44 +676,72 @@ fast_inline void multiband_process(multiband_t* mb,
         mb->sc_hi.s1 = kh1; mb->sc_hi.s2 = kh2;
     }
 
-    // ---- per-band gain: Standard's curve and ballistics, bands in lanes -----
+    // ---- per-band gain: Standard's detector and curve, bands in lanes -------
+    // Each band's level in dB charges its detector through ATTACK while it is
+    // above it and lets it fall at RELEASE's rate while it is below -- the
+    // Omnipressor's detector, see omni_detect() -- and the curve and limits
+    // act on what the detector holds.
     {
-        const float32x4_t pre_c  = vdupq_n_f32(mb->env_pre_coeff);
-        const float32x4_t att    = vdupq_n_f32(mb->att_coeff);
-        const float32x4_t rel    = vdupq_n_f32(mb->rel_coeff);
-        const float32x4_t lo_lim = vdupq_n_f32(mb->atten_db);
-        const float32x4_t hi_lim = vdupq_n_f32(mb->boost_db);
+        const float g = mb->curve_glide;
+        mb->slope_g  = vmlaq_n_f32(mb->slope_g,  vsubq_f32(mb->slope,  mb->slope_g),  g);
+        mb->thresh_g = vmlaq_n_f32(mb->thresh_g, vsubq_f32(mb->thresh, mb->thresh_g), g);
+        mb->limits_g = vmla_n_f32(mb->limits_g, vsub_f32(mb->limits, mb->limits_g), g);
+        const float32x4_t slope  = mb->slope_g, thresh = mb->thresh_g;
+        const float32x4_t lo_lim = vdupq_lane_f32(mb->limits_g, 0);
+        const float32x4_t hi_lim = vdupq_lane_f32(mb->limits_g, 1);
+        const float32x4_t charge = vdupq_n_f32(mb->charge);
+        const float32x4_t fall   = vdupq_n_f32(mb->fall_db);
+        const float32x4_t floor_ = vdupq_n_f32(OMNI_DET_FLOOR_DB);
         const float32x4_t zero   = vdupq_n_f32(0.0f);
-        float32x4_t env = mb->env, g_db = mb->gain_db;
+        // Each band's level per sample, [low mid high 0]
+        float32x4_t lvl[NEON_LANES];
         for (int t = 0; t < NEON_LANES; ++t) {
-            float32x4_t v1 = vld1q_f32(band_lm + NEON_LANES * t);
-            float32x2_t h  = vld1_f32(band_h + 2 * t);
-            float32x4_t inst;
             if (use_sidechain) {
-                inst = vld1q_f32(key_level + NEON_LANES * t);
+                lvl[t] = vld1q_f32(key_level + NEON_LANES * t);
             } else {
                 // max(|L|, |R|) per band
-                const float32x4_t a1 = vabsq_f32(v1);
-                inst = vcombine_f32(vpmax_f32(vget_low_f32(a1), vget_high_f32(a1)),
-                                    vpmax_f32(vabs_f32(h), zero2));
+                const float32x4_t a1 = vabsq_f32(vld1q_f32(band_lm + NEON_LANES * t));
+                lvl[t] = vcombine_f32(vpmax_f32(vget_low_f32(a1), vget_high_f32(a1)),
+                                      vpmax_f32(vabs_f32(vld1_f32(band_h + 2 * t)), zero2));
             }
-            env = vmaxq_f32(inst, vmulq_f32(env, pre_c));
-            const float32x4_t env_db =
-                vmulq_n_f32(neon_log2q_f32(vmaxq_f32(env, vdupq_n_f32(1e-5f))), 6.0206f);
-            float32x4_t target = vmulq_f32(mb->slope, vsubq_f32(env_db, mb->thresh));
-            target = vminq_f32(vmaxq_f32(target, lo_lim), hi_lim);
-            // Attack while the level is rising, whichever way that moves the gain
-            // -- see MasterFX::standard_process(), which shares the rule.
-            const uint32x4_t rising = vcgtq_f32(vmulq_f32(vsubq_f32(target, g_db), mb->slope), zero);
-            g_db = vmlaq_f32(target, vbslq_f32(rising, att, rel), vsubq_f32(g_db, target));
-            const float32x4_t g = neon_expq_f32(vmulq_n_f32(g_db, INV_DB_COEFF));
-            vst1q_f32(band_lm + NEON_LANES * t, vmulq_f32(v1, bands_to_lanes_lo(g)));
-            // The high band's lanes of bands_to_lanes_hi(g): [g_high g_high]
-            vst1_f32(band_h + 2 * t, vmul_f32(h, vdup_lane_f32(vget_high_f32(g), 0)));
         }
-        // NEON flushes these by itself on the device (flush_denormal_neon_q)
-        mb->env     = flush_denormal_neon_q(env);
-        mb->gain_db = flush_denormal_neon_q(g_db);
+        // log2 and exp have no state, so they run on the bands' rows -- three
+        // bands' four samples in three vectors -- where per sample a fourth
+        // lane would carry nothing: a quarter of each saved.  Only the
+        // detector, an IIR, goes sample by sample.  Lane-for-lane the same
+        // arithmetic, so the result is identical.
+        float32x4x4_t rows = transpose4_f32(lvl);
+        rows.val[0] = omni_level_db(rows.val[0]);
+        rows.val[1] = omni_level_db(rows.val[1]);
+        rows.val[2] = omni_level_db(rows.val[2]);
+        rows.val[3] = floor_;   // the unused lane: an empty band, parked at the floor
+        transpose4_f32(rows, lvl);
+
+        float32x4_t det = mb->det_db;
+        float32x4_t gain_db[NEON_LANES];
+        for (int t = 0; t < NEON_LANES; ++t) {
+            const float32x4_t over = vsubq_f32(lvl[t], det);
+            det = vbslq_f32(vcgtq_f32(over, zero), vmlaq_f32(det, over, charge),
+                            vmaxq_f32(vsubq_f32(det, fall), floor_));
+            const float32x4_t g = vmulq_f32(slope, vsubq_f32(det, thresh));
+            gain_db[t] = vminq_f32(vmaxq_f32(g, lo_lim), hi_lim);
+        }
+        mb->det_db = det;
+
+        rows = transpose4_f32(gain_db);
+        rows.val[0] = db_to_gain(rows.val[0]);
+        rows.val[1] = db_to_gain(rows.val[1]);
+        rows.val[2] = db_to_gain(rows.val[2]);
+        float32x4_t gl[NEON_LANES];
+        transpose4_f32(rows, gl);   // lane 3 carries the unused band's gain in dB: never applied
+
+        for (int t = 0; t < NEON_LANES; ++t) {
+            const float32x4_t v1 = vld1q_f32(band_lm + NEON_LANES * t);
+            const float32x2_t h  = vld1_f32(band_h + 2 * t);
+            vst1q_f32(band_lm + NEON_LANES * t, vmulq_f32(v1, bands_to_lanes_lo(gl[t])));
+            // The high band's lanes of bands_to_lanes_hi(gl): [g_high g_high]
+            vst1_f32(band_h + 2 * t, vmul_f32(h, vdup_lane_f32(vget_high_f32(gl[t]), 0)));
+        }
     }
 
     // ---- drive ----------------------------------------------------------------
