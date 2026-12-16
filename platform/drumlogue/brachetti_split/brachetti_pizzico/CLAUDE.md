@@ -51,7 +51,9 @@ README.md has where they come from, the knobs and the credits;
   `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
   Program, then each knob in slot order.  A knob you add is saved and loaded
   with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  instrument's value stays).  The preset index is the preset loaded last,
+  a file's too (the drumlogue's preset menu reads it back: found on
+  hardware).  `user_files_check.sh` must pass; the sound
   tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Shared code.**  The engine is `../../brachetti_common/modal_synth.h`; a
   change in the library reaches all twelve units.  Each file's `From
@@ -99,7 +101,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 30676 · .rodata 1888 · .data.rel.ro 100 · .data 40 · .bss 109024).
+  (shipped: .text 30732 · .rodata 1888 · .data.rel.ro 100 · .data 40 · .bss 109040).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

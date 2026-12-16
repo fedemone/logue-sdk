@@ -27,10 +27,10 @@ single-family units it is built from stay available in
 |---|---|
 | Unit name on the drumlogue | `Brachetti` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x4272416C` ('BrAl') — a new id, so it installs next to the twelve family units and to the original 40-preset `Brachetti` ('Reso') |
-| Presets | 12, one per family |
+| Presets | 12, one per family, then the player's 8 files |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 179,304 · .rodata 91,952 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,432 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 179,372 · .rodata 91,952 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,448 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -72,7 +72,9 @@ the [repository README](../../../README.md#brachetti-documents).
 - **Saved with a project:** the drumlogue stores the preset (the family) and
   every knob, and on loading applies the preset first and the knobs after
   it (SDK README, *Presets*), so a part comes back on its family, instrument
-  and knob settings.
+  and knob settings.  Saved on one of your files, it reads that file first:
+  the family is then the one the file names at the time (an empty or broken
+  file leaves the family that was playing), and the knobs are the project's.
 - As on the family units, a `Program` change rewrites the dedicated knobs
   inside the unit, but the panel shows the new values only after you switch
   page (the drumlogue re-reads knobs when it draws a page).  Loading the

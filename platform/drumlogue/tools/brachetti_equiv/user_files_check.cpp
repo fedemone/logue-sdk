@@ -130,6 +130,7 @@ int main(int argc, char** argv) {
     // ── Save, then load from another state ──────────────────────────────────
     const int fam = all ? 1 : 0;                   // Brachetti: Tom
     if (all) u.load((uint8_t)fam);
+    const std::string fam_p1 = u.str(0, 1);        // its instrument 1: tells the family
     usleep(kQuiet);
     const int programs = u.hdr->params[0].max + 1;
     const int prog = all ? 5 : programs - 1;
@@ -161,7 +162,8 @@ int main(int argc, char** argv) {
             CHECK(got[id] == want[id], "load: %s is %d, saved %d", u.hdr->params[id].name, got[id], want[id]);
     CHECK(u.get(kFileSlot) == 2 && u.get(kActionSlot) == kRest, "after a load File/Action read %d/%d",
           u.get(kFileSlot), u.get(kActionSlot));
-    CHECK(u.index() == (all ? fam : 0), "preset index %d after a file load", u.index());
+    // The index is the file's: the drumlogue's preset menu reads it back.
+    CHECK(u.index() == u.bases + 2, "preset index %d after a file load", u.index());
 
     // ── The burst guard ─────────────────────────────────────────────────────
     usleep(kQuiet);
@@ -182,7 +184,7 @@ int main(int argc, char** argv) {
     const std::vector<int32_t> burst = u.knobs();
     u.load((uint8_t)(u.bases + 2));
     CHECK(u.knobs() == burst, "a file preset right after a burst loaded");
-    CHECK(u.index() == 0, "a skipped file load moved the preset to %d", u.index());
+    CHECK(u.index() == u.bases + 2, "a skipped file load left the preset at %d", u.index());
     // One player's save after all that: it works.
     usleep(kQuiet);
     u.save(0);
@@ -212,9 +214,14 @@ int main(int argc, char** argv) {
     for (int f = 3; f <= 6; ++f) {
         u.load((uint8_t)(u.bases + f));
         CHECK(u.knobs() == before, "the refused file %d changed knobs", f + 1);
+        CHECK(u.index() == u.bases + f, "the refused file %d left the preset at %d", f + 1, u.index());
     }
+    u.load((uint8_t)(u.bases + 1));                // an empty file: nothing changes, the menu steps on
+    CHECK(u.knobs() == before, "the empty file 2 changed knobs");
+    CHECK(u.index() == u.bases + 1, "the empty file 2 left the preset at %d", u.index());
     u.load((uint8_t)(u.bases + 7));
-    if (all) CHECK(u.index() == fam, "file 8 did not load its family (%d)", u.index());
+    CHECK(u.index() == u.bases + 7, "file 8: preset index %d", u.index());
+    if (all) CHECK(fam_p1 == u.str(0, 1), "file 8 did not load its family (Program 1 reads '%s')", u.str(0, 1));
     CHECK(u.get(0) == 1, "file 8: Program %d, not 1", u.get(0));
     if (u.hdr->params[1].name[0]) CHECK(u.get(1) == 3, "file 8: Pitch %d, not 3", u.get(1));
     CHECK(u.get(7) == gain.max, "file 8: Gain %d, not its max %d", u.get(7), gain.max);
@@ -225,6 +232,8 @@ int main(int argc, char** argv) {
                u.str(0, 0) + "\"}");
     u.start();
     CHECK(std::string("6 Mine") == u.pname((uint8_t)(u.bases + 5)), "file 6 reads '%s'", u.pname((uint8_t)(u.bases + 5)));
+    u.load(0);                                     // the unit's own preset again
+    CHECK(u.index() == 0, "the unit's preset after a file left the index at %d", u.index());
 
     printf("%-10s %s\n", u.hdr->name, g_fail ? "FAILED" : "ok");
     return g_fail ? 1 : 0;

@@ -89,7 +89,8 @@ __unit_callback void unit_channel_pressure(uint8_t pressure) { (void)pressure; }
 __unit_callback void unit_aftertouch(uint8_t note, uint8_t aftertouch) { (void)note; (void)aftertouch; }
 
 // The presets are the families, then the player's files (a file loads its
-// family, then its knobs).  The preset index is always the family's.
+// family, then its knobs).  The preset index is the preset loaded last, a
+// file's too (user_files.h: the drumlogue's menu reads it back).
 #ifndef BRC_NO_USER_FILES
 __unit_callback void unit_load_preset(uint8_t idx) { s_files.load_preset(idx); }
 __unit_callback uint8_t unit_get_preset_index() { return s_files.preset_index(); }

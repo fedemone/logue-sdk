@@ -160,9 +160,18 @@ drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
   (finding 4).  A set within `kUserBurstUs` (5 ms) of a set of another
   knob is part of such a burst and never saves, nor does `Action` within
   `kUserQuietUs` (250 ms) of a preset load; a file preset loaded within
-  `kUserQuietUs` after a burst is skipped.  `unit_get_preset_index` gives
-  the unit's own preset (`--`, Brachetti's family), never a file, so a
-  program stores that and loading a program never reads a file.
+  `kUserQuietUs` after a burst is skipped.
+- **The preset index** (`unit_get_preset_index`) is the preset loaded
+  last, a file's too.  The drumlogue's preset menu reads it back after each
+  step: an index that stayed on the unit's own preset (`--`, Brachetti's
+  family) sent the menu straight back there, and the files could not be
+  reached (found on hardware).  An empty or refused file takes the index as
+  well, changing nothing, so the menu steps past it.  A program stored on a
+  file preset loads that file, then the program's knobs (preset first, then
+  the knobs: SDK README, *Presets*), so it comes back as stored.  On
+  Brachetti the file also gives the family: such a program comes back on
+  the family the file names when it loads, and on the family playing
+  before if the file is empty or refused by then.
 - **Writing**: a temporary file, flushed, renamed over the file, the folder
   flushed (findings 18-19: any time, from the knob thread).  No heap, no
   static locals (see *Nothing shared between units* in the units'

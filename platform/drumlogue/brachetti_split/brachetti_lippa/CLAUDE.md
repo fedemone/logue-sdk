@@ -136,7 +136,9 @@ credits, the presets and what the knobs do.
   `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
   Program, then each knob in slot order.  A knob you add is saved and loaded
   with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  instrument's value stays).  The preset index is the preset loaded last,
+  a file's too (the drumlogue's preset menu reads it back: found on
+  hardware).  `user_files_check.sh` must pass; the sound
   tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **The loop's knobs are anchored.**  `layer_knobs()` turns the knobs into
   factors (or offsets) once per strike, each exactly 1 (0) at the preset's
@@ -153,7 +155,7 @@ credits, the presets and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 34800 · .rodata 2784 · .data.rel.ro 112 · .data 40 · .bss 110944).
+  (shipped: .text 34856 · .rodata 2784 · .data.rel.ro 112 · .data 40 · .bss 110960).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

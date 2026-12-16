@@ -87,7 +87,9 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
   Program, then each knob in slot order.  A knob you add is saved and loaded
   with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  instrument's value stays).  The preset index is the preset loaded last,
+  a file's too (the drumlogue's preset menu reads it back: found on
+  hardware).  `user_files_check.sh` must pass; the sound
   tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **The layers' knobs are anchored too.**  `layer_knobs()` turns seven knobs
   into factors once per strike (length, bend, body, material, density,
@@ -119,7 +121,7 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 32364 · .rodata 3904 · .data.rel.ro 116 · .data 40 · .bss 47968).
+  (shipped: .text 32420 · .rodata 3904 · .data.rel.ro 116 · .data 40 · .bss 47984).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .` (needs
   qemu-user; not yet measured).
 

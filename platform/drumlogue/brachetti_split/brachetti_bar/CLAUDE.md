@@ -53,7 +53,9 @@ knob does.
   `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
   Program, then each knob in slot order.  A knob you add is saved and loaded
   with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  instrument's value stays).  The preset index is the preset loaded last,
+  a file's too (the drumlogue's preset menu reads it back: found on
+  hardware).  `user_files_check.sh` must pass; the sound
   tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Punch** is the shared transient shaper (`brc::Punch`, `voice_layers.h`):
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
@@ -113,7 +115,7 @@ knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 24552 · .rodata 3584 · .data.rel.ro 156 · .data 4496 · .bss 4864).
+  (shipped: .text 24608 · .rodata 3584 · .data.rel.ro 156 · .data 4496 · .bss 4872).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

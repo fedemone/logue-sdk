@@ -46,9 +46,18 @@
 // Not the knobs' doing: a program load sets every knob in a row, so a set that
 // comes within kUserBurstUs of a set of another knob never saves, nor one
 // within kUserQuietUs of a preset load, and a file preset loaded within
-// kUserQuietUs after such a burst is skipped (the program's knobs win).  A
-// program stores the unit's own preset (unit_get_preset_index gives that,
-// never a file), so loading a program never reads a file.
+// kUserQuietUs after such a burst is skipped (the program's knobs win).
+//
+// The preset index (unit_get_preset_index) is the preset loaded last, a
+// file's too: the drumlogue's preset menu reads it back after each step, so
+// an index that stayed on the unit's own preset sent the menu straight back
+// to it, and the files could not be reached (found on hardware).  An empty or
+// refused file takes the index as well (changing nothing), so the menu can
+// step past it.  A program stored on a file preset loads that file first,
+// then sets every knob from the program, so it comes back as stored; on
+// Brachetti the file also gives the family, so it comes back on the family
+// the file names when it loads (an empty or refused file leaves the family
+// as it was).
 //
 // No heap, no exceptions, no static locals (they would be shared between the
 // units the drumlogue loads: CLAUDE.md), and only on the knob thread: the
@@ -123,6 +132,7 @@ public:
             else if (*p >= 'A' && *p <= 'Z') m_stem[n++] = char(*p + ('a' - 'A'));
         m_stem[n] = '\0';
         m_file = 0;
+        m_file_preset = 0;
         m_action = BRC_ACTION_REST;
         m_save_err = 0;
         m_last_id = kNoKnob;
@@ -179,12 +189,17 @@ public:
         const bool after_burst = t != 0 && m_burst_seen && t - m_burst_us < kUserQuietUs;
         m_preset_us = t;
         m_preset_seen = true;
-        if (idx < m_host.bases) { m_host.load_base(idx); return; }
+        if (idx < m_host.bases) { m_file_preset = 0; m_host.load_base(idx); return; }
         const int file = idx - m_host.bases;
-        if (file >= BRC_USER_FILES || after_burst) return;
+        if (file >= BRC_USER_FILES) return;
+        m_file_preset = uint8_t(file + 1);               // the index, loaded or not
+        if (after_burst) return;
         load(file);
     }
-    uint8_t preset_index() const { return m_host.base_index(); }
+    // The preset loaded last: a file's, else the unit's own (Brachetti: the family).
+    uint8_t preset_index() const {
+        return m_file_preset ? uint8_t(m_host.bases + m_file_preset - 1) : m_host.base_index();
+    }
     const char* preset_name(uint8_t idx) const {
         if (idx < m_host.bases) return m_host.base_name(idx);
         const int file = idx - m_host.bases;
@@ -580,6 +595,7 @@ private:
     char     m_stem[UNIT_NAME_LEN + 1] = {};
     Entry    m_entry[BRC_USER_FILES] = {};
     uint8_t  m_file = 0;
+    uint8_t  m_file_preset = 0;                    // the file preset loaded last, 1-based; 0: none
     uint8_t  m_action = 0;                         //  object in .bss, with its 4 KB buffer)
     int      m_save_err = 0;
     char     m_action_text[kUserLabelLen + 3] = {};

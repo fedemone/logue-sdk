@@ -49,7 +49,9 @@ README.md has the engines, the knobs, the voicing and the credits.
   `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
   Program, then each knob in slot order.  A knob you add is saved and loaded
   with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  `user_files_check.sh` must pass; the sound
+  instrument's value stays).  The preset index is the preset loaded last,
+  a file's too (the drumlogue's preset menu reads it back: found on
+  hardware).  `user_files_check.sh` must pass; the sound
   tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Nothing shared between units** (`kPresetNames`, `s_wire_lines` at
   namespace scope, `static`), **no user-defined constructors**, **per-sample
@@ -95,7 +97,7 @@ README.md has the engines, the knobs, the voicing and the credits.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 37316 · .rodata 3040 · .data.rel.ro 108 · .data 40 · .bss 77536).
+  (shipped: .text 37368 · .rodata 3040 · .data.rel.ro 108 · .data 40 · .bss 77552).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 1072.1 ARM instructions per rendered frame).
 - Knobs: `../../tools/brachetti_equiv/knob_liveness.py cordiera`.
