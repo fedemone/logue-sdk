@@ -618,6 +618,137 @@ For scale, at the same measure: Rings at SympStrQ is about 48,000 at
 polyphony 4 as it ships (`-Os`) and 21,000 at `-O3`; NeonLabirinto went from
 29,000–31,000 to 6,800–8,500.
 
+### CPU, second pass: float_math.h and NEON on the A7
+
+The bench now carries its own CPU harness. `bench/cpu_bench.cpp` plays a fixed
+0.5 s drum bus (kick, snare, hats, a pad, a kick on SC L/R) through the real
+`MasterFX::Process()` in 64-frame renders; `bench/arm_cpu.sh` cross-builds it
+with the SDK's flags for this unit (`-O3`, LTO, `-ffast-math`, NEON-VFPv4),
+counts every instruction the renders execute under `qemu-arm`, and subtracts a
+run without the renders. It prints two figures per render: ARM instructions,
+and **~A7**, the same count weighted for the Cortex-A7, whose NEON unit is 64
+bits wide — a Q-register operation issues in two cycles, VDIV/VSQRT in 14.
+There is no pipeline model in it (no latencies, no dual issue, no cache), so
+compare builds with each other, not with the clock. `--profile` attributes the
+cost to source functions through the DWARF line table, and `--keep DIR` keeps
+each scenario's output for `bench/null_test.py`, which nulls two builds
+against each other.
+
+| Scenario | instr before | instr now | ~A7 before | ~A7 now | |
+|----------|------:|------:|------:|------:|------:|
+| Standard, DRIVE 0 (factory default) | 7,346 | 5,250 | 8,725 | 6,565 | −25% |
+| Standard, DRIVE 23 | 14,178 | 9,814 | 17,029 | 12,409 | −27% |
+| Standard, DRIVE 67 + BASS/TREBLE/PRESENCE | 21,556 | 11,782 | 24,408 | 14,458 | −41% |
+| Standard, DRIVE 0 + BASS/TREBLE/PRESENCE | 15,828 | 7,219 | 17,208 | 8,615 | −50% |
+| Standard, RMS detection | 7,470 | 5,843 | 9,681 | 7,398 | −24% |
+| Standard, Blend from the SC input | 7,833 | 6,114 | 10,044 | 7,845 | −22% |
+| Multiband, DRIVE 0 | 18,392 | 12,693 | 23,531 | 17,609 | −25% |
+| Multiband, DRIVE 23 | 34,504 | 25,948 | 41,484 | 32,208 | −22% |
+| Multiband, DRIVE 67 + EQ, band knobs off centre | 42,986 | 27,918 | 49,966 | 34,258 | −31% |
+| Multiband, keyed from the SC input | 23,208 | 15,861 | 28,347 | 21,049 | −26% |
+
+(The instruction counts come from a different harness than the table above, so
+read them as before/after pairs.)
+
+**What float_math.h could and could not do.** Its scalar approximations
+(`fasterlog2`, `fasterpowf`, `fastercosfullf`, …) have no work left to do at
+audio rate: everything per sample already runs in NEON. Its NEON functions
+were the ones in use — `neon_log2q_f32` (exponent field plus a minimax cubic,
+0.005 dB, 10 Q operations) and `neon_expq_f32` ((1 + x/1024)^1024, 11 Q
+operations). An exponent-field exp2 with a cubic or quartic costs the same 10–11
+operations, so swapping either function would change the sound (the exp is
+0.05 dB off at 30 dB of reduction; a polynomial would be 0.001 dB) for no
+saving, and they stay. Where float_math.h did help:
+
+- The RMS/Blend detector's `sqrtf` per sample became `neon_sqrtq_f32` over
+  four samples (one Newton step, 2e-5 low: 0.0002 dB), and the level matcher's
+  two `sqrtf(in/out)` — a VDIV and a VSQRT, 14 cycles each, per block — became
+  reciprocal and reciprocal-square-root estimates with two Newton steps each,
+  good to a couple of float ulps.
+- Its NEON helpers were not always inlined (`bl` calls in the hot loop); they
+  are now `always_inline`.
+- `flush_denormal_neon()`, `_neon_q()` and `_neon_d()`: ARMv7's NEON flushes
+  subnormals to zero whatever FPSCR says, so on the drumlogue a state that
+  NEON computed can never hold one, and the flush — on the VFP a compare and a
+  flags transfer (VMRS) per state — is skipped. The x86 bench keeps the test,
+  and lets NaN through it as the hardware does, so the watchdog bench (R2)
+  still sees a poisoned state. State the scalar VFP computes keeps
+  `flush_denormal()`: the VFP does not flush by itself.
+
+**What the NEON rewrite did.** Most of the cost was not arithmetic but its
+plumbing: scalar recursions that stored a vector to memory and ran four
+dependent steps, float compares steering branches (each one a VMRS), and
+register spills.
+
+- The sidechain HPF is a block-form biquad: four outputs at once from the
+  impulse response and the two states, instead of four dependent scalar steps.
+- The envelope follower and Standard's gain smoother run their per-sample
+  recursion in a NEON register with selects instead of branches; the RMS mean
+  square and the DC blockers use a recursive-doubling one-pole prefix, four
+  steps in five vector operations, with the DC poles' powers folded to
+  constants.
+- BASS, TREBLE and PRESENCE run as one tone stack with both channels in the
+  lanes of one register: three biquads instead of six, coefficients held in
+  NEON registers and used by lane (as plain floats each multiply-by-scalar went
+  core register → NEON lane, which stalls the A7), and the shelves are
+  redesigned only when a knob has actually moved — a revision count, one
+  integer compare per block.
+- Multiband's crossover keeps two coefficient vectors and one [a1 a2] pair per
+  split instead of five vectors per stage: a Butterworth low-pass and
+  high-pass share their poles, and each has b2 = b0 exactly. The all-pass runs
+  from its [a1 a2] alone (its b0 = a2, b1 = a1, b2 = 1 exactly). The arithmetic
+  is the old one operation for operation.
+- Multiband's phases — split, per-band gain, drive, sum — hand the block on
+  through small buffers in memory. As register arrays, all four samples' bands
+  stayed live from one phase into the next, past the 16 Q registers, and about
+  a third of every block was the compiler spilling and reloading them.
+- Settings that steer every block (the external key, whether DRIVE reaches the
+  tube, Multiband's DRIVE and crossover changes) are read once per render or
+  checked as integers and bools rather than float compares. The SC input is
+  guarded only when DETECT reads it, and the sidechain HPF runs only where its
+  output is used (not for Multiband's own band detectors or the Distressor's
+  stereo link); one that sat out restarts from a cleared delay line.
+
+**What it does to the sound.** Measured on the ARM build against the build
+before this pass, over the same drum bus (`bench/null_test.py`):
+
+| Scenario | null | level |
+|----------|-----:|------:|
+| Multiband, DRIVE 0 and DRIVE 23 | bit-identical | 0 |
+| Multiband, DRIVE 67 + EQ | −88 dB | 0.000 dB |
+| Standard (every scenario), keyed Multiband | −69 to −75 dB | −0.001 to −0.002 dB |
+
+For scale, the build before this pass nulls against *its own* host build at
+−57 to −76 dB in Standard (−96 dB in plain Multiband): those residues are the
+rounding of `-ffast-math`, which fuses some multiply-adds on the A7 and not on
+x86, and this pass sits inside them. On the host build, where nothing is
+fused, the rest is bit-identical to the old code except four places: the
+sidechain HPF, the tone stack (whose coefficients are bit-identical on the
+unit's build), the RMS square root (−104 dB) and the level matcher's ratio
+(−102 dB). The HPF rounds differently from the old direct form but no worse:
+−77 dB against a double-precision reference at 20 Hz, where the old one was
+−76 dB.
+
+That rounding shows in exactly one bench table, H1 (release after a 200 ms
+steady sine): the 10 ms hold re-arms only when a peak sample is strictly above
+the stored envelope, and once the envelope has settled on a steady tone that
+comes down to the last bit of the HPF's output. So the moment the release
+starts moves by up to the hold time either way: the first 100 ms window at
+RELEASE 10 reads 2.7 dB before and 3.5 dB after on the host (2.8 and 3.1 on
+the ARM build, where the old code already disagreed with its own host build).
+Putting the old HPF back into the new code restores the table exactly. On
+program material the effect is the −70 dB residue above.  Every other bench
+number is unchanged to its printed precision, bar residues already 126 dB
+or more down.
+
+What is left on the table: Multiband evaluates log2 and exp per sample on
+[low mid high −], so a quarter of that work is a lane nobody reads (packing
+three bands × four samples into three vectors would save it, for some
+shuffling); the dynamics loop still reloads its constants under register
+pressure; and `neon_expq_f32` is a chain of ten dependent multiplies, whose
+latency on the in-order A7 the ~A7 figure does not see — a shorter-chained
+exp2 is the first thing to try on the hardware.
+
 ---
 
 ## Parameter String Display
@@ -654,9 +785,10 @@ polyphony 4 as it ships (`-Os`) and 21,000 at `-O3`; NeonLabirinto went from
 | Distortion types not level-matched | Sine ran +3.9 dB hot, SubOct 2 dB quiet, at DRIVE=0 | Sine scaled by 2/π, SubOct mix renormalised — every shaper now has unity small-signal gain |
 | DRIVE=1 did nothing; DRIVE=2 stepped ~2 dB | Gate `drive_ > 0.01f`, plus the Overlord EQ never ran below DRIVE=2 | DRIVE=0 takes the EQ-only path; the tube blend fades in over the bottom tenth of the knob |
 | DRIVE was a dead knob on the factory default | Distressor bypasses its shaper at DstrDist=None (the init value) and the broadband tube was gated off for every non-Standard mode, so DRIVE 0→100 changed nothing at all in the mode most users reach for | Distressor falls through to the Overlord tube when DstrDist is None, matching Standard row for row (bench section G8) |
-| Denormals stalled the audio thread on silence | Every decaying IIR parks its delay line in the subnormal range and stays there. Multiband holds 64 crossover states alone, and measured **44× more CPU to process silence than signal** — clicks between drum hits, and an overrun on a loaded machine | `flush_denormal` / `flush_denormal_q` at each state store; the ratio is now 1.0× (bench section G9) |
+| Denormals stalled the audio thread on silence | Every decaying IIR parks its delay line in the subnormal range and stays there. Multiband holds 64 crossover states alone, and measured **44× more CPU to process silence than signal** — clicks between drum hits, and an overrun on a loaded machine | `flush_denormal` / `flush_denormal_q` at each state store; the ratio is now 1.0× (bench section G9). State that NEON computes needs none on the unit — ARMv7's NEON flushes subnormals itself — so it uses `flush_denormal_neon*`, which test only on the host |
 | Shelving filter left a stale delay line when flat | `fabsf(gain_db) < 0.01f` returned early without updating state, so moving BASS/TREBLE/PRESENCE back off flat resumed the filter from however long ago it was last active — a click | Clear the state on bypass. At 0 dB the shelf's b coefficients equal its a coefficients, so the identity filter's steady state really is zero — resuming is continuous |
-| Presence shelf ran at two frequencies | 5 kHz in the EQ-only path, 5.5 kHz in the drive path, sharing one biquad state, so crossing between them recomputed coefficients under a live delay line | One `OVERLORD_PRESENCE_HZ` for both |
+| Presence shelf ran at two frequencies | 5 kHz in the EQ-only path, 5.5 kHz in the drive path, sharing one biquad state, so crossing between them recomputed coefficients under a live delay line | One `TONE_PRESENCE_HZ` for both |
+| BASS, TREBLE and PRESENCE 49 and 51 did nothing at DRIVE 0 | The EQ-only path bypassed the whole stack while all three knobs sat within 0.01 of centre, so the first click either side of 50 (±0.24 dB) was dead until DRIVE came up; the drive path never had the gate | The stack bypasses only shelves that are flat (under 0.01 dB), the test each shelf always applied |
 | `multiband_init` never cleared its filter state | Crossover, envelope, gain, tube-bias and DC-blocker state survived a Reset — they were only ever zeroed by landing in `.bss` at load, so nothing could clear them afterwards | Zero all of it in `multiband_init` |
 | `Reset()` wiped the parameters it had just set | `multiband_init` ran *after* the per-band `setParameter` calls, so every band came back on its hardcoded defaults rather than the header's | Clear DSP state first, then apply defaults |
 | Wavefolder makeup scaled the saturated ceiling | Every shaper saturates at ±1, so a `1/sqrt(g)` makeup scaled the ceiling with it: peak fell to 0.224 at DRIVE=100 while the harmonic saturators reached 1.000. Driving harder made those five modes **quieter** — on a drum bus Sine sat 15.3 dB below DstrDist=Off | Apply the drive once and don't compensate. Worst-case spread across the nine types drops from 16.1 dB to 4.7 dB (bench G4b) |

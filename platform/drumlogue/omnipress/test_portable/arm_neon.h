@@ -198,6 +198,38 @@ NSHIM float32x2_t vbsl_f32(uint32x2_t m, float32x2_t a, float32x2_t b){
     return vreinterpret_f32_u32((m & vreinterpret_u32_f32(a)) | (~m & vreinterpret_u32_f32(b)));
 }
 
+/* ---- lane-indexed multiply / extract (block-form filters, filters.h) ----
+ * The lane and the extract count are immediates on the hardware, so these
+ * are macros, as in GCC's arm_neon.h. */
+NSHIM float32x2_t vld1_f32(const float* p){ float32x2_t r; memcpy(&r,p,8); return r; }
+NSHIM void        vst1_f32(float* p, float32x2_t v){ memcpy(p,&v,8); }
+#define vmulq_lane_f32(a, v, l)    ((a) * vdupq_n_f32((v)[(l)]))
+#define vmlaq_lane_f32(a, b, v, l) ((a) + (b) * vdupq_n_f32((v)[(l)]))
+#define vmlsq_lane_f32(a, b, v, l) ((a) - (b) * vdupq_n_f32((v)[(l)]))
+#define vmul_lane_f32(a, v, l)     ((a) * vdup_n_f32((v)[(l)]))
+#define vmla_lane_f32(a, b, v, l)  ((a) + (b) * vdup_n_f32((v)[(l)]))
+#define vmls_lane_f32(a, b, v, l)  ((a) - (b) * vdup_n_f32((v)[(l)]))
+/* VEXT: lanes n.. of a, then lanes 0.. of b */
+#define vextq_f32(a, b, n) (__extension__({                                  \
+    float32x4_t ea_ = (a), eb_ = (b), er_;                                   \
+    for (int ei_ = 0; ei_ < 4; ++ei_)                                        \
+        er_[ei_] = (ei_ + (n) < 4) ? ea_[ei_ + (n)] : eb_[ei_ + (n) - 4];     \
+    er_; }))
+#define vext_f32(a, b, n) (__extension__({                                   \
+    float32x2_t ea_ = (a), eb_ = (b), er_;                                   \
+    for (int ei_ = 0; ei_ < 2; ++ei_)                                        \
+        er_[ei_] = (ei_ + (n) < 2) ? ea_[ei_ + (n)] : eb_[ei_ + (n) - 2];     \
+    er_; }))
+NSHIM uint32x2_t vadd_u32(uint32x2_t a, uint32x2_t b){ return a + b; }
+#define vdup_lane_u32(v, i) ((uint32x2_t){(v)[(i)], (v)[(i)]})
+typedef struct { uint32x2_t val[2]; } uint32x2x2_t;
+NSHIM uint32x2x2_t vtrn_u32(uint32x2_t a, uint32x2_t b){
+    uint32x2x2_t r; r.val[0] = (uint32x2_t){a[0], b[0]}; r.val[1] = (uint32x2_t){a[1], b[1]}; return r; }
+NSHIM uint32x2_t vtst_u32(uint32x2_t a, uint32x2_t b){
+    return (uint32x2_t){(a[0] & b[0]) ? 0xFFFFFFFFu : 0u, (a[1] & b[1]) ? 0xFFFFFFFFu : 0u};
+}
+NSHIM uint32x2_t vbsl_u32(uint32x2_t m, uint32x2_t a, uint32x2_t b){ return (m & a) | (~m & b); }
+
 /* ---- compare (result: all-ones / all-zeros lanes) ---- */
 NSHIM uint32x4_t vcgtq_f32(float32x4_t a, float32x4_t b){
     uint32x4_t r; for (int i=0;i<4;++i) r[i] = a[i] >  b[i] ? 0xFFFFFFFFu : 0u; return r;

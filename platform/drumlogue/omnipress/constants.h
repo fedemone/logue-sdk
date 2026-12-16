@@ -193,6 +193,8 @@ constexpr float ENV_ATTACK_DEFAULT_MS = 10.0f;
 constexpr float ENV_RELEASE_DEFAULT_MS = 100.0f;
 constexpr float ENV_HOLD_MS = 10.0f;                // Peak hold time
 constexpr float ENV_RMS_WINDOW_MS = 50.0f;          // RMS window size
+constexpr float ENV_BLEND_PEAK = 0.7f;              // Blend detection: peak and RMS
+constexpr float ENV_BLEND_RMS  = 0.3f;              // ...in the SSL proportion
 
 // Level-detector ballistics for Standard and Distressor.  The detector only
 // finds the level -- near-instant attack, then the 10 ms hold and a 10 ms
@@ -415,6 +417,21 @@ constexpr float MB_EXCITE_HPF_RATIO  = 0.5f;
 // The mid band's triode voicing (stage 2's positive and negative shape).
 constexpr float MB_TUBE_SHAPE_POS   = 5.5f;
 constexpr float MB_TUBE_SHAPE_NEG   = 1.8f;
+
+// ----------------------------------------------------------------------------
+// The Overlord tone stack: BASS, TREBLE and PRESENCE (filters.h, tone_stack_t)
+// ----------------------------------------------------------------------------
+constexpr float TONE_BASS_HZ      = 100.0f;    // low shelf
+constexpr float TONE_TREBLE_HZ    = 10000.0f;  // high shelf
+// The presence shelf must sit at one frequency for both entry points.  The
+// EQ-only path used 5 kHz and the drive path 5.5 kHz while sharing one biquad
+// state, so every crossing between them (DRIVE stepping off or onto zero, or a
+// COMP MODE change) recomputed the coefficients under a live delay line and
+// landed as a click.
+constexpr float TONE_PRESENCE_HZ  = 5000.0f;   // high shelf
+constexpr float TONE_RANGE_DB     = 12.0f;     // each knob: -12 dB at 0, flat at 50, +12 dB at 100
+constexpr int   TONE_KNOB_FLAT    = 50;
+constexpr float TONE_FLAT_DB      = 0.01f;     // closer to flat than this: bypassed
 
 // ============================================================================
 // NEON Vector Constants

@@ -17,13 +17,6 @@
 #include <cmath>
 #include "drive_slam.h"
 
-// The presence shelf must sit at one frequency for both entry points. The
-// EQ-only path used 5 kHz and the drive path 5.5 kHz while sharing one biquad
-// state, so every crossing between them (DRIVE stepping off or onto zero, or a
-// COMP MODE change) recomputed the coefficients under a live delay line and
-// landed as a click.
-#define OVERLORD_PRESENCE_HZ 5000.0f
-
 // Stage 2's operating point and its negative-side shape.  Named because
 // overlord_clear_state() needs the triode's idle output, not only the
 // processing loop.
@@ -36,13 +29,12 @@
 // copy shared by both beats two that can drift apart.
 
 typedef struct {
-    // EQ Filter States (Separate per channel to eliminate crosstalk)
-    biquad_state_t bass_boost_l;
-    biquad_state_t treble_boost_l;
-    biquad_state_t presence_l;
-    biquad_state_t bass_boost_r;
-    biquad_state_t treble_boost_r;
-    biquad_state_t presence_r;
+    // BASS / TREBLE / PRESENCE, both channels in one stack (filters.h)
+    tone_stack_t tone;
+    int32_t tone_knob[SHELF_COUNT];      // as the panel set them, 0..100 (setParameter)
+    int32_t tone_designed[SHELF_COUNT];  // what the stack's coefficients are for (audio thread)
+    uint32_t tone_rev;                   // bumped with every knob write (setParameter)
+    uint32_t tone_rev_seen;              // the write the audio thread last looked at
 
     // Vectorized DC Blocker States
     dc_blocker_state_t dc_l;
@@ -60,23 +52,63 @@ typedef struct {
     // Parameters
     float drive;          // 0.0 to 1.0
     float slam_gain;      // extra preamp push above the slam knee (1.0 = off)
-    float bass;           // 0.0 to 1.0
-    float treble;         // 0.0 to 1.0
     float blend;          // 0.0 to 1.0
-    float presence;       // 0.0 to 1.0
 } overlord_t;
+
+/**
+ * BASS, TREBLE or PRESENCE (0..100, 50 = flat), from setParameter.  Only the
+ * knob is stored here; overlord_refresh_tone() redesigns the shelf on the
+ * audio thread, so a knob turn can never land half a set of coefficients
+ * under a running filter.  The check there is one integer compare per block:
+ * the shelves used to compare float frequencies and gains every block, and on
+ * the A7 each float compare that steers a branch is a flags transfer (VMRS).
+ */
+fast_inline void overlord_set_tone(overlord_t* ov, int shelf, int32_t knob) {
+    if (shelf >= 0 && shelf < SHELF_COUNT) {
+        ov->tone_knob[shelf] = knob;
+        ++ov->tone_rev;
+    }
+}
+
+static inline void overlord_design_shelf(overlord_t* ov, int k, int32_t knob, float sample_rate) {
+    // The gain laws and the float steps the old per-block code used, so the
+    // coefficients come out as they did: -12..+12 dB, flat at 50.
+    const float pos = knob * 0.01f;
+    switch (k) {
+        case SHELF_BASS:
+            tone_stack_design(&ov->tone, k, TONE_BASS_HZ, -TONE_RANGE_DB + pos * (2.0f * TONE_RANGE_DB),
+                              true, sample_rate);
+            break;
+        case SHELF_TREBLE:
+            tone_stack_design(&ov->tone, k, TONE_TREBLE_HZ, -TONE_RANGE_DB + pos * (2.0f * TONE_RANGE_DB),
+                              false, sample_rate);
+            break;
+        default:
+            tone_stack_design(&ov->tone, k, TONE_PRESENCE_HZ, (pos - 0.5f) * (2.0f * TONE_RANGE_DB),
+                              false, sample_rate);
+            break;
+    }
+}
+
+/** Redesign any shelf whose knob moved since its coefficients were made. */
+fast_inline void overlord_refresh_tone(overlord_t* ov, float sample_rate) {
+    if (ov->tone_rev == ov->tone_rev_seen) return;
+    ov->tone_rev_seen = ov->tone_rev;
+    for (int k = 0; k < SHELF_COUNT; ++k) {
+        const int32_t knob = ov->tone_knob[k];
+        if (knob != ov->tone_designed[k]) {
+            overlord_design_shelf(ov, k, knob, sample_rate);
+            ov->tone_designed[k] = knob;
+        }
+    }
+}
 
 /**
  * Return the tone stack, DC blockers and grid-bias trackers to silence,
  * keeping the EQ settings, drive and the cached shelf coefficients.
  */
 fast_inline void overlord_clear_state(overlord_t* ov) {
-    biquad_clear_state(&ov->bass_boost_l);
-    biquad_clear_state(&ov->treble_boost_l);
-    biquad_clear_state(&ov->presence_l);
-    biquad_clear_state(&ov->bass_boost_r);
-    biquad_clear_state(&ov->treble_boost_r);
-    biquad_clear_state(&ov->presence_r);
+    tone_stack_clear(&ov->tone);
 
     // Start the DC blockers where they settle with no signal.  The triode
     // idles at OVERLORD_STAGE2_BIAS, so its output carries a constant of
@@ -102,17 +134,13 @@ fast_inline void overlord_clear_state(overlord_t* ov) {
 fast_inline void overlord_init(overlord_t* ov, float sample_rate) {
     ov->drive = 0.0f;
     ov->slam_gain = 1.0f;
-    ov->bass = 0.5f;
-    ov->treble = 0.5f;
     ov->blend = 0.0f;   // matches drive = 0 under the fade-in law in overlord_set_drive
-    ov->presence = 0.5f;
 
-    biquad_init_state(&ov->bass_boost_l);
-    biquad_init_state(&ov->treble_boost_l);
-    biquad_init_state(&ov->presence_l);
-    biquad_init_state(&ov->bass_boost_r);
-    biquad_init_state(&ov->treble_boost_r);
-    biquad_init_state(&ov->presence_r);
+    // Every shelf flat, and its coefficients designed for flat
+    tone_stack_init(&ov->tone);
+    for (int k = 0; k < SHELF_COUNT; ++k)
+        ov->tone_knob[k] = ov->tone_designed[k] = TONE_KNOB_FLAT;
+    ov->tone_rev_seen = ov->tone_rev;
 
     level_match_init(&ov->level, sample_rate);
     overlord_clear_state(ov);
@@ -141,54 +169,23 @@ fast_inline void overlord_set_drive(overlord_t* ov, float drive_percent, float s
 }
 
 
-// Baxandall bass/treble EQ: low shelf into high shelf in series
-fast_inline float32x4_t baxandall_eq(float32x4_t in,
-                                     biquad_state_t* bass_state,
-                                     biquad_state_t* treble_state,
-                                     float bass,
-                                     float treble,
-                                     float sample_rate) {
-    float bass_gain = -12.0f + bass * 24.0f;    // -12 to +12 dB
-    float treble_gain = -12.0f + treble * 24.0f;
-
-    // Low shelf at 100 Hz — bass cut/boost
-    float32x4_t bass_shelf = low_shelf_filter(in, bass_state, 100.0f, bass_gain, 1.0f, sample_rate);
-
-    // High shelf at 10 kHz — treble cut/boost (fed from bass shelf output)
-    float32x4_t treble_shelf = high_shelf_filter(bass_shelf, treble_state, 10000.0f, treble_gain, 0.0f, sample_rate);
-
-    return treble_shelf;
-}
-
-// EQ-only path (no tube saturation) — for use in distressor mode
-// Applies bass/treble Baxandall EQ and presence shelf without adding drive distortion
+// EQ-only path (no tube saturation): BASS, TREBLE and PRESENCE.  Standard and
+// Multiband with DRIVE at 0, Multiband always, the Distressor's own shapers.
+//
+// This used to bypass whenever all three knobs sat within 0.01 of centre --
+// 49 and 51 included -- so the first click either side of 50 on BASS, TREBLE
+// or PRESENCE did nothing until DRIVE came up (the tube path never had that
+// gate).  It now bypasses only when every shelf is flat, the same test the
+// shelves themselves always applied.
 fast_inline float32x4x2_t overlord_apply_eq(overlord_t* ov,
                                              float32x4_t in_l,
                                              float32x4_t in_r,
                                              float sample_rate) {
-    float active_threshold = 0.01f;
-    if (fabsf(ov->bass - 0.5f) < active_threshold &&
-        fabsf(ov->treble - 0.5f) < active_threshold &&
-        fabsf(ov->presence - 0.5f) < active_threshold) {
-        float32x4x2_t bypass;
-        bypass.val[0] = in_l;
-        bypass.val[1] = in_r;
-        return bypass;
-    }
-
-    float32x4_t eq_l = baxandall_eq(in_l, &ov->bass_boost_l, &ov->treble_boost_l, ov->bass, ov->treble, sample_rate);
-    float32x4_t eq_r = baxandall_eq(in_r, &ov->bass_boost_r, &ov->treble_boost_r, ov->bass, ov->treble, sample_rate);
-
-    // presence=0.5 → flat (0 dB), 0.0 → −12 dB, 1.0 → +12 dB
-    float presence_gain = (ov->presence - 0.5f) * 24.0f;
-    float32x4_t out_l = high_shelf_filter(eq_l, &ov->presence_l, OVERLORD_PRESENCE_HZ,
-                                           presence_gain, 1.0f, sample_rate);
-    float32x4_t out_r = high_shelf_filter(eq_r, &ov->presence_r, OVERLORD_PRESENCE_HZ,
-                                           presence_gain, 1.0f, sample_rate);
-
+    overlord_refresh_tone(ov, sample_rate);
+    tone_stack_process(&ov->tone, &in_l, &in_r);
     float32x4x2_t out;
-    out.val[0] = out_l;
-    out.val[1] = out_r;
+    out.val[0] = in_l;
+    out.val[1] = in_r;
     return out;
 }
 
@@ -257,14 +254,9 @@ fast_inline float32x4_t stage2_pirkle_triode(float32x4_t v_gk, float shape_pos, 
  * @return float32x4x2_t
  */
 
-// Main Processing Entry Point
+// Main Processing Entry Point.  Only reached with DRIVE above 0 (a bypass
+// for DRIVE under 0.5% that sat here could therefore never fire).
 fast_inline float32x4x2_t overlord_process(overlord_t* ov, float32x4_t in_l, float32x4_t in_r, float sample_rate) {
-    // Standard bypass safety evaluation
-    if (ov->drive < 0.005f && fabsf(ov->bass - 0.5f) < 0.005f && fabsf(ov->treble - 0.5f) < 0.005f) {
-        float32x4x2_t bypass = { {in_l, in_r} };
-        return bypass;
-    }
-
     float32x4_t dry_l = in_l;
     float32x4_t dry_r = in_r;
 
@@ -339,15 +331,13 @@ fast_inline float32x4x2_t overlord_process(overlord_t* ov, float32x4_t in_l, flo
     float32x4_t mix_l = vaddq_f32(vmulq_f32(dry_l, dry_gain), vmulq_f32(wet_l, wet_gain));
     float32x4_t mix_r = vaddq_f32(vmulq_f32(dry_r, dry_gain), vmulq_f32(wet_r, wet_gain));
 
-    // Run the blended signal into the tone stack filters
-    float32x4_t eq_l = baxandall_eq(mix_l, &ov->bass_boost_l, &ov->treble_boost_l, ov->bass, ov->treble, sample_rate);
-    float32x4_t eq_r = baxandall_eq(mix_r, &ov->bass_boost_r, &ov->treble_boost_r, ov->bass, ov->treble, sample_rate);
-
-    float presence_gain = (ov->presence - 0.5f) * 24.0f;
+    // Run the blended signal into the tone stack
+    overlord_refresh_tone(ov, sample_rate);
+    tone_stack_process(&ov->tone, &mix_l, &mix_r);
 
     float32x4x2_t out;
-    out.val[0] = high_shelf_filter(eq_l, &ov->presence_l, OVERLORD_PRESENCE_HZ, presence_gain, 1.0f, sample_rate);
-    out.val[1] = high_shelf_filter(eq_r, &ov->presence_r, OVERLORD_PRESENCE_HZ, presence_gain, 1.0f, sample_rate);
+    out.val[0] = mix_l;
+    out.val[1] = mix_r;
 
     return out;
 }

@@ -1428,7 +1428,7 @@ inline float32x4_t fast_div_neon(float32x4_t num, float32x4_t den) {
  * NEON vector (10 squarings) instead of 4 scalar e_expff calls + spill/reload.
  * Bit-identical to the previous per-lane implementation (1/1024 is exact).
  */
-static inline float32x4_t neon_expq_f32(float32x4_t x) {
+static inline __attribute__((always_inline)) float32x4_t neon_expq_f32(float32x4_t x) {
   x = vaddq_f32(vdupq_n_f32(1.0f), vmulq_n_f32(x, 1.0f / 1024.0f));
   x = vmulq_f32(x, x); x = vmulq_f32(x, x); x = vmulq_f32(x, x);
   x = vmulq_f32(x, x); x = vmulq_f32(x, x); x = vmulq_f32(x, x);
@@ -1446,7 +1446,7 @@ static inline float32x4_t neon_expq_f32(float32x4_t x) {
  * to 0.52 dB, and a 2nd-order refinement to 0.17 dB — both large enough to shift
  * a compressor threshold audibly.
  */
-static inline float32x4_t neon_log2q_f32(float32x4_t x) {
+static inline __attribute__((always_inline)) float32x4_t neon_log2q_f32(float32x4_t x) {
   const uint32x4_t u = vreinterpretq_u32_f32(x);
 
   float32x4_t exp_f = vcvtq_f32_u32(
@@ -1465,7 +1465,7 @@ static inline float32x4_t neon_log2q_f32(float32x4_t x) {
  * ARMv7-compatible vectorized sqrt(x) for 4 floats using NEON rsqrte + N-R.
  * Replacement for vsqrtq_f32 which is ARMv8/AArch64 only.
  */
-static inline float32x4_t neon_sqrtq_f32(float32x4_t x) {
+static inline __attribute__((always_inline)) float32x4_t neon_sqrtq_f32(float32x4_t x) {
   /* Guard against x=0 to avoid 1/sqrt(0)=inf */
   float32x4_t safe_x = vmaxq_f32(x, vdupq_n_f32(1e-30f));
   float32x4_t inv_sqrt = vrsqrteq_f32(safe_x);
@@ -1495,11 +1495,56 @@ static inline float flush_denormal(float x) {
   return (fabsf(x) < DENORMAL_FLOOR) ? 0.0f : x;
 }
 
-static inline float32x4_t flush_denormal_q(float32x4_t x) {
+static inline __attribute__((always_inline)) float32x4_t flush_denormal_q(float32x4_t x) {
   /* Branchless: keep the bits where |x| >= floor, zero them where it is not. */
   return vreinterpretq_f32_u32(
       vandq_u32(vreinterpretq_u32_f32(x),
                 vcgeq_f32(vabsq_f32(x), vdupq_n_f32(DENORMAL_FLOOR))));
+}
+
+/**
+ * flush_denormal() for state that NEON arithmetic computed.  ARMv7's NEON
+ * (Advanced SIMD) flushes subnormal inputs and results to zero whatever FPSCR
+ * says, so on the drumlogue such a state can never hold one, and the test is
+ * wasted work -- on the scalar VFP a compare that steers a select costs a
+ * flags transfer (VMRS) and the wait for it.  The x86 host bench has no such
+ * flush and keeps the test (test_levels G9).
+ *
+ * The host test zeroes only what is below the floor, so a NaN passes through
+ * as it does on the hardware (and through flush_denormal()), and the watchdog
+ * in MasterFX::Process() still sees it.  flush_denormal_q() keeps only what
+ * is at or above the floor, which zeroes a NaN: test_levels R2 then reads a
+ * state the device would have reset as one that healed itself.
+ */
+#if !defined(__arm__)
+static inline __attribute__((always_inline)) float32x4_t flush_denormal_host_q(float32x4_t x) {
+  const uint32x4_t tiny = vcltq_f32(vabsq_f32(x), vdupq_n_f32(DENORMAL_FLOOR));
+  return vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x), veorq_u32(tiny, vdupq_n_u32(~0u))));
+}
+#endif
+
+static inline __attribute__((always_inline)) float flush_denormal_neon(float x) {
+#if defined(__arm__)
+  return x;
+#else
+  return flush_denormal(x);
+#endif
+}
+
+static inline __attribute__((always_inline)) float32x4_t flush_denormal_neon_q(float32x4_t x) {
+#if defined(__arm__)
+  return x;
+#else
+  return flush_denormal_host_q(x);
+#endif
+}
+
+static inline __attribute__((always_inline)) float32x2_t flush_denormal_neon_d(float32x2_t x) {
+#if defined(__arm__)
+  return x;
+#else
+  return vget_low_f32(flush_denormal_host_q(vcombine_f32(x, x)));
+#endif
 }
 
 /**
@@ -1536,7 +1581,7 @@ static inline float ballistics_coeff(float ms, float sample_rate) {
 }
 
 /** All-ones in every lane that holds an infinity or a NaN, zero elsewhere. */
-static inline uint32x4_t nonfinite_mask_q(float32x4_t x) {
+static inline __attribute__((always_inline)) uint32x4_t nonfinite_mask_q(float32x4_t x) {
   const uint32x4_t exponent = vdupq_n_u32(0x7F800000u);
   return vceqq_u32(vandq_u32(vreinterpretq_u32_f32(x), exponent), exponent);
 }

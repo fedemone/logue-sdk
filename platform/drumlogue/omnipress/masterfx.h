@@ -115,6 +115,7 @@ public:
         sc_hpf_hz_ = SC_HPF_DEFAULT;
         gain_history_ = vdupq_n_f32(0.0f);
         sidechain_hpf_init(&sc_hpf_, sc_hpf_hz_, samplerate_);
+        sc_hpf_live_ = true;
         wavefolder_init(&wavefolder_);
         multiband_init(&multiband_, samplerate_);
         distressor_reset(&distressor_, samplerate_);
@@ -186,6 +187,13 @@ public:
         // together and tested once at the end -- see the watchdog below.
         uint32x4_t nonfinite = vdupq_n_u32(0);
 
+        // Settings that steer every block, read once per call: the loop
+        // stores to DSP state the compiler cannot prove apart from these
+        // members, so it would reload and retest them every block -- and
+        // drive_ > 0 is a float compare, a VMRS flags transfer on the A7.
+        const bool ext_sc = has_sidechain_ && use_external_sc_;
+        const bool tube_drive = tube_drive_active();
+
         // =================================================================
         // Process complete blocks of 4 samples
         // =================================================================
@@ -197,8 +205,15 @@ public:
                 float32x4x4_t interleaved = vld4q_f32(in_p);
                 main_l = sanitize_input(interleaved.val[0]);
                 main_r = sanitize_input(interleaved.val[1]);
-                sc_l   = sanitize_input(interleaved.val[2]);
-                sc_r   = sanitize_input(interleaved.val[3]);
+                // The key is read only when DETECT selects it, so it is
+                // guarded only then
+                if (ext_sc) {
+                    sc_l = sanitize_input(interleaved.val[2]);
+                    sc_r = sanitize_input(interleaved.val[3]);
+                } else {
+                    sc_l = main_l;
+                    sc_r = main_r;
+                }
                 in_p += 16;
             } else {
                 // 2-channel: [L0,R0, L1,R1, L2,R2, L3,R3] = 8 floats
@@ -215,7 +230,7 @@ public:
             float32x4_t dry_r = main_r;
 
             // Process 4 samples
-            float32x4x2_t processed = process_block(main_l, main_r, sc_l, sc_r);
+            float32x4x2_t processed = process_block(main_l, main_r, sc_l, sc_r, ext_sc, tube_drive);
             nonfinite = vorrq_u32(nonfinite,
                                   vorrq_u32(nonfinite_mask_q(processed.val[0]),
                                             nonfinite_mask_q(processed.val[1])));
@@ -262,7 +277,7 @@ public:
 
             float32x4x2_t processed = process_block(
                 vdupq_n_f32(main_l), vdupq_n_f32(main_r),
-                vdupq_n_f32(sc_l),   vdupq_n_f32(sc_r));
+                vdupq_n_f32(sc_l),   vdupq_n_f32(sc_r), ext_sc, tube_drive);
             nonfinite = vorrq_u32(nonfinite,
                                   vorrq_u32(nonfinite_mask_q(processed.val[0]),
                                             nonfinite_mask_q(processed.val[1])));
@@ -332,6 +347,14 @@ private:
                          vminq_f32(vdupq_n_f32(INPUT_CEILING), x));
     }
 
+    /** DRIVE reaches the Overlord tube: see "5. DRIVE / EQ" in process_block(). */
+    inline bool tube_drive_active() const {
+        return drive_ > 0.0f &&
+               (comp_mode_ == COMP_MODE_STANDARD ||
+                (comp_mode_ == COMP_MODE_DISTRESSOR &&
+                 distressor_.dist_mode == DIST_MODE_CLEAN));
+    }
+
     static inline float sanitize_input_s(float x) {
         if (is_nonfinite(x)) return 0.0f;
         return fmaxf(-INPUT_CEILING, fminf(INPUT_CEILING, x));
@@ -350,7 +373,8 @@ private:
                is_nonfinite(distressor_.distressor_env.env_state) ||
                level_match_is_nonfinite(&distressor_.level) ||
                level_match_is_nonfinite(&overlord_.level) ||
-               is_nonfinite(sc_hpf_.z1) || is_nonfinite(sc_hpf_.z2) ||
+               is_nonfinite(vget_lane_f32(sc_hpf_.z, 0)) ||
+               is_nonfinite(vget_lane_f32(sc_hpf_.z, 1)) ||
                is_nonfinite(slam_.env) ||
                multiband_state_is_nonfinite(&multiband_);
     }
@@ -366,6 +390,7 @@ private:
     inline void clear_dsp_state() {
         gain_history_ = vdupq_n_f32(0.0f);
         sidechain_hpf_clear(&sc_hpf_);
+        sc_hpf_live_ = true;
         envelope_detector_clear(&envelope_);
         wavefolder_clear_state(&wavefolder_);
         distressor_clear_state(&distressor_);
@@ -437,7 +462,9 @@ private:
     fast_inline float32x4x2_t process_block(float32x4_t main_l,
                                             float32x4_t main_r,
                                             float32x4_t sc_l,
-                                            float32x4_t sc_r) {
+                                            float32x4_t sc_r,
+                                            bool ext_sc,
+                                            bool tube_drive) {
         // =================================================================
         // 1. SIDECHAIN SELECTION
         // =================================================================
@@ -446,7 +473,7 @@ private:
         // stereo width.  Multiband detects per band with max(|L|,|R|), so summing
         // here also gave the three modes different effective thresholds.
         float32x4_t sidechain;
-        if (has_sidechain_ && use_external_sc_) {
+        if (ext_sc) {
             sidechain = vmulq_n_f32(vaddq_f32(sc_l, sc_r), 0.5f);
         } else {
             sidechain = vmulq_n_f32(vaddq_f32(main_l, main_r), 0.5f);
@@ -455,7 +482,23 @@ private:
         // =================================================================
         // 2. SIDECHAIN HPF
         // =================================================================
-        sidechain = sidechain_hpf_process(&sc_hpf_, sidechain);
+        // Only where the filtered key is read: not by Multiband's own band
+        // detectors, nor by the Distressor's stereo link, which take the raw
+        // channels.  A filter that sat out picks up from a cleared delay
+        // line, not from whatever it held when it stopped.
+        const bool hpf_used =
+            comp_mode_ == COMP_MODE_STANDARD ||
+            (comp_mode_ == COMP_MODE_DISTRESSOR && !(distressor_.detector_mode & DETECT_LINK)) ||
+            (comp_mode_ == COMP_MODE_MULTIBAND && ext_sc);
+        if (hpf_used) {
+            if (!sc_hpf_live_) {
+                sidechain_hpf_clear(&sc_hpf_);
+                sc_hpf_live_ = true;
+            }
+            sidechain = sidechain_hpf_process(&sc_hpf_, sidechain);
+        } else {
+            sc_hpf_live_ = false;
+        }
 
         // =================================================================
         // 3 & 4. ENVELOPE DETECTION & MODE-SPECIFIC PROCESSING
@@ -472,8 +515,8 @@ private:
             case COMP_MODE_DISTRESSOR: {
                 float32x4_t env;
                 if (distressor_.detector_mode & DETECT_LINK) {
-                    float32x4_t raw_l = (has_sidechain_ && use_external_sc_) ? sc_l : main_l;
-                    float32x4_t raw_r = (has_sidechain_ && use_external_sc_) ? sc_r : main_r;
+                    float32x4_t raw_l = ext_sc ? sc_l : main_l;
+                    float32x4_t raw_r = ext_sc ? sc_r : main_r;
                     env = distressor_detect_stereo(&distressor_, raw_l, raw_r, samplerate_);
                 } else {
                     env = distressor_detect(&distressor_, sidechain, samplerate_);
@@ -486,7 +529,7 @@ private:
                 // Detectors are inside multiband_process.
                 // Redundant envelope detection is now skipped to save CPU.
                 multiband_process(&multiband_, main_l, main_r,
-                                  sidechain, (has_sidechain_ && use_external_sc_) != 0,
+                                  sidechain, ext_sc,
                                   &processed_l, &processed_r);
                 break;
 
@@ -514,12 +557,7 @@ private:
         //   Multiband   - never: each band has its own shaper, fed from DRIVE
         //                 in setParameter, and stacking a broadband stage on
         //                 top would double-saturate.
-        const bool tube_drive =
-            drive_ > 0.0f &&
-            (comp_mode_ == COMP_MODE_STANDARD ||
-             (comp_mode_ == COMP_MODE_DISTRESSOR &&
-              distressor_.dist_mode == DIST_MODE_CLEAN));
-
+        // (tube_drive_active(), evaluated once per Process() call)
         if (!tube_drive) {
             float32x4x2_t eq_out = overlord_apply_eq(&overlord_, processed_l, processed_r, samplerate_);
             processed_l = eq_out.val[0];
@@ -577,40 +615,48 @@ private:
         target_gain_db = vmaxq_f32(target_gain_db, vdupq_n_f32(atten_limit_db_));
         target_gain_db = vminq_f32(target_gain_db, vdupq_n_f32(gain_limit_db_));
 
-        // 4. BI-DIRECTIONAL SMOOTHING (Unrolled for IIR Vector correctness)
-        float targets[4], smoothed[4];
-        vst1q_f32(targets, target_gain_db);
-
-        // Fetch the scalar history from the last lane of the previous block
-        float state = vgetq_lane_f32(gain_history_, 3);
-
-        const float slope = function_slope_;
-        for (int i = 0; i < 4; ++i) {
-            // Attack while the level is rising, release while it falls --
-            // whichever way that moves the gain.  The curve has a sign
-            // (compression and reversal pull the gain down as the level rises,
-            // expansion pushes it up), so "rising" is the gain moving the way
-            // the slope points.  This used to be "attack when the gain moves
-            // away from 0 dB", which is right above the threshold and wrong
-            // below it: after a quiet passage the gain sits at +GAIN LMT, and
-            // a hit landing just over the threshold asks for a gain nearer
-            // 0 dB, so it was let through on the RELEASE time -- at Rev 9.8 a
-            // hit 3 dB over threshold came out ~9 dB above the curve for 200 ms
-            // -- and an expander closed on ATTACK and opened on RELEASE, the
-            // wrong way round for a gate.  Multiband's bands use the same rule.
-            bool is_attack = (targets[i] - state) * slope > 0.0f;
-            float coeff = is_attack ? attack_coeff_ : release_coeff_;
-
-            // Single pole IIR filter.  The coefficient is the fraction of the
-            // distance *kept* each sample, so it multiplies (state - target);
-            // this read state += coeff * (target - state), which with coeff
-            // near 1 jumped 97-99% of the way every sample and made ATTACK
-            // and RELEASE do nothing here.
-            state = targets[i] + coeff * (state - targets[i]);
+        // 4. BI-DIRECTIONAL SMOOTHING, one sample at a time (it is an IIR),
+        // in a NEON register: both lanes carry the same value, and the attack
+        // or release coefficient is picked with a select.  The scalar loop
+        // this replaces branched on a float compare every sample, which on
+        // the A7 means a VFP flags transfer (VMRS) and the wait for it.
+        //
+        // Attack while the level is rising, release while it falls --
+        // whichever way that moves the gain.  The curve has a sign
+        // (compression and reversal pull the gain down as the level rises,
+        // expansion pushes it up), so "rising" is the gain moving the way
+        // the slope points.  This used to be "attack when the gain moves
+        // away from 0 dB", which is right above the threshold and wrong
+        // below it: after a quiet passage the gain sits at +GAIN LMT, and
+        // a hit landing just over the threshold asks for a gain nearer
+        // 0 dB, so it was let through on the RELEASE time -- at Rev 9.8 a
+        // hit 3 dB over threshold came out ~9 dB above the curve for 200 ms
+        // -- and an expander closed on ATTACK and opened on RELEASE, the
+        // wrong way round for a gate.  Multiband's bands use the same rule.
+        //
+        // Single pole IIR.  The coefficient is the fraction of the distance
+        // *kept* each sample, so it multiplies (state - target): the old
+        // state += coeff * (target - state), with coeff near 1, jumped 97-99%
+        // of the way every sample and made ATTACK and RELEASE do nothing.
+        // Here state = target - coeff * (target - state), the same thing.
+        const float32x2_t att   = vdup_n_f32(attack_coeff_);
+        const float32x2_t rel   = vdup_n_f32(release_coeff_);
+        const float32x2_t slope = vdup_n_f32(function_slope_);
+        const float32x2_t zero2 = vdup_n_f32(0.0f);
+        const float32x2_t tl = vget_low_f32(target_gain_db), th = vget_high_f32(target_gain_db);
+        // the history: the last lane of the previous block
+        float32x2_t state = vdup_lane_f32(vget_high_f32(gain_history_), 1);
+        float32x2_t smoothed[NEON_LANES];
+        for (int i = 0; i < NEON_LANES; ++i) {
+            const float32x2_t t = (i == 0) ? vdup_lane_f32(tl, 0) : (i == 1) ? vdup_lane_f32(tl, 1)
+                                : (i == 2) ? vdup_lane_f32(th, 0) : vdup_lane_f32(th, 1);
+            const float32x2_t d = vsub_f32(t, state);
+            const uint32x2_t is_attack = vcgt_f32(vmul_f32(d, slope), zero2);
+            state = vbsl_f32(is_attack, vmls_f32(t, att, d), vmls_f32(t, rel, d));
             smoothed[i] = state;
         }
-        // Store history back to the class member vector
-        gain_history_ = flush_denormal_q(vld1q_f32(smoothed));
+        gain_history_ = flush_denormal_neon_q(vcombine_f32(vext_f32(smoothed[0], smoothed[1], 1),
+                                                           vext_f32(smoothed[2], smoothed[3], 1)));
 
         // 5. Convert smoothly changing dB back to linear gain
         float32x4_t gain_lin = neon_expq_f32(vmulq_f32(gain_history_, vdupq_n_f32(INV_DB_COEFF)));
@@ -847,15 +893,15 @@ public:
             /* Operation Overlord Distortion Emulation Parameters */
             /*===========================================================================*/
             case k_bass: // BASS (Operation Overlord EQ)
-                overlord_.bass = value * 0.01f;
+                overlord_set_tone(&overlord_, SHELF_BASS, value);
                 break;
 
             case k_treble: // TREBLE
-                overlord_.treble = value * 0.01f;
+                overlord_set_tone(&overlord_, SHELF_TREBLE, value);
                 break;
 
             case k_presence: // PRESENCE
-                overlord_.presence = value * 0.01f;
+                overlord_set_tone(&overlord_, SHELF_PRESENCE, value);
                 break;
 
             case k_detection_mode:
@@ -1104,6 +1150,7 @@ private:
 
     // DSP Modules
     sidechain_hpf_t sc_hpf_;
+    bool sc_hpf_live_;           // sc_hpf_ ran last block (process_block)
     wavefolder_t wavefolder_;
     distressor_t distressor_;
     multiband_t multiband_;

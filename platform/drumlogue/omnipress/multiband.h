@@ -47,15 +47,46 @@
  * ------------------------------------------------------------------------- */
 
 typedef struct { float b0, b1, b2, a1, a2; } biquad_coeffs_t;
-typedef struct { float32x4_t b0, b1, b2, a1, a2; } bq4_coeffs_t;
 typedef struct { float32x4_t z1, z2; } bq4_state_t;
 typedef struct { float32x2_t b0, b1, b2, a1, a2; } bq2_coeffs_t;
 typedef struct { float32x2_t z1, z2; } bq2_state_t;
 
-fast_inline float32x4_t bq4_tick(bq4_state_t* s, const bq4_coeffs_t* c, float32x4_t x) {
+/*
+ * A Linkwitz-Riley stage's coefficients, lanes [LP .. HP ..].  A Butterworth
+ * low-pass and high-pass at one frequency share their poles, so a1 and a2
+ * are one pair for every lane, and each has b2 == b0 exactly (rbj_butterworth
+ * writes it so).  That leaves two coefficient vectors and one [a1 a2] pair per
+ * split instead of five vectors: the old five per stage, over the four stages
+ * a sample runs through, came to more than the 16 Q registers, and every
+ * coefficient was reloaded from memory every sample.  The arithmetic is the
+ * old operation for operation (VMLA/VMLS by lane are the same unfused
+ * multiply-adds), so the output is bit-identical.
+ */
+typedef struct { float32x4_t b0, b1; float32x2_t a12; } lr4q_coeffs_t;   // stereo: [L-LP R-LP L-HP R-HP]
+typedef struct { float32x2_t b0, b1, a12; } lr4d_coeffs_t;               // mono key: [LP HP]
+
+fast_inline float32x4_t lr4q_tick(bq4_state_t* s, const lr4q_coeffs_t* c, float32x4_t x) {
     const float32x4_t y = vmlaq_f32(s->z1, c->b0, x);
-    s->z1 = vmlsq_f32(vmlaq_f32(s->z2, c->b1, x), c->a1, y);
-    s->z2 = vmlsq_f32(vmulq_f32(c->b2, x), c->a2, y);
+    s->z1 = vmlsq_lane_f32(vmlaq_f32(s->z2, c->b1, x), y, c->a12, 0);
+    s->z2 = vmlsq_lane_f32(vmulq_f32(c->b0, x), y, c->a12, 1);   // b2 == b0
+    return y;
+}
+
+fast_inline float32x2_t lr4d_tick(bq2_state_t* s, const lr4d_coeffs_t* c, float32x2_t x) {
+    const float32x2_t y = vmla_f32(s->z1, c->b0, x);
+    s->z1 = vmls_lane_f32(vmla_f32(s->z2, c->b1, x), y, c->a12, 0);
+    s->z2 = vmls_lane_f32(vmul_f32(c->b0, x), y, c->a12, 1);
+    return y;
+}
+
+/*
+ * The Butterworth all-pass, from its [a1 a2] alone: its b0 is a2, b1 is a1
+ * and b2 is 1, exactly, so this is bq2_tick's arithmetic on the same values.
+ */
+fast_inline float32x2_t ap_tick(bq2_state_t* s, float32x2_t a12, float32x2_t x) {
+    const float32x2_t y = vmla_lane_f32(s->z1, x, a12, 1);
+    s->z1 = vmls_lane_f32(vmla_lane_f32(s->z2, x, a12, 0), y, a12, 0);
+    s->z2 = vmls_lane_f32(x, y, a12, 1);
     return y;
 }
 
@@ -96,34 +127,30 @@ static inline biquad_coeffs_t rbj_butterworth(int type, float hz, float sample_r
 
 /* One Linkwitz-Riley split of a stereo signal: lanes L-LP, R-LP, L-HP, R-HP. */
 typedef struct {
-    bq4_coeffs_t c;
-    bq4_state_t  s1, s2;       // the two cascaded Butterworth stages
+    lr4q_coeffs_t c;
+    bq4_state_t   s1, s2;      // the two cascaded Butterworth stages
 } lr4_stereo_t;
 
 /* The same for the mono sidechain key: lanes LP, HP. */
 typedef struct {
-    bq2_coeffs_t c;
-    bq2_state_t  s1, s2;
+    lr4d_coeffs_t c;
+    bq2_state_t   s1, s2;
 } lr4_mono_t;
 
 fast_inline void lr4_stereo_design(lr4_stereo_t* x, float hz, float sample_rate) {
     const biquad_coeffs_t lp = rbj_butterworth(RBJ_LOWPASS,  hz, sample_rate);
     const biquad_coeffs_t hp = rbj_butterworth(RBJ_HIGHPASS, hz, sample_rate);
-    x->c.b0 = (float32x4_t){lp.b0, lp.b0, hp.b0, hp.b0};
-    x->c.b1 = (float32x4_t){lp.b1, lp.b1, hp.b1, hp.b1};
-    x->c.b2 = (float32x4_t){lp.b2, lp.b2, hp.b2, hp.b2};
-    x->c.a1 = (float32x4_t){lp.a1, lp.a1, hp.a1, hp.a1};
-    x->c.a2 = (float32x4_t){lp.a2, lp.a2, hp.a2, hp.a2};
+    x->c.b0  = (float32x4_t){lp.b0, lp.b0, hp.b0, hp.b0};
+    x->c.b1  = (float32x4_t){lp.b1, lp.b1, hp.b1, hp.b1};
+    x->c.a12 = (float32x2_t){lp.a1, lp.a2};   // == hp.a1, hp.a2
 }
 
 fast_inline void lr4_mono_design(lr4_mono_t* x, float hz, float sample_rate) {
     const biquad_coeffs_t lp = rbj_butterworth(RBJ_LOWPASS,  hz, sample_rate);
     const biquad_coeffs_t hp = rbj_butterworth(RBJ_HIGHPASS, hz, sample_rate);
-    x->c.b0 = (float32x2_t){lp.b0, hp.b0};
-    x->c.b1 = (float32x2_t){lp.b1, hp.b1};
-    x->c.b2 = (float32x2_t){lp.b2, hp.b2};
-    x->c.a1 = (float32x2_t){lp.a1, hp.a1};
-    x->c.a2 = (float32x2_t){lp.a2, hp.a2};
+    x->c.b0  = (float32x2_t){lp.b0, hp.b0};
+    x->c.b1  = (float32x2_t){lp.b1, hp.b1};
+    x->c.a12 = (float32x2_t){lp.a1, lp.a2};
 }
 
 typedef struct {
@@ -135,7 +162,7 @@ typedef struct {
     // three did not sum flat: mid + high = HP1 * AP2 but low = LP1, not
     // LP1 * AP2.  This all-pass at the high split puts it back, and the sum
     // becomes AP1 * AP2 -- flat.  The slot for it existed and was never filled.
-    bq2_coeffs_t ap_c;
+    float32x2_t  ap_a12;         // its [a1 a2] (ap_tick)
     bq2_state_t  ap_s;
     lr4_mono_t   sc_lo, sc_hi;   // the external key's own tree (detection only)
 
@@ -178,8 +205,9 @@ typedef struct {
 
     float xover_low_freq;        // asked for
     float xover_high_freq;
-    float designed_low;          // what the coefficients are for
-    float designed_high;
+    uint32_t xover_rev;          // bumped with every crossover change (setParameter)
+    uint32_t designed_rev;       // the change the coefficients are for (audio thread)
+    bool drive_active;           // drive > 0: the drive stage runs
     float sample_rate;
 } multiband_t;
 
@@ -235,6 +263,7 @@ fast_inline void multiband_set_ballistics(multiband_t* mb, float attack_ms, floa
  */
 fast_inline void multiband_set_drive(multiband_t* mb, float drive) {
     mb->drive    = drive;
+    mb->drive_active = drive > 0.0f;   // tested per block as a bool, not a float compare
     mb->drive_g1 = 1.0f + drive * drive * TUBE_STAGE1_GAIN;
     mb->drive_g2 = 1.0f + drive * TUBE_STAGE2_GAIN;
     mb->fold_depth     = MB_FOLD_DEPTH_MIN + (MB_FOLD_DEPTH_MAX - MB_FOLD_DEPTH_MIN) * drive;
@@ -251,13 +280,18 @@ fast_inline float multiband_xover_knob_hz(float min_hz, float knob) {
 
 // Only the requested frequency is written here; multiband_process() redesigns
 // the filters on the audio thread, so a knob turn can never land half a set of
-// coefficients under a running filter.
+// coefficients under a running filter.  It spots the change by the revision
+// count, an integer compare per block: comparing the two frequencies with what
+// was designed cost two float compares, and on the A7 each float compare that
+// steers a branch is a flags transfer (VMRS) and the wait for it.
 fast_inline void multiband_set_crossover_low(multiband_t* mb, float knob) {
     mb->xover_low_freq = multiband_xover_knob_hz(XOVER_LOW_HZ_MIN, knob);
+    ++mb->xover_rev;
 }
 
 fast_inline void multiband_set_crossover_high(multiband_t* mb, float knob) {
     mb->xover_high_freq = multiband_xover_knob_hz(XOVER_HIGH_HZ_MIN, knob);
+    ++mb->xover_rev;
 }
 
 // One band soloed or muted at a time (SoloMute in constants.h); everything
@@ -285,17 +319,13 @@ fast_inline void multiband_design(multiband_t* mb) {
     lr4_mono_design(&mb->sc_lo, lo, mb->sample_rate);
     lr4_mono_design(&mb->sc_hi, hi, mb->sample_rate);
     const biquad_coeffs_t ap = rbj_butterworth(RBJ_ALLPASS, hi, mb->sample_rate);
-    mb->ap_c.b0 = vdup_n_f32(ap.b0); mb->ap_c.b1 = vdup_n_f32(ap.b1);
-    mb->ap_c.b2 = vdup_n_f32(ap.b2); mb->ap_c.a1 = vdup_n_f32(ap.a1);
-    mb->ap_c.a2 = vdup_n_f32(ap.a2);
+    mb->ap_a12 = (float32x2_t){ap.a1, ap.a2};
     // The exciter's high-pass follows the high split, so it always sits an
     // octave under the band whatever Xover Hi says.
     const biquad_coeffs_t hp = rbj_butterworth(RBJ_HIGHPASS, hi * MB_EXCITE_HPF_RATIO, mb->sample_rate);
     mb->exc_hpf_c.b0 = vdup_n_f32(hp.b0); mb->exc_hpf_c.b1 = vdup_n_f32(hp.b1);
     mb->exc_hpf_c.b2 = vdup_n_f32(hp.b2); mb->exc_hpf_c.a1 = vdup_n_f32(hp.a1);
     mb->exc_hpf_c.a2 = vdup_n_f32(hp.a2);
-    mb->designed_low  = lo;
-    mb->designed_high = hi;
 }
 
 /** Put the drive stage where it sits with no signal: no DC step, no level memory. */
@@ -356,6 +386,7 @@ fast_inline void multiband_init(multiband_t* mb, float sample_rate) {
     mb->xover_low_freq  = XOVER_LOW_FREQ_DEFAULT;
     mb->xover_high_freq = XOVER_HIGH_FREQ_DEFAULT;
     multiband_design(mb);
+    mb->designed_rev = mb->xover_rev;
 
     // Decay of the per-band peak follower. ENV_HOLD_MS matches the release
     // Standard's detector applies, so both modes settle alike.
@@ -492,50 +523,58 @@ fast_inline float32x2_t band_excite(multiband_t* mb, float32x2_t x) {
 
 /**
  * The drive stage for one block: each band's shaper, then level matching per
- * band and the parallel blend.  v1/v2 are the compressed bands, per sample,
- * and are replaced by the driven ones.
+ * band and the parallel blend.  band_lm / band_h hold the compressed bands
+ * (multiband_process's block buffers, [lowL lowR midL midR] and [highL highR]
+ * per sample) and are overwritten with the driven ones.  The shaped bands go
+ * through a buffer of their own for the same reason the block's phases do:
+ * dry and wet for all four samples, as register arrays, were 16 Q registers
+ * before any of the shapers' own.
  */
-fast_inline void multiband_drive(multiband_t* mb, float32x4_t v1[NEON_LANES], float32x4_t v2[NEON_LANES]) {
+fast_inline void multiband_drive(multiband_t* mb, float* band_lm, float* band_h) {
     if (!mb->drive_on) { multiband_prime_drive(mb); mb->drive_on = true; }
 
     const float32x4_t zero = vdupq_n_f32(0.0f);
     const float32x2_t zero2 = vdup_n_f32(0.0f);
-    float32x4_t w1[NEON_LANES], w2[NEON_LANES];
-    float32x4_t pin1 = zero, pin2 = zero, pout1 = zero, pout2 = zero;
+    float wet_lm[NEON_LANES * NEON_LANES], wet_h[NEON_LANES * 2];
+    float32x4_t pin1 = zero, pout1 = zero;
+    float32x2_t pin2 = zero2, pout2 = zero2;   // the high band's [L R]; its other two lanes were always 0
     float32x2_t gk = zero2;
     for (int t = 0; t < NEON_LANES; ++t) {
-        const float32x2_t lo = band_fold(mb, vget_low_f32(v1[t]));
-        const float32x2_t mi = band_tube(mb, vget_high_f32(v1[t]), &gk);
-        const float32x2_t hi = band_excite(mb, vget_low_f32(v2[t]));
+        const float32x4_t v1 = vld1q_f32(band_lm + NEON_LANES * t);
+        const float32x2_t v2 = vld1_f32(band_h + 2 * t);
+        const float32x2_t lo = band_fold(mb, vget_low_f32(v1));
+        const float32x2_t mi = band_tube(mb, vget_high_f32(v1), &gk);
+        const float32x2_t hi = band_excite(mb, v2);
         // DC blocker behind the tube (the tube's own corner); the fold is
         // symmetric, and the exciter's high-pass already keeps DC out.
         const float32x2_t ym = vmla_n_f32(vsub_f32(mi, mb->dc_x), mb->dc_y, TUBE_DC_POLE);
         mb->dc_x = mi; mb->dc_y = ym;
-        w1[t] = vcombine_f32(lo, ym);
-        w2[t] = vcombine_f32(hi, zero2);
-        pin1  = vmlaq_f32(pin1,  v1[t], v1[t]);
-        pin2  = vmlaq_f32(pin2,  v2[t], v2[t]);
-        pout1 = vmlaq_f32(pout1, w1[t], w1[t]);
-        pout2 = vmlaq_f32(pout2, w2[t], w2[t]);
+        const float32x4_t w1 = vcombine_f32(lo, ym);
+        vst1q_f32(wet_lm + NEON_LANES * t, w1);
+        vst1_f32(wet_h + 2 * t, hi);
+        pin1  = vmlaq_f32(pin1,  v1, v1);
+        pin2  = vmla_f32(pin2,   v2, v2);
+        pout1 = vmlaq_f32(pout1, w1, w1);
+        pout2 = vmla_f32(pout2,  hi, hi);
     }
 
     // The tube's grid-current bias tracker, once per block, as overlord_process does it
     mb->tube_bias = vmla_n_f32(mb->tube_bias,
         vsub_f32(vmul_n_f32(gk, -TUBE_GRID_BIAS * 0.25f), mb->tube_bias), TUBE_BIAS_ALPHA);
-    mb->tube_bias = vget_low_f32(flush_denormal_q(vcombine_f32(mb->tube_bias, zero2)));
+    mb->tube_bias = flush_denormal_neon_d(mb->tube_bias);
 
     // Level matching per band, level_match_process()'s law with the bands in
     // lanes: mean power over the block and both channels, a fast follower used
     // as a ceiling over a slow symmetric one, floor and clamp.
-    const float32x4_t pin  = vmulq_n_f32(lanes_to_bands(pin1,  pin2),  0.125f);
-    const float32x4_t pout = vmulq_n_f32(lanes_to_bands(pout1, pout2), 0.125f);
+    const float32x4_t pin  = vmulq_n_f32(lanes_to_bands(pin1,  vcombine_f32(pin2,  zero2)), 0.125f);
+    const float32x4_t pout = vmulq_n_f32(lanes_to_bands(pout1, vcombine_f32(pout2, zero2)), 0.125f);
     const float32x4_t att = vdupq_n_f32(mb->lm_attack), rel = vdupq_n_f32(mb->lm_release);
     float32x4_t c = vbslq_f32(vcgtq_f32(pin, mb->lm_in), att, rel);
-    mb->lm_in = flush_denormal_q(vmlaq_f32(pin, c, vsubq_f32(mb->lm_in, pin)));
+    mb->lm_in = flush_denormal_neon_q(vmlaq_f32(pin, c, vsubq_f32(mb->lm_in, pin)));
     c = vbslq_f32(vcgtq_f32(pout, mb->lm_out), att, rel);
-    mb->lm_out = flush_denormal_q(vmlaq_f32(pout, c, vsubq_f32(mb->lm_out, pout)));
-    mb->lm_in_slow  = flush_denormal_q(vmlaq_n_f32(pin,  vsubq_f32(mb->lm_in_slow,  pin),  mb->lm_slow));
-    mb->lm_out_slow = flush_denormal_q(vmlaq_n_f32(pout, vsubq_f32(mb->lm_out_slow, pout), mb->lm_slow));
+    mb->lm_out = flush_denormal_neon_q(vmlaq_f32(pout, c, vsubq_f32(mb->lm_out, pout)));
+    mb->lm_in_slow  = flush_denormal_neon_q(vmlaq_n_f32(pin,  vsubq_f32(mb->lm_in_slow,  pin),  mb->lm_slow));
+    mb->lm_out_slow = flush_denormal_neon_q(vmlaq_n_f32(pout, vsubq_f32(mb->lm_out_slow, pout), mb->lm_slow));
 
     const float32x4_t floor = vdupq_n_f32(DRIVE_LEVEL_FLOOR);
     const uint32x4_t fast_ok = vandq_u32(vcgtq_f32(mb->lm_in, floor), vcgtq_f32(mb->lm_out, floor));
@@ -547,11 +586,13 @@ fast_inline void multiband_drive(multiband_t* mb, float32x4_t v1[NEON_LANES], fl
 
     // Blend against the clean band, after matching, as the Overlord does.
     const float32x4_t wg1 = vmulq_n_f32(bands_to_lanes_lo(mb->lm_gain), mb->blend);
-    const float32x4_t wg2 = vmulq_n_f32(bands_to_lanes_hi(mb->lm_gain), mb->blend);
+    const float32x2_t wg2 = vget_low_f32(vmulq_n_f32(bands_to_lanes_hi(mb->lm_gain), mb->blend));
     const float dry = 1.0f - mb->blend;
     for (int t = 0; t < NEON_LANES; ++t) {
-        v1[t] = vmlaq_f32(vmulq_n_f32(v1[t], dry), w1[t], wg1);
-        v2[t] = vmlaq_f32(vmulq_n_f32(v2[t], dry), w2[t], wg2);
+        float* lm = band_lm + NEON_LANES * t;
+        float* h  = band_h + 2 * t;
+        vst1q_f32(lm, vmlaq_f32(vmulq_n_f32(vld1q_f32(lm), dry), vld1q_f32(wet_lm + NEON_LANES * t), wg1));
+        vst1_f32(h, vmla_f32(vmul_n_f32(vld1_f32(h), dry), vld1_f32(wet_h + 2 * t), wg2));
     }
 }
 
@@ -564,80 +605,119 @@ fast_inline void multiband_process(multiband_t* mb,
                                    float32x4_t in_l, float32x4_t in_r,
                                    float32x4_t sidechain, bool use_sidechain,
                                    float32x4_t* out_l, float32x4_t* out_r) {
-    if (mb->xover_low_freq != mb->designed_low || mb->xover_high_freq != mb->designed_high)
+    if (mb->xover_rev != mb->designed_rev) {
+        const uint32_t rev = mb->xover_rev;
         multiband_design(mb);
+        mb->designed_rev = rev;
+    }
 
     const float32x2_t zero2 = vdup_n_f32(0.0f);
     const float32x4x2_t lr = vzipq_f32(in_l, in_r);     // [L0 R0 L1 R1], [L2 R2 L3 R3]
     const float32x2_t frame[NEON_LANES] = {
         vget_low_f32(lr.val[0]), vget_high_f32(lr.val[0]),
         vget_low_f32(lr.val[1]), vget_high_f32(lr.val[1]) };
-    float key[NEON_LANES];
-    vst1q_f32(key, sidechain);
 
-    // ---- split, and each band's instantaneous level ------------------------
-    float32x4_t v1[NEON_LANES], v2[NEON_LANES], inst[NEON_LANES];
-    for (int t = 0; t < NEON_LANES; ++t) {
-        const float32x4_t x1 = vcombine_f32(frame[t], frame[t]);
-        const float32x4_t y1 = bq4_tick(&mb->split_lo.s2, &mb->split_lo.c,
-                                        bq4_tick(&mb->split_lo.s1, &mb->split_lo.c, x1));
-        const float32x2_t rest = vget_high_f32(y1);
-        const float32x4_t y2 = bq4_tick(&mb->split_hi.s2, &mb->split_hi.c,
-                                        bq4_tick(&mb->split_hi.s1, &mb->split_hi.c,
-                                                 vcombine_f32(rest, rest)));
-        const float32x2_t low = bq2_tick(&mb->ap_s, &mb->ap_c, vget_low_f32(y1));
-        v1[t] = vcombine_f32(low, vget_low_f32(y2));
-        v2[t] = vcombine_f32(vget_high_f32(y2), zero2);
+    // The phases below hand the block on through these buffers, in memory on
+    // purpose.  Kept as register arrays, the four samples' bands of one phase
+    // stayed live through the next, on top of the crossover's eight state
+    // vectors and the dynamics' constants -- far past the 16 Q registers --
+    // and the compiler spilled and reloaded about a third of every block.
+    // An explicit store and load per sample is cheaper than that.
+    float band_lm[NEON_LANES * NEON_LANES];   // per sample: [lowL lowR midL midR]
+    float band_h[NEON_LANES * 2];             // per sample: [highL highR]
+    float key_level[NEON_LANES * NEON_LANES]; // per sample: [low mid high 0] of the key
 
-        if (use_sidechain) {
-            const float32x2_t k1 = bq2_tick(&mb->sc_lo.s2, &mb->sc_lo.c,
-                                            bq2_tick(&mb->sc_lo.s1, &mb->sc_lo.c, vld1_dup_f32(&key[t])));
-            const float32x2_t k2 = bq2_tick(&mb->sc_hi.s2, &mb->sc_hi.c,
-                                            bq2_tick(&mb->sc_hi.s1, &mb->sc_hi.c, vdup_lane_f32(k1, 1)));
-            // k1 = [low, rest], k2 = [mid, high] -> [low mid high 0]
-            inst[t] = vabsq_f32(vcombine_f32(vtrn_f32(k1, k2).val[0],
-                                             vtrn_f32(k2, zero2).val[1]));
-        } else {
-            // max(|L|, |R|) per band
-            const float32x4_t a1 = vabsq_f32(v1[t]);
-            inst[t] = vcombine_f32(vpmax_f32(vget_low_f32(a1), vget_high_f32(a1)),
-                                   vpmax_f32(vabs_f32(vget_high_f32(y2)), zero2));
+    // ---- split ---------------------------------------------------------------
+    // The filter states ride in registers for the block, not in *mb.
+    {
+        const lr4q_coeffs_t c_lo = mb->split_lo.c, c_hi = mb->split_hi.c;
+        const float32x2_t ap_a12 = mb->ap_a12;
+        bq4_state_t lo1 = mb->split_lo.s1, lo2 = mb->split_lo.s2;
+        bq4_state_t hi1 = mb->split_hi.s1, hi2 = mb->split_hi.s2;
+        bq2_state_t ap = mb->ap_s;
+        for (int t = 0; t < NEON_LANES; ++t) {
+            const float32x4_t x1 = vcombine_f32(frame[t], frame[t]);
+            const float32x4_t y1 = lr4q_tick(&lo2, &c_lo, lr4q_tick(&lo1, &c_lo, x1));
+            const float32x2_t rest = vget_high_f32(y1);
+            const float32x4_t y2 = lr4q_tick(&hi2, &c_hi, lr4q_tick(&hi1, &c_hi, vcombine_f32(rest, rest)));
+            const float32x2_t low = ap_tick(&ap, ap_a12, vget_low_f32(y1));
+            vst1q_f32(band_lm + NEON_LANES * t, vcombine_f32(low, vget_low_f32(y2)));
+            vst1_f32(band_h + 2 * t, vget_high_f32(y2));
         }
+        mb->split_lo.s1 = lo1; mb->split_lo.s2 = lo2;
+        mb->split_hi.s1 = hi1; mb->split_hi.s2 = hi2;
+        mb->ap_s = ap;
+    }
+
+    if (use_sidechain) {
+        // The key's own tree: its bands' levels, per sample
+        const lr4d_coeffs_t k_lo = mb->sc_lo.c, k_hi = mb->sc_hi.c;
+        bq2_state_t kl1 = mb->sc_lo.s1, kl2 = mb->sc_lo.s2;
+        bq2_state_t kh1 = mb->sc_hi.s1, kh2 = mb->sc_hi.s2;
+        const float32x2_t kl = vget_low_f32(sidechain), kh = vget_high_f32(sidechain);
+        for (int t = 0; t < NEON_LANES; ++t) {
+            const float32x2_t key = (t == 0) ? vdup_lane_f32(kl, 0) : (t == 1) ? vdup_lane_f32(kl, 1)
+                                  : (t == 2) ? vdup_lane_f32(kh, 0) : vdup_lane_f32(kh, 1);
+            const float32x2_t k1 = lr4d_tick(&kl2, &k_lo, lr4d_tick(&kl1, &k_lo, key));
+            const float32x2_t k2 = lr4d_tick(&kh2, &k_hi, lr4d_tick(&kh1, &k_hi, vdup_lane_f32(k1, 1)));
+            // k1 = [low, rest], k2 = [mid, high] -> [low mid high 0]
+            vst1q_f32(key_level + NEON_LANES * t,
+                      vabsq_f32(vcombine_f32(vtrn_f32(k1, k2).val[0], vtrn_f32(k2, zero2).val[1])));
+        }
+        mb->sc_lo.s1 = kl1; mb->sc_lo.s2 = kl2;
+        mb->sc_hi.s1 = kh1; mb->sc_hi.s2 = kh2;
     }
 
     // ---- per-band gain: Standard's curve and ballistics, bands in lanes -----
-    const float32x4_t pre_c  = vdupq_n_f32(mb->env_pre_coeff);
-    const float32x4_t att    = vdupq_n_f32(mb->att_coeff);
-    const float32x4_t rel    = vdupq_n_f32(mb->rel_coeff);
-    const float32x4_t lo_lim = vdupq_n_f32(mb->atten_db);
-    const float32x4_t hi_lim = vdupq_n_f32(mb->boost_db);
-    const float32x4_t zero   = vdupq_n_f32(0.0f);
-    float32x4_t env = mb->env, g_db = mb->gain_db;
-    for (int t = 0; t < NEON_LANES; ++t) {
-        env = vmaxq_f32(inst[t], vmulq_f32(env, pre_c));
-        const float32x4_t env_db =
-            vmulq_n_f32(neon_log2q_f32(vmaxq_f32(env, vdupq_n_f32(1e-5f))), 6.0206f);
-        float32x4_t target = vmulq_f32(mb->slope, vsubq_f32(env_db, mb->thresh));
-        target = vminq_f32(vmaxq_f32(target, lo_lim), hi_lim);
-        // Attack while the level is rising, whichever way that moves the gain
-        // -- see MasterFX::standard_process(), which shares the rule.
-        const uint32x4_t rising = vcgtq_f32(vmulq_f32(vsubq_f32(target, g_db), mb->slope), zero);
-        g_db = vmlaq_f32(target, vbslq_f32(rising, att, rel), vsubq_f32(g_db, target));
-        const float32x4_t g = neon_expq_f32(vmulq_n_f32(g_db, INV_DB_COEFF));
-        v1[t] = vmulq_f32(v1[t], bands_to_lanes_lo(g));
-        v2[t] = vmulq_f32(v2[t], bands_to_lanes_hi(g));
+    {
+        const float32x4_t pre_c  = vdupq_n_f32(mb->env_pre_coeff);
+        const float32x4_t att    = vdupq_n_f32(mb->att_coeff);
+        const float32x4_t rel    = vdupq_n_f32(mb->rel_coeff);
+        const float32x4_t lo_lim = vdupq_n_f32(mb->atten_db);
+        const float32x4_t hi_lim = vdupq_n_f32(mb->boost_db);
+        const float32x4_t zero   = vdupq_n_f32(0.0f);
+        float32x4_t env = mb->env, g_db = mb->gain_db;
+        for (int t = 0; t < NEON_LANES; ++t) {
+            float32x4_t v1 = vld1q_f32(band_lm + NEON_LANES * t);
+            float32x2_t h  = vld1_f32(band_h + 2 * t);
+            float32x4_t inst;
+            if (use_sidechain) {
+                inst = vld1q_f32(key_level + NEON_LANES * t);
+            } else {
+                // max(|L|, |R|) per band
+                const float32x4_t a1 = vabsq_f32(v1);
+                inst = vcombine_f32(vpmax_f32(vget_low_f32(a1), vget_high_f32(a1)),
+                                    vpmax_f32(vabs_f32(h), zero2));
+            }
+            env = vmaxq_f32(inst, vmulq_f32(env, pre_c));
+            const float32x4_t env_db =
+                vmulq_n_f32(neon_log2q_f32(vmaxq_f32(env, vdupq_n_f32(1e-5f))), 6.0206f);
+            float32x4_t target = vmulq_f32(mb->slope, vsubq_f32(env_db, mb->thresh));
+            target = vminq_f32(vmaxq_f32(target, lo_lim), hi_lim);
+            // Attack while the level is rising, whichever way that moves the gain
+            // -- see MasterFX::standard_process(), which shares the rule.
+            const uint32x4_t rising = vcgtq_f32(vmulq_f32(vsubq_f32(target, g_db), mb->slope), zero);
+            g_db = vmlaq_f32(target, vbslq_f32(rising, att, rel), vsubq_f32(g_db, target));
+            const float32x4_t g = neon_expq_f32(vmulq_n_f32(g_db, INV_DB_COEFF));
+            vst1q_f32(band_lm + NEON_LANES * t, vmulq_f32(v1, bands_to_lanes_lo(g)));
+            // The high band's lanes of bands_to_lanes_hi(g): [g_high g_high]
+            vst1_f32(band_h + 2 * t, vmul_f32(h, vdup_lane_f32(vget_high_f32(g), 0)));
+        }
+        // NEON flushes these by itself on the device (flush_denormal_neon_q)
+        mb->env     = flush_denormal_neon_q(env);
+        mb->gain_db = flush_denormal_neon_q(g_db);
     }
-    mb->env     = flush_denormal_q(env);
-    mb->gain_db = flush_denormal_q(g_db);
 
     // ---- drive ----------------------------------------------------------------
-    if (mb->drive > 0.0f) multiband_drive(mb, v1, v2);
+    if (mb->drive_active) multiband_drive(mb, band_lm, band_h);
     else                  mb->drive_on = false;
 
     // ---- solo / mute, and the sum ------------------------------------------------
     float32x2_t o[NEON_LANES];
     for (int t = 0; t < NEON_LANES; ++t) {
-        const float32x4_t s = vmlaq_f32(vmulq_f32(v1[t], mb->weight[0]), v2[t], mb->weight[1]);
+        const float32x4_t v1 = vld1q_f32(band_lm + NEON_LANES * t);
+        const float32x4_t v2 = vcombine_f32(vld1_f32(band_h + 2 * t), zero2);
+        const float32x4_t s = vmlaq_f32(vmulq_f32(v1, mb->weight[0]), v2, mb->weight[1]);
         // [lowL+highL, lowR+highR, midL, midR] -> [L, R]
         o[t] = vadd_f32(vget_low_f32(s), vget_high_f32(s));
     }
