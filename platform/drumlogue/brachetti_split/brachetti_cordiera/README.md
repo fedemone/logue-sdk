@@ -104,10 +104,10 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 Every mapping is REFERENCE-ANCHORED (exactly the shipped sound at the shipped
 value).  `Pitch`, `Tone`, `Cutoff`, `Resnc` and `Crack` are
-host-owned: a Program change leaves them where they are.  `File` and `Action` (slots 2-3) save every knob into one of your eight files and
-load it back (`Action` turned down to `Saved` saves into the file `File`
-shows, up to `Loaded` loads it); the unit has no presets, so the next page
-you enter should show the loaded numbers ([The player's files](../../brachetti_common/README.md#the-players-files)).  The two slots held
+host-owned: a Program change leaves them where they are.  `File` and `Action` (slots 2-3) save every knob into one of your eight files
+(`Action` turned down to `Saved` saves into the file `File` shows).  The
+unit's presets are its instruments, then your files: selecting one loads it
+and puts its values on the panel, which a `Program` turn does not ([The player's files](../../brachetti_common/README.md#the-players-files)).  The two slots held
 `Touch` and `Velocity`, and before them `Poly`: the unit plays two voices, and
 a Program change keeps within them (the instrument ringing out gives its
 voices up as the new one is struck).

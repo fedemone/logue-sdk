@@ -9,6 +9,11 @@
 #include "unit.h"
 #include "../../brachetti_common/user_files_header.h"
 
+// The instruments (presets.h's kNumPresets; equiv_driver and
+// user_files_check fail a unit where they differ): Program's range, and the
+// unit's own presets.
+#define BRC_NUM_PROGRAMS 7
+
 const __unit_header unit_header_t unit_header = {
     .header_size = sizeof(unit_header_t),
     .target = UNIT_TARGET_PLATFORM | k_unit_module_synth,
@@ -17,13 +22,11 @@ const __unit_header unit_header_t unit_header = {
     .unit_id = 0x42724B6EU,                                // 'BrKn' (Brachetti Kernel)
     .version = 0x00010000U,
     .name = "BrcKernel",
-    // Zero on purpose: the Program parameter is the preset control (stored
-    // with the pattern, automatable), and the player's files load from the
-    // Action knob (brachetti_common/user_files.h).  On the drumlogue a synth
-    // unit with presets had its knobs re-read only after a preset or program
-    // load, never when a page was entered (SeqProbe; BrcBar with file
-    // presets); NeonLabirinto, with none, is re-read on every page.
-    .num_presets = 0,
+    // The instruments, then the player's files.  A preset load is how the
+    // panel gets an instrument's values: the drumlogue reads a synth unit's
+    // knobs back only after a preset or program load, never on entering a
+    // page nor on a Program turn (BrcBar and Brachetti, on hardware).
+    .num_presets = BRC_NUM_PROGRAMS + BRC_USER_FILE_PRESETS,
     .num_params = 23,
     .params = {
 
@@ -31,14 +34,14 @@ const __unit_header unit_header_t unit_header = {
 
         // Page 1 — common: performance
         // Program: the preset (this family's presets only)
-        {0, 6, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
+        {0, BRC_NUM_PROGRAMS - 1, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // File: which of the eight files Action saves into or loads from
-        // ("3 Kick2", "Empty 3").  Action: "Saved" · "Save?" · "--" · "Load?" ·
-        // "Loaded": turned down to Saved, it saves every knob into File's file;
-        // up to Loaded, it loads it (brachetti_common/user_files.h).  (Before:
-        // Touch and Velocity, then blank.)
+        // File: which of the eight files Action saves into ("3 Kick2",
+        // "Empty 3").  Action: "Saved" · "Save?" · "--": turned down to Saved,
+        // it saves every knob into File's file; the presets after the
+        // instruments load the files (brachetti_common/user_files.h).
+        // (Before: Touch and Velocity, then blank.)
         BRC_USER_FILE_PARAMS,
 
         // Page 2 — common: master

@@ -48,14 +48,16 @@ README.md has where they come from, the knobs and the credits;
   README section *The player's files*), so the engine never sees them and
   every preset row ships 0 there.  Save writes every named knob (the panel's
   numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
-  a load (`Action` up to `Loaded`) sets Program, then each knob in slot order.
-  A knob you add is saved and loaded with no change here; a knob you rename is
-  skipped in older files (its instrument's value stays).  The unit has no
-  presets (`num_presets` 0, `header.c`): on the drumlogue a synth unit with
-  presets was not read back when a page was entered (found on hardware), so
-  loaded numbers would not show; keep it at 0.  `user_files_check.sh` must
-  pass; the sound tools build with `-DBRC_NO_USER_FILES` (both slots blank, as
-  before).
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Shared code.**  The engine is `../../brachetti_common/modal_synth.h`; a
   change in the library reaches all twelve units.  Each file's `From
   brachetti_common` block lists the helpers it uses
@@ -106,7 +108,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 30848 · .rodata 1920 · .data.rel.ro 100 · .data 40 · .bss 109040).
+  (shipped: .text 30860 · .rodata 1888 · .data.rel.ro 100 · .data 44 · .bss 109040).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

@@ -52,14 +52,16 @@ README.md lists the presets and what every knob does.
   README section *The player's files*), so the engine never sees them and
   every preset row ships 0 there.  Save writes every named knob (the panel's
   numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
-  a load (`Action` up to `Loaded`) sets Program, then each knob in slot order.
-  A knob you add is saved and loaded with no change here; a knob you rename is
-  skipped in older files (its instrument's value stays).  The unit has no
-  presets (`num_presets` 0, `header.c`): on the drumlogue a synth unit with
-  presets was not read back when a page was entered (found on hardware), so
-  loaded numbers would not show; keep it at 0.  `user_files_check.sh` must
-  pass; the sound tools build with `-DBRC_NO_USER_FILES` (both slots blank, as
-  before).
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Punch** is the shared transient shaper (`brc::Punch`, `voice_layers.h`):
   triggered at the end of NoteOn, applied right after `follow_and_gate` (the
   kernel: on the unit's output, in `master()`).  At 0 it is skipped entirely,
@@ -189,7 +191,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 26332 · .rodata 60852 · .data.rel.ro 704 · .data 40 · .bss 36016;
+  (shipped: .text 26352 · .rodata 60828 · .data.rel.ro 704 · .data 44 · .bss 36016;
   FlrTom's and Tenor's knocks are 27 KB of it).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this

@@ -5,15 +5,16 @@
 //
 //   user_files_check <unit.so> <folder>
 //
-// It checks: the File and Action knobs (names, texts, ranges); no presets on
-// a family unit, Brachetti's families then one preset per file; a save, then
-// a load from another state (Action, and Brachetti's file preset), gives
-// every knob back; the burst guard (a program load's sets never save nor
-// load; nothing just after a preset load; a file preset right after a burst
-// is skipped); the reader's refusals (each with its reason, changing
-// nothing) and its leniency (a case-blind name, an unknown knob, a value out
-// of range, the instrument by number); Brachetti: a file loads its family,
-// and the preset index follows the preset or file loaded last.
+// It checks: the File and Action knobs (names, texts, ranges); the presets
+// (a family unit's instruments, Brachetti's families, then one per file;
+// an instrument preset plays as the Program knob does); a save, then a file
+// preset loaded from another state, gives every knob back; the burst guard
+// (a program load's sets never save and leave Action resting; nothing just
+// after a preset load; a file preset right after a burst is skipped); the
+// reader's refusals (each with its reason, changing nothing) and its leniency
+// (a case-blind name, an unknown knob, a value out of range, the instrument
+// by number); Brachetti: a file loads its family; the preset index follows
+// the preset loaded last, and the Program knob after it.
 #include <dlfcn.h>
 #include <unistd.h>
 #include <cstdio>
@@ -42,7 +43,7 @@ static const sample_wrapper_t* no_sample(uint8_t, uint8_t) { return nullptr; }
 
 static const int kFiles = 8;
 static const int kFileSlot = 2, kActionSlot = 3;
-static const int kSaved = 0, kAsk = 1, kRest = 2, kLoadAsk = 3, kLoaded = 4;
+static const int kSaved = 0, kAsk = 1, kRest = 2;
 static const useconds_t kTurnGap = 20000;     // between two turns of different knobs: > the burst gap
 static const useconds_t kQuiet   = 300000;    // > kUserQuietUs
 
@@ -81,15 +82,6 @@ struct Unit {
         set(kActionSlot, kAsk);
         set(kActionSlot, kSaved);
     }
-    // A player's load: a turn of File, then Action up through Load? to Loaded.
-    void fileload(int file) {
-        usleep(kTurnGap);
-        set(kFileSlot, file);
-        usleep(kTurnGap);
-        set(kActionSlot, kRest);
-        set(kActionSlot, kLoadAsk);
-        set(kActionSlot, kLoaded);
-    }
     std::string action() const { return str(kActionSlot, get(kActionSlot)); }
 };
 
@@ -122,32 +114,48 @@ int main(int argc, char** argv) {
     u.dir = argv[2];
     g_unit = u.hdr->name;
     for (const char* p = u.hdr->name; *p; ++p) u.stem += (char)((*p >= 'A' && *p <= 'Z') ? *p + 32 : *p);
-    const bool all = u.hdr->num_presets > 0;      // Brachetti: its families, then the files
-    u.bases = all ? (int)u.hdr->num_presets - kFiles : 0;
+    const bool all = !strcmp(u.hdr->name, "Brachetti");   // its presets are families
+    u.bases = (int)u.hdr->num_presets - kFiles;
+    const int programs = u.hdr->params[0].max + 1;
     u.start();
 
     // ── The knobs and the presets ───────────────────────────────────────────
     CHECK(!strcmp(u.hdr->params[kFileSlot].name, "File") && !strcmp(u.hdr->params[kActionSlot].name, "Action"),
           "slots 2-3 are not File, Action");
-    CHECK(u.hdr->params[kActionSlot].min == kSaved && u.hdr->params[kActionSlot].max == kLoaded &&
+    CHECK(u.hdr->params[kActionSlot].min == kSaved && u.hdr->params[kActionSlot].max == kRest &&
           u.hdr->params[kActionSlot].init == kRest, "Action's range");
     if (all) CHECK(u.bases == 12, "num_presets %u", (unsigned)u.hdr->num_presets);
-    else     CHECK(u.hdr->num_presets == 0, "a family unit with %u presets", (unsigned)u.hdr->num_presets);
+    else     CHECK(u.bases == programs, "%d presets before the files, %d instruments", u.bases, programs);
     for (int f = 0; f < kFiles; ++f) {
         const std::string e = "Empty " + std::to_string(f + 1);
-        if (all) CHECK(e == u.pname((uint8_t)(u.bases + f)), "preset %d is '%s'", u.bases + f, u.pname((uint8_t)(u.bases + f)));
+        CHECK(e == u.pname((uint8_t)(u.bases + f)), "preset %d is '%s'", u.bases + f, u.pname((uint8_t)(u.bases + f)));
         CHECK(e == u.str(kFileSlot, f), "File %d reads '%s'", f, u.str(kFileSlot, f));
     }
     CHECK(u.get(kFileSlot) == 0 && u.get(kActionSlot) == kRest, "File/Action start at %d/%d", u.get(kFileSlot), u.get(kActionSlot));
-    CHECK(!strcmp(u.str(kActionSlot, kRest), "--") && !strcmp(u.str(kActionSlot, kAsk), "Save?") &&
-          !strcmp(u.str(kActionSlot, kLoadAsk), "Load?"), "Action's texts");
+    CHECK(!strcmp(u.str(kActionSlot, kRest), "--") && !strcmp(u.str(kActionSlot, kAsk), "Save?"), "Action's texts");
+    if (!all) {
+        // An instrument preset: its name is the Program's, and it plays as the
+        // Program knob does (the instrument's own values on every knob).
+        for (int i = 0; i < u.bases; ++i) {
+            CHECK(!strcmp(u.pname((uint8_t)i), u.str(0, i)), "preset %d is '%s', Program %d '%s'",
+                  i, u.pname((uint8_t)i), i, u.str(0, i));
+            u.set(0, (i + 1) % programs);
+            u.set(0, i);
+            const std::vector<int32_t> by_knob = u.knobs();
+            u.set(0, (i + 1) % programs);
+            usleep(kQuiet);
+            u.load((uint8_t)i);
+            CHECK(u.knobs() == by_knob, "preset %d's knobs differ from Program %d's", i, i);
+            CHECK(u.get(0) == i && u.index() == i, "preset %d: Program %d, index %d", i, u.get(0), u.index());
+            usleep(kQuiet);
+        }
+    }
 
     // ── Save, then load from another state ──────────────────────────────────
     const int fam = all ? 1 : 0;                   // Brachetti: Tom
     if (all) u.load((uint8_t)fam);
     const std::string fam_p1 = u.str(0, 1);        // its instrument 1: tells the family
     usleep(kQuiet);
-    const int programs = u.hdr->params[0].max + 1;
     const int prog = all ? 5 : programs - 1;
     u.set(0, prog);
     for (uint32_t id = 4; id < u.hdr->num_params; ++id)    // every knob off its preset value
@@ -162,15 +170,16 @@ int main(int argc, char** argv) {
     CHECK(u.exists(2), "Save wrote no %s", u.path(2).c_str());
     CHECK(u.action() == "Saved", "Action reads '%s' after a save", u.action().c_str());
     CHECK(label(2, pname.c_str()) == u.str(kFileSlot, 2), "File 3 reads '%s'", u.str(kFileSlot, 2));
-    if (all) CHECK(label(2, pname.c_str()) == u.pname((uint8_t)(u.bases + 2)), "preset reads '%s'", u.pname((uint8_t)(u.bases + 2)));
+    CHECK(label(2, pname.c_str()) == u.pname((uint8_t)(u.bases + 2)), "preset reads '%s'", u.pname((uint8_t)(u.bases + 2)));
     for (int f = 0; f < kFiles; ++f) if (f != 2) CHECK(!u.exists(f), "file %d written", f + 1);
 
     auto elsewhere = [&]() {                       // another family / instrument, every knob moved
-        if (all) u.load(0); else u.set(0, 0);
+        u.load(0);
+        usleep(kQuiet);
         for (uint32_t id = 4; id < u.hdr->num_params; ++id)
             if (u.saved_knob(id)) u.set((uint8_t)id, u.hdr->params[id].max);
         u.set(1, -5);
-        usleep(kQuiet);
+        usleep(kQuiet);                            // those sets came as fast as a burst
     };
     auto same = [&](const char* how) {
         const std::vector<int32_t> got = u.knobs();
@@ -180,22 +189,17 @@ int main(int argc, char** argv) {
     };
     elsewhere();
     u.set(kFileSlot, 0);
-    u.fileload(2);                                 // Action
-    same("Action load");
-    CHECK(u.get(kFileSlot) == 2 && u.get(kActionSlot) == kLoaded, "after a load File/Action read %d/%d",
+    u.load((uint8_t)(u.bases + 2));                // the file's preset
+    same("file preset");
+    CHECK(u.get(kFileSlot) == 2 && u.get(kActionSlot) == kRest, "after a load File/Action read %d/%d",
           u.get(kFileSlot), u.get(kActionSlot));
-    CHECK(u.action() == "Loaded", "Action reads '%s' after a load", u.action().c_str());
-    if (all) {
-        CHECK(fam_p1 == u.str(0, 1), "the Action load did not load its family");
-        CHECK(u.index() == u.bases + 2, "preset index %d after an Action load", u.index());
-        elsewhere();
-        u.load((uint8_t)(u.bases + 2));            // the file's preset
-        same("preset load");
-        CHECK(u.get(kFileSlot) == 2 && u.get(kActionSlot) == kRest, "after a preset load File/Action read %d/%d",
-              u.get(kFileSlot), u.get(kActionSlot));
-        // The index is the file's: the drumlogue's preset menu reads it back.
-        CHECK(u.index() == u.bases + 2, "preset index %d after a file preset", u.index());
-    }
+    if (all) CHECK(fam_p1 == u.str(0, 1), "the file did not load its family");
+    // The index is the file's: the drumlogue's preset menu reads it back.
+    CHECK(u.index() == u.bases + 2, "preset index %d after a file preset", u.index());
+    // A turn of Program: the index follows the instrument (Brachetti: family).
+    usleep(kQuiet);
+    u.set(0, 0);
+    CHECK(u.index() == (all ? fam : 0), "after a Program turn the preset index is %d", u.index());
 
     // ── The burst guard ─────────────────────────────────────────────────────
     usleep(kQuiet);
@@ -206,36 +210,19 @@ int main(int argc, char** argv) {
     CHECK(!u.exists(0), "a program load's burst saved");
     CHECK(u.get(kActionSlot) == kRest, "a program load's Saved left Action at %d", u.get(kActionSlot));
     usleep(kTurnGap);
-    u.set(kActionSlot, kLoadAsk);
-    usleep(kTurnGap);
-    u.set(0, 1); u.set(1, 0); u.set(kFileSlot, 2); u.set(kActionSlot, kLoaded);  // a program load
+    u.set(kActionSlot, kAsk);
+    u.load(0);                                     // a preset load, then Action at once
+    u.set(kActionSlot, kSaved);
+    CHECK(!u.exists(0), "Action saved right after a preset load");
+    CHECK(u.get(kActionSlot) == kRest, "a Saved right after a preset load left Action at %d", u.get(kActionSlot));
+    // A file preset right after a burst: skipped, the program's knobs stay.
+    usleep(kQuiet);
+    u.set(0, 1);
     for (uint32_t id = 4; id < u.hdr->num_params; ++id) u.set((uint8_t)id, u.hdr->params[id].init);
-    {
-        std::vector<int32_t> prog_knobs(u.hdr->num_params, 0);
-        prog_knobs[0] = 1;
-        for (uint32_t id = 4; id < u.hdr->num_params; ++id) if (u.saved_knob(id)) prog_knobs[id] = u.hdr->params[id].init;
-        const std::vector<int32_t> got = u.knobs();
-        bool kept = true;
-        for (uint32_t id = 4; id < u.hdr->num_params; ++id) if (got[id] != prog_knobs[id]) kept = false;
-        CHECK(kept && got[0] == 1, "a program load's burst loaded file 3");
-        CHECK(u.get(kActionSlot) == kRest, "a program load's Loaded left Action at %d", u.get(kActionSlot));
-    }
-    if (all) {
-        usleep(kTurnGap);
-        u.set(kActionSlot, kAsk);
-        u.load(0);                                 // a preset load, then Action at once
-        u.set(kActionSlot, kSaved);
-        CHECK(!u.exists(0), "Action saved right after a preset load");
-        CHECK(u.get(kActionSlot) == kRest, "a Saved right after a preset load left Action at %d", u.get(kActionSlot));
-        // A file preset right after a burst: skipped, the program's knobs stay.
-        usleep(kQuiet);
-        u.set(0, 1);
-        for (uint32_t id = 4; id < u.hdr->num_params; ++id) u.set((uint8_t)id, u.hdr->params[id].init);
-        const std::vector<int32_t> burst = u.knobs();
-        u.load((uint8_t)(u.bases + 2));
-        CHECK(u.knobs() == burst, "a file preset right after a burst loaded");
-        CHECK(u.index() == u.bases + 2, "a skipped file load left the preset at %d", u.index());
-    }
+    const std::vector<int32_t> burst = u.knobs();
+    u.load((uint8_t)(u.bases + 2));
+    CHECK(u.knobs() == burst, "a file preset right after a burst loaded");
+    CHECK(u.index() == u.bases + 2, "a skipped file load left the preset at %d", u.index());
     // One player's save after all that: it works.
     usleep(kQuiet);
     u.save(0);
@@ -258,37 +245,24 @@ int main(int argc, char** argv) {
     for (int f = 3; f <= 6; ++f) {
         const std::string e = "Bad" + std::to_string(f + 1) + " " + why[f - 3];
         CHECK(e == u.str(kFileSlot, f), "File %d reads '%s', not '%s'", f + 1, u.str(kFileSlot, f), e.c_str());
-        if (all) CHECK(e == u.pname((uint8_t)(u.bases + f)), "preset %d reads '%s', not '%s'", f + 1,
-                       u.pname((uint8_t)(u.bases + f)), e.c_str());
+        CHECK(e == u.pname((uint8_t)(u.bases + f)), "preset %d reads '%s', not '%s'", f + 1,
+              u.pname((uint8_t)(u.bases + f)), e.c_str());
     }
     usleep(kQuiet);
     const std::vector<int32_t> before = u.knobs();
     for (int f = 3; f <= 6; ++f) {
-        u.fileload(f);
+        u.load((uint8_t)(u.bases + f));
         CHECK(u.knobs() == before, "the refused file %d changed knobs", f + 1);
-        const std::string e = std::string("Bad ") + why[f - 3];
-        CHECK(u.action() == e, "Action reads '%s' on file %d, not '%s'", u.action().c_str(), f + 1, e.c_str());
-        if (all) {
-            u.load((uint8_t)(u.bases + f));
-            CHECK(u.knobs() == before, "the refused file preset %d changed knobs", f + 1);
-            CHECK(u.index() == u.bases + f, "the refused file %d left the preset at %d", f + 1, u.index());
-            usleep(kQuiet);
-        }
-    }
-    u.fileload(1);                                 // an empty file: nothing changes
-    CHECK(u.knobs() == before, "the empty file 2 changed knobs");
-    CHECK(u.action() == "Empty", "Action reads '%s' on the empty file 2", u.action().c_str());
-    if (all) {
-        u.load((uint8_t)(u.bases + 1));            // and as a preset, the menu steps on
-        CHECK(u.knobs() == before, "the empty file preset 2 changed knobs");
-        CHECK(u.index() == u.bases + 1, "the empty file 2 left the preset at %d", u.index());
+        CHECK(u.index() == u.bases + f, "the refused file %d left the preset at %d", f + 1, u.index());
         usleep(kQuiet);
     }
-    u.fileload(7);
-    if (all) {
-        CHECK(u.index() == u.bases + 7, "file 8: preset index %d", u.index());
-        CHECK(fam_p1 == u.str(0, 1), "file 8 did not load its family (Program 1 reads '%s')", u.str(0, 1));
-    }
+    u.load((uint8_t)(u.bases + 1));                // an empty file: nothing changes, the menu steps on
+    CHECK(u.knobs() == before, "the empty file 2 changed knobs");
+    CHECK(u.index() == u.bases + 1, "the empty file 2 left the preset at %d", u.index());
+    usleep(kQuiet);
+    u.load((uint8_t)(u.bases + 7));
+    CHECK(u.index() == u.bases + 7, "file 8: preset index %d", u.index());
+    if (all) CHECK(fam_p1 == u.str(0, 1), "file 8 did not load its family (Program 1 reads '%s')", u.str(0, 1));
     CHECK(u.get(0) == 1, "file 8: Program %d, not 1", u.get(0));
     if (u.hdr->params[1].name[0]) CHECK(u.get(1) == 3, "file 8: Pitch %d, not 3", u.get(1));
     CHECK(u.get(7) == gain.max, "file 8: Gain %d, not its max %d", u.get(7), gain.max);
@@ -299,12 +273,11 @@ int main(int argc, char** argv) {
                u.str(0, 0) + "\"}");
     u.start();
     CHECK(std::string("6 Mine") == u.str(kFileSlot, 5), "file 6 reads '%s'", u.str(kFileSlot, 5));
-    if (all) {
-        CHECK(std::string("6 Mine") == u.pname((uint8_t)(u.bases + 5)), "preset 6 reads '%s'", u.pname((uint8_t)(u.bases + 5)));
-        u.load((uint8_t)(u.bases + 5));
-        u.load(0);                                 // the unit's own preset again
-        CHECK(u.index() == 0, "a family preset after a file left the index at %d", u.index());
-    }
+    CHECK(std::string("6 Mine") == u.pname((uint8_t)(u.bases + 5)), "preset 6 reads '%s'", u.pname((uint8_t)(u.bases + 5)));
+    usleep(kQuiet);
+    u.load((uint8_t)(u.bases + 5));
+    u.load(0);                                     // the unit's own preset again
+    CHECK(u.index() == 0, "an own preset after a file left the index at %d", u.index());
 
     printf("%-10s %s\n", u.hdr->name, g_fail ? "FAILED" : "ok");
     return g_fail ? 1 : 0;

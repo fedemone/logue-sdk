@@ -246,8 +246,8 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the root: retunes a kettle (a new note takes the second kettle) |
-| File | which of your eight files `Action` saves into or loads from: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
-| Action | `Saved` · `Save?` · `--` · `Load?` · `Loaded`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed); up to `Loaded`, it loads that file (`Empty`, or `Bad jsn` and why, if it cannot).  The unit has no presets, so the next page you enter should show the loaded numbers ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity` |
+| File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
+| Action | `Saved` · `Save?` · `--`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets are its instruments, then your files: selecting one loads it and puts its values on the panel, which a `Program` turn does not ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity` |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |

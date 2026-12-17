@@ -45,7 +45,7 @@ every helper, what it does and which units use it.
 | `modal_synth.h` | `ModalSynth`: the engine of the eight modal units |
 | `ring_over.h` | `RingOver`: two copies of a unit's engine, so a Program change lets the ringing sound ring out; it also applies the panel's knob steps |
 | `knob_steps.h` | the knobs the panel steps more coarsely than the engine stores (Cutoff, NzFltFrq: 0.1 kHz) |
-| `user_files.h`, `user_files_header.h` | the player's own files: page 1's `File` and `Action`, which save every knob into a JSON file and load it back, and Brachetti's file presets (the unit's `unit.cc` uses them, never the engine; [The player's files](#the-players-files)) |
+| `user_files.h`, `user_files_header.h` | the player's own files: page 1's `File` and `Action`, which save every knob into a JSON file, and the presets after the unit's own that load one (the unit's `unit.cc` uses them, never the engine; [The player's files](#the-players-files)) |
 | `filter.h`, `envelope.h` (and `float_math.h`, now in `../common`) | the original's support headers: fast math approximations, the TPT state-variable filter, the AR/ADSR envelope |
 
 ## Helper index
@@ -132,30 +132,30 @@ incoming velocity as it is, with the human touch as shipped.
 FileProbe's way of writing, Braquetti's reader, and what those found on the
 drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
 
-- **`File`** (slot 2): 1-8, the file `Action` saves into or loads from.
-  It shows the file's number and name: `3 Kick2`, `Empty 3`, or `Bad3 jsn`
-  (a file the reader refuses, and why).
-- **`Action`** (slot 3): `Saved` · `Save?` · `--` · `Load?` · `Loaded`,
-  resting on `--`.  Turned down to `Saved`, it saves every knob into the
-  file `File` shows (`Err 28` if the write failed: the error's number, 28
-  a full disk).  Turned up to `Loaded`, it loads that file: Brachetti's
-  family, then the instrument (which puts every knob at its own values),
-  then each knob the file names; `Empty`, or `Bad jsn` and the reason, if
-  it cannot.  `Err clk` without a clock.
-- **Seeing the loaded numbers**: no unit can tell the drumlogue that its
-  knobs changed (every SDK call goes from the drumlogue to the unit).  The
-  drumlogue reads a unit's knobs back after a program or preset load
-  (finding 3).  On hardware, a unit with presets was not read again when a
-  page was entered (SeqProbe; BrcBar with file presets, after a Program
-  change), while NeonLabirinto, which has none, is read again on every
-  page.  So the family units have no presets: after a load from `Action`,
-  or a `Program` change, the next page entered should show the new numbers
-  (to be confirmed on hardware).
-- **Brachetti's presets**: its twelve families, then one per file, named
-  as `File` shows them.  Selecting one loads the file, and the panel reads
-  every knob back at once.  The family units have none (`num_presets` 0,
-  as before the files): their `Program` is the instrument control, stored
-  with the pattern.
+- **`File`** (slot 2): 1-8, the file `Action` saves into.  It shows the
+  file's number and name: `3 Kick2`, `Empty 3`, or `Bad3 jsn` (a file the
+  reader refuses, and why).
+- **`Action`** (slot 3): `Saved` · `Save?` · `--`, resting on `--`.
+  Turned down to `Saved`, it saves every knob into the file `File` shows
+  (`Err 28` if the write failed: the error's number, 28 is a full disk;
+  `Err clk` without a clock).
+- **The presets**: the unit's own — a family unit's instruments,
+  Brachetti's twelve families — then one per file, named as `File` shows
+  them.  Selecting an instrument plays it with its own values, as the
+  `Program` knob does; selecting a file loads it: Brachetti's family, then
+  the instrument (which puts every knob at its own values), then each knob
+  the file names.
+- **Why presets**: no unit can tell the drumlogue that its knobs changed
+  (every SDK call goes from the drumlogue to the unit), and the drumlogue
+  reads a synth unit's knobs back only after a preset or program load
+  (finding 3).  On hardware it did not read them on entering a page, nor
+  after a `Program` turn or a load from a knob (BrcBar without presets and
+  Brachetti: the sound changed, the panel kept the old numbers;
+  NeonLabirinto, an effect unit, is read on every page).  So a preset is
+  the one way to put an instrument's or a file's values on the panel.
+  The `Program` knob still changes the instrument (sequencer locks, motion),
+  but leaves the old numbers showing (a program stored then may keep them:
+  to be checked on hardware).
 - **The files**: `<unit>_<n>.json` (`brckick_1.json` … `brachetti_8.json`),
   straight in `/var/lib/drumlogued/userfs/Programs`, the folder the drumlogue
   shows over USB (a subfolder is not kept in step: finding 20).  The knobs are
@@ -169,17 +169,17 @@ drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
   or instrument (`prg`), is over 4 KB (`big`) or cannot be read (`rd`).
 - **Not the knobs' doing**: a program load sets all 24 knobs in a row
   (finding 4).  A set within `kUserBurstUs` (5 ms) of a set of another
-  knob is part of such a burst and never saves or loads, nor does `Action`
-  within `kUserQuietUs` (250 ms) of a preset load; `Action` then rests on
-  `--`, so the panel reading it back shows no save or load that never
-  happened.  A file preset loaded within `kUserQuietUs` after a burst is
-  skipped.
-- **Brachetti's preset index** (`unit_get_preset_index`) is the preset
-  loaded last, a file's too (one `Action` loaded included).  The
-  drumlogue's preset menu reads it back after each step: an index that
-  stayed on the family sent the menu straight back there, and the files
-  could not be reached (found on hardware).  An empty or refused file takes the index as
-  well, changing nothing, so the menu steps past it.  A program stored on a
+  knob is part of such a burst and never saves, nor does `Action` within
+  `kUserQuietUs` (250 ms) of a preset load; `Action` then rests on `--`, so
+  the panel reading it back shows no save that never happened.  A file
+  preset loaded within `kUserQuietUs` after a burst is skipped.
+- **The preset index** (`unit_get_preset_index`) is the preset loaded last,
+  a file's too, until `Program` is turned (then the instrument, or
+  Brachetti's family).  The drumlogue's preset menu reads it back after
+  each step: an index that stayed on the unit's own preset sent the menu
+  straight back there, and the files could not be reached (found on
+  hardware).  An empty or refused file takes the index as well, changing
+  nothing, so the menu steps past it.  A program stored on a
   file preset loads that file, then the program's knobs (preset first, then
   the knobs: SDK README, *Presets*), so it comes back as stored.  On
   Brachetti the file also gives the family: such a program comes back on
@@ -193,16 +193,16 @@ drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
   (the 4 KB file buffer) per unit; the functions stay out of line
   (`BRC_FILE_CODE`), since the SDK's inlining flags would otherwise copy
   them into every caller.
-- **Built out** with `-DBRC_NO_USER_FILES`: both slots blank, Brachetti's
-  presets its twelve families alone.  The check tools that compare sound (`run_equiv.sh`,
+- **Built out** with `-DBRC_NO_USER_FILES`: both slots blank, the unit's own
+  presets alone (the instruments; Brachetti's families).  The check tools that compare sound (`run_equiv.sh`,
   `brachetti_check.sh`, `arm_*`, `ring_budget_check.sh`, `unit_cycles.sh`)
   build so; `user_files_check.sh` checks the files on all thirteen units,
   and `multi_load.sh` and `arm_size.sh` build them in, as shipped.
 
 | Helper | What it does | Used by |
 |---|---|---|
-| `BRC_USER_FILE_PARAMS`, `BRC_USER_FILE_PRESETS`, `BRC_ACTION_*` | `header.c`'s two rows and Brachetti's file preset count (plain C) | every unit's `header.c` |
-| `UserFiles`, `UserFilesHost` | the knobs, the presets, the reader and the writer; the unit gives it its knob and preset calls | every unit's `unit.cc` |
+| `BRC_USER_FILE_PARAMS`, `BRC_USER_FILE_PRESETS`, `BRC_ACTION_*` | `header.c`'s two rows and the file presets' count (plain C) | every unit's `header.c` |
+| `UserFiles`, `UserFilesHost` | the knobs, the presets, the reader and the writer; the unit gives it its knob and preset calls, and whether its own presets are families | every unit's `unit.cc` |
 | `kUserBurstUs`, `kUserQuietUs` (`constants.h`) | the burst guard's times | library |
 
 ### `master_stage.h` — the output side

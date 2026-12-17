@@ -69,7 +69,7 @@ the [repository README](../../../README.md#brachetti-documents).
   every knob, and on loading applies the preset first and the knobs after
   it (SDK README, *Presets*), so a part comes back on its family, instrument
   and knob settings.
-- A `Program` change rewrites the dedicated knobs inside the unit, but no unit can tell the drumlogue so: it reads a unit's knobs back after a program or preset load.  On hardware, a unit with presets was not read back when a page was entered (BrcBar, while it had file presets; `Partls` only looked right because its text is the playing instrument's), so after a `Program` change or an `Action` load Brachetti's panel may keep the old numbers; loading a preset (the family, or the file's) refreshes it at once.  The family units have no presets for this reason ([Seeing the loaded numbers](../brachetti_common/README.md#the-players-files)).
+- A `Program` change rewrites the dedicated knobs inside the unit, but no unit can tell the drumlogue so: it reads a unit's knobs back after a program or preset load.  On hardware, no Brachetti unit was read back on entering a page, with presets or without (BrcBar both ways; `Partls` only looked right because its text is the playing instrument's), so after a `Program` change Brachetti's panel keeps the old numbers (tested on hardware); loading a preset (the family, or a file) refreshes it at once.  For the same reason the family units list their instruments as presets ([Why presets](../brachetti_common/README.md#the-players-files)).
 
 ## The knobs
 
@@ -79,7 +79,7 @@ they are the same whatever the family.
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
 unit): `Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` ·
 `Resnc` · `Gain`.  `File` and `Action` save every knob, and the
-family, into one of your eight files, and `Action` turned up to `Loaded`, or the presets after the twelve families, load them ([The player's files](../brachetti_common/README.md#the-players-files):
+family, into one of your eight files, and the presets after the twelve families load them ([The player's files](../brachetti_common/README.md#the-players-files):
 a file loads its family, its instrument, then its knobs); they held `Touch` and `Velocity`, and before
 them `Poly`: every family plays two voices (where Poly shipped), and a Program
 change keeps within them (*The CPU budget*).  A strike takes the incoming

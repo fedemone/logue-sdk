@@ -182,7 +182,8 @@ The common slots 2-3 are `File` and `Action` on every unit: the player's
 own files, which the unit's `unit.cc` handles and the engine never sees
 (`brachetti_common/user_files.h`; [The player's files](#the-players-files)
 below).  The tools that compare sound build them out (`-DBRC_NO_USER_FILES`:
-both slots blank, Brachetti's presets its twelve families alone).  They held `Poly`, then
+both slots blank, the unit's own presets alone: the instruments, Brachetti's
+families).  They held `Poly`, then
 `Touch` and `Velocity`: with a restroke joining the ring it lands on, the voice count no
 longer shaped a ratchet, so every unit plays two voices (`brc::kVoices`), and
 a strike takes the incoming velocity as it is, with the human touch as
@@ -415,8 +416,9 @@ and BrcLippa's mymembrane~ presets, 512,286; with BrcPizzico, 512,206
 names).  With Brachetti added (thirteen units; it is walked preset by preset,
 every Program of every family): 1,196,872 (fewer since Brachetti's number slots stopped being strings knobs and Cutoff / NzFltFrq became 1-200).
 With the player's files built in (as shipped: `File`'s and `Action`'s
-texts, and Brachetti walked through its eight file presets too; the family
-units have no presets): 1,934,169.
+texts, Brachetti walked through its eight file presets too, and every
+preset's name; a family unit's presets are its instruments, which the
+Program walk already plays, so it is walked once): 1,932,865.
 
 ### The player's files
 
@@ -424,16 +426,17 @@ units have no presets): 1,934,169.
 units as a host shared library whose files go to an empty folder of its own
 (`-DBRC_USER_DIR`), and drives it through its SDK callbacks
 ([`user_files_check.cpp`](user_files_check.cpp)): `File` and `Action`
-(names, texts, ranges); no presets on a family unit, and Brachetti's twelve
-families then one preset per file; a save, then a load from another state
-(`Action`, and on Brachetti the file's preset too), gives every knob back;
-a program load's burst of sets never saves or loads and leaves `Action`
-resting, nor does `Action` act just after a preset load, and a file preset
-right after a burst is skipped; the reader's refusals, each with its reason
-on `Action` and changing nothing, and its leniency (a name in another case,
-an unknown knob, a value out of range, the instrument by number, a copy
-under another number); Brachetti's file loads its family, and its preset
-index follows the preset or file loaded last.  Then every file a save wrote must read as JSON, and
+(names, texts, ranges); the presets — a family unit's instruments, each
+playing exactly as the `Program` knob does, Brachetti's twelve families —
+then one per file; a save, then the file's preset loaded from another
+state, gives every knob back; a program load's burst of sets never saves
+and leaves `Action` resting, nor does `Action` save just after a preset
+load, and a file preset right after a burst is skipped; the reader's
+refusals, each with its reason and changing nothing, and its leniency (a
+name in another case, an unknown knob, a value out of range, the
+instrument by number, a copy under another number); Brachetti's file loads
+its family; the preset index follows the preset loaded last, and the
+`Program` knob after it.  Then every file a save wrote must read as JSON, and
 no temporary file may be left.
 
 ```
