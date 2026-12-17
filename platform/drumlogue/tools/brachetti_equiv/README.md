@@ -394,6 +394,15 @@ showed the first-loaded unit's Program names (BrcKernel read "Marmba",
 Each table is now private to its unit, and `arm_size.sh` fails any unit with a
 unique symbol.
 
+It then loads all of them again with `RTLD_GLOBAL`, in case the drumlogue
+loads units so.  The family units share C++ names (`BrachettiSynth`,
+`brc::RingOver<BrachettiSynth>`), and their calls that were not inlined —
+`NoteOn`, `processBlock`, `getParameterValue` — went through the dynamic
+linker by name: with global binding BrcKick showed BrcBar's instruments, and
+BrcBar loaded after BrcKick crashed.  Every unit's `config.mk` now links with
+`-Wl,-Bsymbolic`, and `arm_size.sh` fails a unit that still leaves a call of
+its own to the dynamic linker.
+
 ```
 ./multi_load.sh          # Brachetti + all twelve; exit 1 and the differing strings, or a duplicated unit_id
 ```

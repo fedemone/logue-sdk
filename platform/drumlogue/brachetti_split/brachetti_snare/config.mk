@@ -38,6 +38,12 @@ ULIBDIR =
 
 ULIBS  = -lm
 ULIBS += -lc
+# Each unit calls only its own functions: the twelve family units share C++
+# names (BrachettiSynth, brc::RingOver<BrachettiSynth>, ...), and an
+# out-of-line call to one went through the dynamic linker by name, so with
+# global symbol binding one unit ran another's code (host test: BrcKick showed
+# BrcBar's instruments, or crashed).  -Bsymbolic binds them at link time.
+ULIBS += -Wl,-Bsymbolic
 
 ##############################################################################
 # Macros

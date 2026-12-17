@@ -68,7 +68,11 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
 - **Nothing shared between units.**  Tables and buffers at namespace scope
   with `static` (`kPresetNames`, `kModeWeight`, `s_wire_lines`), never static
   locals of inline functions (STB_GNU_UNIQUE).  `arm_size.sh` and
-  `multi_load.sh` check it.
+  `multi_load.sh` check it.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`:
+  the family units share C++ names, and without it a unit's own calls went to
+  the dynamic linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
 - **Memory.**  The wires' delay lines (16 KB) live in `.bss`
   (`s_wire_lines`), not in the synth object.  No user-defined constructors.
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common

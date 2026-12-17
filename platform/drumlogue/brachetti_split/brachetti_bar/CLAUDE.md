@@ -98,14 +98,18 @@ knob does.
   `#include` from outside this folder must also go in `../../brachetti/families.h`.
   After a change here run `../../tools/brachetti_equiv/brachetti_check.sh` too
   (it must stay IDENTICAL: Brachetti plays this family bit for bit as this unit).
-- **Nothing shared between units.**  The drumlogue loads several units into one
-  process, and a static local of an inline function or template (a table, a
-  buffer) becomes an STB_GNU_UNIQUE symbol the loader shares among all of
+- **Nothing shared between units.**  The drumlogue loads several units into
+  one process, and a static local of an inline function or template (a table,
+  a buffer) becomes an STB_GNU_UNIQUE symbol the loader shares among all of
   them: the family units once all showed the first-loaded unit's Program
   names.  Keep tables at namespace scope with `static` (as `kPresetNames` in
   `presets.h`) and build display strings in `brc::knob_text`.  `arm_size.sh`
   fails a unit with a unique symbol; `multi_load.sh` checks the units loaded
-  together.
+  together.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`: the family units
+  share C++ names, and without it a unit's own calls went to the dynamic
+  linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
 - **Exact math for coefficients.**  Tuning and decay coefficients use exact
   `expf` / `cosf` / `exp2f`: the `faster*` approximations in `float_math.h`
   are badly wrong for small arguments and shift low mode frequencies.

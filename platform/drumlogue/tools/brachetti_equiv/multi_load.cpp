@@ -1,5 +1,8 @@
 // multi_load.cpp — load drumlogue units the way a host loads plugins (each
-// with RTLD_LOCAL, all in one process) and print every display string each
+// with RTLD_LOCAL, all in one process; with MULTI_LOAD_GLOBAL set,
+// RTLD_GLOBAL, in case the drumlogue loads them so: then a unit that leaves
+// its own calls to the dynamic linker runs the first unit's code of the same
+// name) and print every display string each
 // unit gives: every parameter of type "strings", at every value of its range.
 // multi_load.sh runs it once per unit alone and once with all of them
 // loaded together; any difference is state one unit shares with another.
@@ -10,6 +13,7 @@
 // preset, every Program in each.
 #include <dlfcn.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include "unit.h"
 
@@ -28,7 +32,7 @@ int main(int argc, char** argv) {
     // Load (and initialise) every unit first, so a shared symbol is already
     // bound to the first unit's copy when the later ones are asked.
     for (int u = 1; u < argc && u < 16; ++u) {
-        h[u] = dlopen(argv[u], RTLD_NOW | RTLD_LOCAL);
+        h[u] = dlopen(argv[u], RTLD_NOW | (getenv("MULTI_LOAD_GLOBAL") ? RTLD_GLOBAL : RTLD_LOCAL));
         if (!h[u]) { fprintf(stderr, "dlopen %s: %s\n", argv[u], dlerror()); return 2; }
         const unit_header_t* hdr = (const unit_header_t*)dlsym(h[u], "unit_header");
         init_fn init = (init_fn)dlsym(h[u], "unit_init");

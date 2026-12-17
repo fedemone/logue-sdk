@@ -87,4 +87,8 @@ README.md has the presets, the knob tables and the verification.
 - **Nothing shared between units.**  As in the family units: no static local
   of an inline function or template (it becomes STB_GNU_UNIQUE and the loader
   shares it among every loaded unit); keep tables and buffers at namespace
-  scope with `static` (`s_text`, `kFamilies`, the engines).
+  scope with `static` (`s_text`, `kFamilies`, the engines).  Keep `ULIBS +=
+  -Wl,-Bsymbolic` in `config.mk`: the family units share C++ names, and
+  without it a unit's own calls went to the dynamic linker by name (with
+  global binding, BrcKick ran BrcBar's code); `arm_size.sh` fails a unit that
+  leaves one to it, and `multi_load.sh` also loads them with global binding.

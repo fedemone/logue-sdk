@@ -62,7 +62,11 @@ README.md has where they come from, the knobs and the credits;
   (`../../tools/brachetti_equiv/lib_uses.py --write` / `--check`).
 - **Nothing shared between units** (`kPresetNames`, `s_loop_lines`,
   `s_ap_lines` at namespace scope, `static`), **no user-defined
-  constructors**, **per-sample code `force_inline`**.
+  constructors**, **per-sample code `force_inline`**.  Keep `ULIBS +=
+  -Wl,-Bsymbolic` in `config.mk`: the family units share C++ names, and
+  without it a unit's own calls went to the dynamic linker by name (with
+  global binding, BrcKick ran BrcBar's code); `arm_size.sh` fails a unit that
+  leaves one to it, and `multi_load.sh` also loads them with global binding.
 - **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
   `MasterStage::accent`: brachetti_common README).  Every strike varies a
   little, as a player's would (the human touch, no knob: ±6 % velocity,

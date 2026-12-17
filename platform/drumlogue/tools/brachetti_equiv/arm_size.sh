@@ -7,7 +7,9 @@
 # ("Host Build / Test Commands"); it exists so every Brachetti family unit can
 # be measured with one command.  Needs: apt-get install g++-arm-linux-gnueabihf
 #
-# It also fails (exit 1, after printing every unit) on any STB_GNU_UNIQUE
+# It also fails (exit 1, after printing every unit) on a call or address of
+# the unit's own that the dynamic linker would resolve by name (config.mk's
+# -Wl,-Bsymbolic: the family units share C++ names), and on any STB_GNU_UNIQUE
 # symbol: GCC gives that binding to static locals of inline functions and
 # templates, and the dynamic loader keeps ONE copy per symbol name across
 # every loaded library — drumlogue units included, so a unit's table or buffer
@@ -45,7 +47,7 @@ for unit in "$@"; do
             -ffunction-sections -fdata-sections -w -I"$dir" -I"$common" "$c" -o "$o"
         cobjs+=("$o")
     done
-    arm-linux-gnueabihf-g++ $ARCH $OPT -shared -Wl,--gc-sections \
+    arm-linux-gnueabihf-g++ $ARCH $OPT -shared -Wl,--gc-sections -Wl,-Bsymbolic \
         "$tmp/unit.o" "${cobjs[@]}" -lm -o "$tmp/$name.elf"
     rm -f "${cobjs[@]}"
     printf '%-20s' "$name"
@@ -56,6 +58,18 @@ for unit in "$@"; do
     if [ -n "$unique" ]; then
         echo "  ! GNU-unique symbols (one copy shared by every loaded unit):"
         echo "$unique" | sed 's/^/      /'
+        rc=1
+    fi
+    # A call or address the dynamic linker resolves by name, to something the
+    # unit defines itself: another loaded unit with the same name could take
+    # it (config.mk's -Bsymbolic prevents it).
+    defined="$(arm-linux-gnueabihf-nm -D --defined-only "$tmp/$name.elf" | awk '{print $3}' | sort -u)"
+    byname="$(arm-linux-gnueabihf-readelf -rW "$tmp/$name.elf" |
+              awk '$3=="R_ARM_JUMP_SLOT"||$3=="R_ARM_GLOB_DAT"||$3=="R_ARM_ABS32"{print $5}' | sed 's/@.*//' | sort -u |
+              comm -12 - <(echo "$defined") | arm-linux-gnueabihf-c++filt)"
+    if [ -n "$byname" ]; then
+        echo "  ! its own symbols bound by name at load (another unit could take them):"
+        echo "$byname" | sed 's/^/      /'
         rc=1
     fi
 done

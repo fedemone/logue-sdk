@@ -115,7 +115,11 @@ credits, the presets and what the knobs do.
 - **Nothing shared between units.**  Tables and buffers at namespace scope
   with `static` (`kPresetNames`, `s_loop_lines`, `s_ap_lines`), never static
   locals of inline functions (STB_GNU_UNIQUE).  `arm_size.sh` and
-  `multi_load.sh` check it.
+  `multi_load.sh` check it.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`:
+  the family units share C++ names, and without it a unit's own calls went to
+  the dynamic linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
 - **Memory.**  The loops' delay lines (4 × (2048 + 1024) floats, 48 KB) live
   in `.bss`, not in the synth object.  No user-defined constructors.
 - **Knobs: common, then dedicated.**  Pages 1-2 (slots 0-7) are the common

@@ -436,6 +436,19 @@ precomputed inverses.  The rules below are this library's own.
   [`multi_load.sh`](../tools/brachetti_equiv/multi_load.sh) loads Brachetti
   and all twelve family units into one process and checks every display string against the unit
   loaded alone.
+- **Each unit calls only its own code.**  The twelve family units share C++
+  names (`BrachettiSynth`, `brc::RingOver<BrachettiSynth>`,
+  `brc::ModalSynth<BrachettiSynth, VoiceState>`), and a call to one that
+  is not inlined went through the dynamic linker by name — `NoteOn`,
+  `processBlock`, `setParameter`, `getParameterValue` among them.  With
+  global symbol binding (`RTLD_GLOBAL`), every unit then ran the first-loaded
+  unit's function of that name: on the host BrcKick showed BrcBar's
+  instruments, and BrcBar loaded after BrcKick crashed.  The drumlogue seems
+  to load units with local binding (several family units have played side by
+  side), but each unit's `config.mk` links with `-Wl,-Bsymbolic`, which binds
+  the unit's own calls at link time whatever the loader does.  `arm_size.sh`
+  fails a unit that leaves a call of its own to the dynamic linker, and
+  `multi_load.sh` loads the thirteen units both ways.
 - **Include guards, not namespaces, keep the library single.**  Brachetti
   includes every header here at global scope and then each family's
   `synth_engine.h` inside `namespace fam_<family>`; the `#pragma once` of a
