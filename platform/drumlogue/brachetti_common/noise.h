@@ -8,6 +8,7 @@
 //   brc::crackle      sparse crackle from white noise (mymembrane~'s snares)
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cstdint>
+#include "dsp_math.h"    // as_written
 
 namespace brc {
 
@@ -30,9 +31,15 @@ force_inline uint32_t xorshift32(uint32_t& state) {
 // sqrt(1/101 - 1/51^2)), so blending the two keeps the level.
 constexpr float kCrackleMean = 1.0f / 51.0f;
 constexpr float kCrackleGain = 5.9183f;
+// x^50 as five squarings and two multiplies, in this order (as_written: GCC
+// would otherwise call __powisf2 for it, per sample).
+force_inline float pow50(float x) {
+    const float x2 = as_written(x * x), x4 = as_written(x2 * x2), x8 = as_written(x4 * x4);
+    const float x16 = as_written(x8 * x8), x32 = as_written(x16 * x16);
+    return as_written(x32 * x16) * x2;
+}
 force_inline float crackle(float x) {
-    const float x2 = x * x, x4 = x2 * x2, x8 = x4 * x4, x16 = x8 * x8, x32 = x16 * x16;
-    return (x32 * x16 * x2 - kCrackleMean) * kCrackleGain;
+    return (pow50(x) - kCrackleMean) * kCrackleGain;
 }
 
 force_inline float lcg_unit(uint32_t& state) {

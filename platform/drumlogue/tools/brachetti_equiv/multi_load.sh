@@ -10,6 +10,10 @@
 # or a template, which GCC makes STB_GNU_UNIQUE and the dynamic loader keeps
 # ONE copy of across libraries.  That is how every family unit once showed
 # the first-loaded unit's Program names (BrcKernel read "Marmba", "TblrBel").
+# Then all of them again with RTLD_GLOBAL, in case the drumlogue loads units
+# so: the family units share C++ names, and without config.mk's -Bsymbolic a
+# unit's out-of-line calls went to the first-loaded unit's code (BrcKick
+# showed BrcBar's instruments; Bar loaded after Kick crashed).
 # arm_size.sh finds the same symbols statically; this shows the effect.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -41,17 +45,22 @@ for unit in "$@"; do
         cobjs+=("$work/$name.$(basename "$c" .c).o")
     done
     g++ -c -fPIC -O1 -std=gnu++14 -w -I"$dir" -I"$drum/common" "$dir/unit.cc" -o "$work/$name.u.o"
-    g++ -shared "$work/$name.u.o" "${cobjs[@]}" -o "$work/$name.so"
+    g++ -shared -Wl,-Bsymbolic "$work/$name.u.o" "${cobjs[@]}" -o "$work/$name.so"
     libs+=("$work/$name.so")
 done
 g++ -O1 -std=gnu++14 -w -I"$drum/common" "$here/multi_load.cpp" -o "$work/multi_load" -ldl
 for lib in "${libs[@]}"; do "$work/multi_load" "$lib"; done > "$work/alone.txt"
-"$work/multi_load" "${libs[@]}" > "$work/together.txt"
 lines=$(wc -l < "$work/alone.txt")
-if cmp -s "$work/alone.txt" "$work/together.txt"; then
-    echo "independent: ${#libs[@]} units loaded together show the same $lines display strings as alone"
-else
-    echo "SHARED STATE: loaded together, these strings differ from the unit loaded alone (alone < > together):"
-    diff "$work/alone.txt" "$work/together.txt" | head -20
-    exit 1
-fi
+# Each unit with its own symbols (RTLD_LOCAL), then all in one namespace
+# (RTLD_GLOBAL): config.mk's -Bsymbolic keeps each unit on its own code.
+for mode in local global; do
+    if [ $mode = global ]; then export MULTI_LOAD_GLOBAL=1; fi
+    "$work/multi_load" "${libs[@]}" > "$work/together.txt" || { echo "CRASH loaded together ($mode)"; exit 1; }
+    if cmp -s "$work/alone.txt" "$work/together.txt"; then
+        echo "independent ($mode): ${#libs[@]} units loaded together show the same $lines display strings as alone"
+    else
+        echo "SHARED STATE ($mode): loaded together, these strings differ from the unit loaded alone (alone < > together):"
+        diff "$work/alone.txt" "$work/together.txt" | head -20
+        exit 1
+    fi
+done

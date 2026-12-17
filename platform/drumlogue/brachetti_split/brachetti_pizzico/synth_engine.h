@@ -19,14 +19,15 @@
 #include "../../common/runtime.h"
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kLn0001, kSampleRate, knob_exp2, or_default,
-//                    phase_inc
+//   constants.h      kLn0001, kSampleRate
+//   dsp_math.h       clampf, knob_exp2, or_default, phase_inc
 //   knobs.h          name_at
-//   master_stage.h   MasterStage, tone_tilt
+//   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
 //   voice_base.h     kNumVoices
-//   voice_layers.h   punch_amount
+//   voice_layers.h   StrikeFeel, punch_amount
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -52,6 +53,9 @@ public:
 
     // ── The presets (presets.h), as the modal engine reads them ─────────────
     static constexpr int k_NumPrograms = kNumPresets;
+    // The hand-over copy (brc::ModalSynth::strike_voice) plays on without the
+    // string: its line is this slot's, and the struck voice goes on with it.
+    static void hand_over_lines(VoiceState& v) { v.drum.buf = nullptr; }
     static const char* getPresetName(uint8_t idx) { return preset_name(idx); }
     static const char* preset_name(uint8_t idx) { return brc::name_at(kPresetNames, idx, "Unknown"); }   // = presets.h preset_name (spelled out: no ::, so the class also compiles inside Brachetti's namespace)
     static const int16_t* preset_knobs(uint8_t idx) { return kPresetKnobs[idx]; }
@@ -82,18 +86,20 @@ public:
     void NoteOn(uint8_t note, uint8_t velocity) {
         // Every strike stacks: a fast double stroke rings two heads' worth,
         // as a real drum's second stroke does not stop the first.
-        VoiceState& v = allocate_voice(note, 0.0f);
+        VoiceState& v = strike_voice(note, false, 0.0f);   // a slot still ringing the note keeps its ring
+        const brc::StrikeFeel f = feel(velocity);
         // A slot struck again while its loop still rings keeps the loop's
         // motion (loop::Drum::Motion): no click where the old ring would be cut.
         const bool ringing = v.is_active && v.drum.active() && v.fade_mul >= 1.0f;
         const loop::Drum::Motion motion = v.drum.motion();
-        v.start(note, strike_velocity(velocity));
+        v.start(note, f.velocity);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
         v.exciter.set_band_mix(m_model, voicing().noise_band_mix);
         v.onset.trigger(voicing().onset_ms);
         strike_modal_bank(v, voicing().modal_mix);
+        touch_bank(v, f);
         // The loop follows the played note from the preset's root.
         const float tune = exp2f(((float)note - (float)kPresetKnobs[m_preset_idx][k_paramPitch])
                                  * (1.0f / 12.0f));
@@ -101,12 +107,13 @@ public:
             strike_loop(v, tune, layer_knobs(), ringing);
             if (ringing) v.drum.resume(motion, kRestrikeSlew);
         }
-        v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]));
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]));
     }
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         const float exc = voicing().exciter_gain;
         for (size_t i = 0; i < frames; ++i) {
             const float vel = v.current_velocity;
@@ -119,10 +126,10 @@ public:
             const bool sounding = v.layers_active();
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
             // The loop rings on long after the exciter: the level squelch
             // must not retire a voice whose loop still plays — unless it is

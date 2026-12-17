@@ -2,7 +2,8 @@
 // Brachetti common library — the master stage every voice runs into.
 //
 //   voices ──(mono, left lane only)──> Cutoff/Resnc low-pass ──> Gain × preset
-//   trim ──> transparent peak limiter ──> both output channels
+//   trim ──> (an accent's attack clip) ──> transparent peak limiter ──> both
+//   output channels
 //
 // plus the Tone knob's tilt EQ, which runs per voice (tone_tilt below) so it
 // colours each strike before the voices are summed.
@@ -20,7 +21,8 @@
 //   write_stereo       a mono sample to both channels
 //   MasterControls     the master knobs alone (Tone, Cutoff / Resnc, Gain)
 //   MasterStage        the controls + bus gain, preset trim, preset-change
-//                      hold, idle guard and the transparent limiter
+//                      hold, idle guard, the accent's attack clip and the
+//                      transparent limiter
 //
 // MasterControls is the knob half on its own, for a unit that runs its own
 // stage (brachetti_kernel); the output helpers are free functions so such a
@@ -148,6 +150,13 @@ struct MasterStage : MasterControls {
     float    pending_trim  = -1.0f;
     float    lim_env       = 0.0f;    // limiter peak follower, 0 = no reduction
     uint16_t idle_blocks   = 0;
+    // The accent's attack drive (accent()): the soft clip's share, 0 = clean
+    // (skipped), held for accent_hold samples, then down by accent_dec each.
+    float    accent_mix    = 0.0f;
+    float    accent_dec    = 0.0f;
+    float    accent_ceil   = kAccentClip;          // the clip's ceiling, and its inverse
+    float    accent_inv_ceil = 1.0f / kAccentClip;
+    uint32_t accent_hold   = 0;
 
     void set_gain(int32_t v) {
         MasterControls::set_gain(v);
@@ -186,6 +195,8 @@ struct MasterStage : MasterControls {
         pending_trim  = -1.0f;
         lim_env     = 0.0f;   // a high envelope would duck the next strike
         idle_blocks = 0;
+        accent_mix  = 0.0f;
+        accent_hold = 0;
         clear_filter();
     }
 
@@ -218,12 +229,57 @@ struct MasterStage : MasterControls {
         return brickwall(x);
     }
 
-    // The mono bus in out[i * 2] → filter → drive × trim → limiter → stereo.
+    // ── The accent's attack drive ───────────────────────────────────────────
+    // An accented strike (StrikeFeel::drive, 0..1) drives the bus into a soft
+    // clip for its attack (constants.h, kAccent*): the attack's spike is held
+    // near kAccentClip, so the limiter barely ducks the body behind it, and
+    // the attack comes out dense and loud — the smash of a hard hit — where a
+    // louder spike would only have made the limiter take more off.  The clip
+    // is mixed in by the accent's amount (a stronger one in progress wins),
+    // held for kAccentDriveMs, then faded out over kAccentFadeMs.
+    // ceiling: where the clip holds the peak (kAccentClip for an accent,
+    // kRollClip for a roll's stroke).  Of two in progress, the one that
+    // drives harder (amount ÷ ceiling) wins whole, so an accented stroke of a
+    // roll is never clipped harder than the harder of the two alone (taking
+    // the larger amount AND the lower ceiling clipped it at full strength:
+    // 2.2× the high band of a clean restrike on BassPiz at 30 ms).
+    void accent(float amount, float ceiling = kAccentClip) {
+        if (!(amount > 0.0f)) return;
+        if (accent_mix > 0.0f && accent_mix * ceiling > amount * accent_ceil) {
+            amount  = accent_mix;
+            ceiling = accent_ceil;
+        }
+        accent_mix     = amount;
+        accent_ceil    = ceiling;
+        accent_inv_ceil = 1.0f / ceiling;
+        accent_hold    = (uint32_t)(kAccentDriveMs * kMsToSec * kSampleRate);
+        accent_dec     = amount / (kAccentFadeMs * kMsToSec * kSampleRate);
+    }
+
+    // ceiling · tanh(x / ceiling), the rational fit (kClipPadeA: it reaches
+    // the ceiling at ±kClipRange), mixed in by accent_mix.
+    force_inline float accent_clip(float x) {
+        const float u = clampf(x * accent_inv_ceil, -kClipRange, kClipRange);
+        const float u2 = u * u;
+        const float c = accent_ceil * u * (kClipPadeA + u2) / (kClipPadeA + kClipPadeB * u2);
+        x += accent_mix * (c - x);
+        if (accent_hold > 0) {
+            --accent_hold;
+        } else {
+            accent_mix -= accent_dec;
+            if (!(accent_mix > 0.0f)) accent_mix = 0.0f;
+        }
+        return x;
+    }
+
+    // The mono bus in out[i * 2] → filter → drive × trim → (an accent's
+    // attack clip) → limiter → stereo.
     void render(float* out, size_t frames) {
         const float stage_gain = drive * out_trim;   // constant within a block
         for (size_t i = 0; i < frames; ++i) {
             float x = filter.process(out[i * 2]);
             x *= stage_gain;
+            if (accent_mix > 0.0f) x = accent_clip(x);
             write_stereo(out, i, limit(x));
         }
     }

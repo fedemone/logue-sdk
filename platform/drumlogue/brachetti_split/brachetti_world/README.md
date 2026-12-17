@@ -17,7 +17,7 @@ were voiced after the [Pelle e Legno](../../pelle_legno/) samples.
 | Engine | modal bank + friction voice, wire, buzz, jingles, particles |
 | Presets | 9 |
 | Knobs | 24 (the modal units' layout) |
-| ARM size (cross-built, `arm_size.sh`) | .text 18920 · .rodata 3504 · .data.rel.ro 84 · .data 4 · .bss 21200 |
+| ARM size (cross-built, `arm_size.sh`) | .text 25048 · .rodata 3552 · .data.rel.ro 116 · .data 4 · .bss 43424 |
 
 **See also [BrcCordiera](../brachetti_cordiera/README.md)**: this unit's berimbau wire made stiff (the berimbau samples' upper partials run sharp; this unit's wire is harmonic), tuned through its loss filter (here it plays 8 cents flat at the root, flatter higher up) and able to bend, for instruments of its own — a marranzano, a spring drum, a gopichand.
 
@@ -52,13 +52,34 @@ preset's root (so `Pitch` and MIDI notes transpose them).
 A voice whose layer is still building up (the rainstick's pebbles start
 slowly) is not retired by the family's level squelch while the layer plays.
 
+## The human touch
+
+No two strikes are the same, as with a player: every strike varies, by
+triangular draws from the engine's `brc::HumanTouch` (small deviations
+common, the extremes rare), always on —
+
+| | range | on |
+|---|---|---|
+| velocity | ±6 % | louder and brighter together (the exciter's shape, the bank, every layer) |
+| level | ±0.6 dB | the voice's output |
+| hit position | ±0.05 of HitPos's travel | the modal bank's balance (`brc::nudge_hit_pos`, HitPos's own mapping) |
+
+Zero-mean, so the trims still hold (`preset_probe calib` measures the first
+strike after boot, a single draw).  One generator per engine, never reset: a
+fresh unit renders the same every time, a performance does not repeat from
+one play to the next.  Eight strikes at velocity 110 (RMS and spectral
+centroid of each hit's first 100 ms, before → after): BalafnC 0.01 → 0.9 dB
+and 0 → 2.9 %; Pandeir 0.4 → 0.6 dB; the Cuica's level is held by the
+limiter (0.1 dB); the Riq, Pandeiro and Rainstick already varied by nature
+(their jingles and pebbles are random).  CPU unchanged (`unit_cycles.sh`).
+
 ## Knobs
 
 Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all twelve Brachetti units.  Pages 3 onward hold this family's **dedicated knobs**.
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · `Poly` · `Velocity` |
+| 1 | common | `Program` · `Pitch` · `File` · `Action` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `MlltRes` · `MlltStif` · `Rattle` · `VlMllStf` |
 | 4 | dedicated | `Partls` · `Model` · `Dkay` · `Punch` |
@@ -71,13 +92,13 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the preset's root: the bank and every pitched layer (the cuica, the wire, the mirliton, the jingles' band, the beads' resonances) follow the played note |
-| `Poly` | voice cap 1-4, 2 by default (it also bounds a Program change: the instrument ringing out gives its voices up as the new one is struck); every strike stacks |
-| `Velocity` | velocity bias: ghost (−) … as played (0) … wham (+) |
+| File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
+| Action | `Saved` · `Save?` · `--`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets are its instruments, then your files: selecting one loads it and puts its values on the panel, which a `Program` turn does not ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); every strike stacks |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
 
-`Pitch`, `Poly`, `Velocity`, `Tone`, `Cutoff` and `Resnc` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset.  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).
+`Pitch`, `Tone`, `Cutoff` and `Resnc` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset.  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).
 
 ### Dedicated knobs
 
@@ -102,6 +123,14 @@ The modal engine's knobs act on the bank and the exciter as on the other modal u
 `Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, the first 5 ms pass untouched and then the body drops (τ 15 ms), down to −15 dB at the top of the knob.  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
 
 It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 11-15 dB with the strike's peak unchanged.  It is `brc::Punch`, shared by all nine units.
+
+### Human touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  It has no knob: every strike takes the incoming velocity, with this touch.
+
+**Accent.** Past velocity 102 a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** Each stroke takes the next voice, as before, so a roll rings each stroke out; a stroke that lands on a voice still ringing the same note (a fast ratchet, or the round-robin wrapping onto it) joins its ring instead of restarting it — the ring keeps 70 % of its energy and the new stroke adds to it. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had.
 
 ### Knob review
 
@@ -150,8 +179,9 @@ been measured on ARM (`arm_cpu.sh` needs qemu).
 | File | What it holds |
 |---|---|
 | `presets.h` | the presets, their modal banks and each one's layer settings and output trim |
+| `constants.h` | the family's constants: the human touch's ranges (`kTouch*`) |
 | `voice.h` | one voice: the exciter, the modal bank and the five layers |
-| `synth_engine.h` | the strike (each layer set up from the table) and the per-sample voice; the wires' delay lines |
+| `synth_engine.h` | the strike (the human touch, then each layer set up from the table) and the per-sample voice; the wires' delay lines |
 
 Shared with the other units: [`brachetti_common`](../../brachetti_common/)
 (`modal_synth.h` is the engine; `GlideCurve` the S-curve the friction voice

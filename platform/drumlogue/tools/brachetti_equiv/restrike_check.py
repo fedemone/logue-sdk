@@ -4,8 +4,10 @@
     ./restrike_check.py lippa [pizzico ...]        (unit names: brachetti_<name>)
 
 For every preset of each unit and gaps of 30, 60, 150, 300 and 600 ms, two
-strikes on ONE voice (Poly 1: the slot a fast pattern reuses once Poly is
-reached), through the unit's own path and master stage (strike_roll.cpp).
+strikes on ONE voice (built with -DBRC_VOICES=1: the slot a fast pattern
+reuses once the voices are taken), through the unit's own path and master
+stage (strike_roll.cpp), with the human touch off (built with -DBRC_NO_TOUCH:
+every strike alike).
 The second strike's attack is read as the peak of the output above 6 kHz
 over its first 10 ms, and compared with what a clean restrike would bring:
 the same second strike on the same slot once the first has died (2.5 s
@@ -41,7 +43,7 @@ def build(unit, work):
     udir = os.path.join(DRUM, "brachetti_split", "brachetti_" + unit)
     exe = os.path.join(work, "roll_" + unit)
     subprocess.run(["g++", "-std=c++17", "-O2", "-w", "-I" + udir, "-I" + DRUM, "-I" + os.path.join(DRUM, "common"),
-                    "-DRUNTIME_COMMON_H_", os.path.join(HERE, "strike_roll.cpp"), "-o", exe], check=True)
+                    "-DRUNTIME_COMMON_H_", "-DBRC_VOICES=1", "-DBRC_NO_TOUCH", os.path.join(HERE, "strike_roll.cpp"), "-o", exe], check=True)
     txt = open(os.path.join(udir, "presets.h")).read()
     body = txt[txt.index("kPresetNames[] = {"):]
     body = body[:body.index("};")]
@@ -49,9 +51,9 @@ def build(unit, work):
     return exe, names
 
 
-def attack(exe, preset, gap, hits, poly, t, work):
+def attack(exe, preset, gap, hits, t, work):
     out = os.path.join(work, "x.f32")
-    subprocess.run([exe, str(preset), str(gap), str(hits), "110", str(poly), "%.3f" % (t + 0.02), out, "60",
+    subprocess.run([exe, str(preset), str(gap), str(hits), "110", "%.3f" % (t + 0.02), out, "60",
                     str(FIRST_MS)], check=True)
     x = np.fromfile(out, dtype=np.float32).astype(np.float64)
     h = sg.lfilter(B, A, x)
@@ -70,12 +72,12 @@ def main():
         for p, nm in enumerate(names):
             t0 = FIRST_MS / 1000.0
             later = t0 + 2.5
-            alone = attack(exe, p, 2500, 2, 1, later, work)     # the second strike, ring gone
+            alone = attack(exe, p, 2500, 2, later, work)     # the second strike, ring gone
             row = []
             for g in GAPS:
                 t = t0 + g / 1000.0
-                ring = attack(exe, p, g, 1, 1, t, work)           # the first strike's ring alone
-                same = attack(exe, p, g, 2, 1, t, work)
+                ring = attack(exe, p, g, 1, t, work)           # the first strike's ring alone
+                same = attack(exe, p, g, 2, t, work)
                 row.append(same / max(alone + ring, 1e-9))
             worst = max(worst, max(row))
             print("%-9s" % nm + "".join("%7.2f" % r for r in row))

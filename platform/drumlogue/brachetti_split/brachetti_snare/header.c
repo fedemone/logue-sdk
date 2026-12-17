@@ -7,6 +7,12 @@
  */
 
 #include "unit.h"
+#include "../../brachetti_common/user_files_header.h"
+
+// The instruments (presets.h's kNumPresets; equiv_driver and
+// user_files_check fail a unit where they differ): Program's range, and the
+// unit's own presets.
+#define BRC_NUM_PROGRAMS 8
 
 const __unit_header unit_header_t unit_header = {
     .header_size = sizeof(unit_header_t),
@@ -16,10 +22,11 @@ const __unit_header unit_header_t unit_header = {
     .unit_id = 0x4272536EU,                                // 'BrSn' (Brachetti Snare)
     .version = 0x00010000U,
     .name = "BrcSnare",
-    // Zero on purpose: the Program parameter
-    // is the preset control (stored with the pattern, automatable), and a
-    // non-zero count would draw a second, competing preset UI.
-    .num_presets = 0,
+    // The instruments, then the player's files.  A preset load is how the
+    // panel gets an instrument's values: the drumlogue reads a synth unit's
+    // knobs back only after a preset or program load, never on entering a
+    // page nor on a Program turn (BrcBar and Brachetti, on hardware).
+    .num_presets = BRC_NUM_PROGRAMS + BRC_USER_FILE_PRESETS,
     .num_params = 24,
     .params = {
 
@@ -27,13 +34,15 @@ const __unit_header unit_header_t unit_header = {
 
         // Page 1 — common: performance
         // Program: the preset (this family's presets only)
-        {0, 7, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
+        {0, BRC_NUM_PROGRAMS - 1, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // Poly: global voice cap 1-4, 2 by default
-        {1, 4, 1, 2, k_unit_param_type_strings, 0, 0, 0, {"Poly"}},
-        // Velocity: velocity bias: -100 ghost .. 0 as played .. +100 wham
-        {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Velocity"}},
+        // File: which of the eight files Action saves into ("3 Kick2",
+        // "Empty 3").  Action: "Saved" · "Save?" · "--": turned down to Saved,
+        // it saves every knob into File's file; the presets after the
+        // instruments load the files (brachetti_common/user_files.h).
+        // (Before: Touch and Velocity, then blank.)
+        BRC_USER_FILE_PARAMS,
 
         // Page 2 — common: master
         {-10, 30, 0, 0, k_unit_param_type_none, 1, 0, 0, {"Tone"}},

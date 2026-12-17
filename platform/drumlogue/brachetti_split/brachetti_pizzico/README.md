@@ -24,7 +24,7 @@ Punch and master stage.
 | Engine | Karplus-Strong loop + Schroeder all-pass, tension glide (BrcLippa's loop drum) |
 | Presets | 5 strings, each at the exact pitch of its root |
 | Knobs | 24 (the modal units' layout, six slots the unit's own) |
-| ARM size (cross-built, `arm_size.sh`) | .text 19492 · .rodata 1508 · .data.rel.ro 68 · .data 4 · .bss 51824 |
+| ARM size (cross-built, `arm_size.sh`) | .text 23424 · .rodata 1536 · .data.rel.ro 100 · .data 4 · .bss 104480 |
 | CPU (`arm_cpu.sh`) | 809.7 ARM instructions per rendered frame (an instruction count, for comparing this unit with itself) |
 
 ## Presets
@@ -114,15 +114,19 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · `Poly` · `Velocity` |
+| 1 | common | `Program` · `Pitch` · `File` · `Action` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `MlltRes` · `MlltStif` · `Bend` · `VlMllStf` |
 | 4 | dedicated | `BendTm` · `Buzz` · `Dkay` · `Punch` |
 | 5 | dedicated | `Mterl` · `HitPos` · `Inharm` · `ApDelay` |
 | 6 | dedicated | `NzMix` · `Blend` · `BuzzTon` · `NzFltFrq` |
 
-`Poly` (voice cap 1-4) is 2 by default, and also bounds a Program change: the
-instrument ringing out gives its voices up as the new one is struck.
+`File` and `Action` (slots 2-3) save every knob into one of your eight files
+(`Action` turned down to `Saved` saves into the file `File` shows).  The
+unit's presets are its instruments, then your files: selecting one loads it
+and puts its values on the panel, which a `Program` turn does not ([The player's files](../../brachetti_common/README.md#the-players-files)).  The two slots held `Touch` and `Velocity`, and before them `Poly`: the unit plays
+two voices, and a Program change keeps within them (the instrument ringing out
+gives its voices up as the new one is struck).
 
 The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h)
 (`Pitch` is semitones from the preset's root: the loop follows the played
@@ -166,6 +170,14 @@ BassPiz     11.8       .     9.8    10.9     4.1     2.2     6.1       .    13.0
 
 `BuzzTon` is silent until `Buzz` adds a buzz (no preset ships one), and
 `BendTm` is small where a preset's glide is (raise `Bend` first).
+
+### Human touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  It has no knob: every strike takes the incoming velocity, with this touch.
+
+**Accent.** Past velocity 102 a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** Each stroke takes the next voice, as before, so a roll rings each stroke out; a stroke that lands on a voice still ringing the same note (a fast ratchet, or the round-robin wrapping onto it) joins its ring instead of restarting it — the ring keeps 70 % of its energy and the new stroke adds to it. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had.
 
 ## How the presets were voiced
 

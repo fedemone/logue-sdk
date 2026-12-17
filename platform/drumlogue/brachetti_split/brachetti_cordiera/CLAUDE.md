@@ -41,9 +41,49 @@ README.md has the engines, the knobs, the voicing and the credits.
   `BuzzTon`, `Crack`, `Tight`, `Punch` in Partls' slot, `BuzzLen`), `Crack`
   host-owned; static_asserts pin it and Punch to 0 on every row, and
   `kShippedPartls` holds Partls.  header.c's defaults equal preset 0's row.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Nothing shared between units** (`kPresetNames`, `s_wire_lines` at
   namespace scope, `static`), **no user-defined constructors**, **per-sample
-  code `force_inline`**.
+  code `force_inline`**.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`: the
+  family units share C++ names, and without it a unit's own calls went to the
+  dynamic linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  A stroke on the note still ringing joins its ring at
+  any age (`strike_voice(note, true, …)`): each mode keeps 0.7 of what rang,
+  summed by energy with the new strike, and the old voice hands over in a free
+  slot, fading as the new stroke's onset ramps in (no dip, no raw mallet
+  impulse). Berimbau, a string, takes the next voice instead
+  (`strike_voice(note, false, 0)`).  The wire's line is cut off the hand-over
+  copy (`hand_over_lines`). A stroke on the same note within 100 ms is a
+  ratchet's: it glues (the same soft clip, at a 2.0 ceiling), so the limiter
+  does not cut the ring at every stroke. Check a change to it against the last
+  commit (build `equiv_driver.cpp` both ways, play one script through both);
+  `-DBRC_PLAY_AS_BEFORE` turns it all off.
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -64,7 +104,7 @@ README.md has the engines, the knobs, the voicing and the credits.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23172 · .rodata 2652 · .data.rel.ro 76 · .data 4 · .bss 36048).
+  (shipped: .text 37500 · .rodata 3040 · .data.rel.ro 108 · .data 44 · .bss 77552).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 1072.1 ARM instructions per rendered frame).
 - Knobs: `../../tools/brachetti_equiv/knob_liveness.py cordiera`.

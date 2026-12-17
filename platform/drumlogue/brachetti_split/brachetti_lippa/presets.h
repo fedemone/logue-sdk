@@ -3,11 +3,13 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       preset_column_in
-//   knobs.h          name_at
+//   knobs.h          RetunedKnob, name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
 //   models.h         k_Drumhead
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -72,19 +74,29 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob values each
 // preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI):
 // the Pitch knob is an offset in semitones from it.  The columns of the knobs
-// the host owns (Pitch, Poly, Velocity, Tone, Cutoff, Resnc) are never
-// loaded; the static_asserts below pin them.
+// the host owns (Pitch, Tone, Cutoff, Resnc) are never loaded; the
+// static_asserts below pin them.
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt Bend VlSt BnTm Snrs  Dky Pnch  Mtr  Hit InHm ApDl NzMx Blnd SnTn NzFq
-    {   0,  60,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 0: Snare
-    {   1,  47,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 1: SnrHvy
-    {   2,  41,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 2: Bendir
-    {   3,  54,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 3: MmSnare
-    {   4,  32,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 4: MmKick
-    {   5,  45,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 5: MmSnr2
-    {   6,  48,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 6: MmTom
-    {   7,  41,   0,   1,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 7: MmFloor
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt Bend VlSt BnTm Snrs  Dky Pnch  Mtr  Hit InHm ApDl NzMx Blnd SnTn NzFq
+    {   0,  60,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 0: Snare
+    {   1,  47,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 1: SnrHvy
+    {   2,  41,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 141,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 2: Bendir
+    {   3,  54,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 3: MmSnare
+    {   4,  32,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 4: MmKick
+    {   5,  45,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 5: MmSnr2
+    {   6,  48,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 6: MmTom
+    {   7,  41,   0,   0,   0,1999,  71,   0, 800,  30,   0,   0,   0,   0, 160,   0,   0,   0,   0,  10,  10,   0,   0, 800},   // 7: MmFloor
 };
+
+// Knobs retuned by ear on hardware after the preset was voiced: its row ships
+// the new value and the knob's anchor stays where the preset was voiced, so
+// the preset now plays what that knob position played (brc::RetunedKnob).
+static constexpr brc::RetunedKnob kRetuned[] = {
+    {2, Param::k_paramDkay, 160},   // Bendir: Dkay 1600 → 1410
+};
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramBend, 0, 0),
               "Bend is 0 on every preset: its mapping is the identity there");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramBendTm, 0, 0),

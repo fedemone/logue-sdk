@@ -7,6 +7,7 @@
  */
 
 #include "unit.h"
+#include "../brachetti_common/user_files_header.h"
 
 const __unit_header unit_header_t unit_header = {
     .header_size = sizeof(unit_header_t),
@@ -19,8 +20,10 @@ const __unit_header unit_header_t unit_header = {
     // The presets are the twelve families (brachetti_synth.h, kFamilies):
     // Kick Tom Kernel Snare Bar Plate Cymbal Noise World Lippa Pizzico
     // Cordiera.  Loading one switches the engine and puts that family's own
-    // values on the panel; Program then picks the instrument in it.
-    .num_presets = 12,
+    // values on the panel; Program then picks the instrument in it.  After
+    // them the player's eight files: selecting one loads its family, its
+    // instrument and its knobs (brachetti_common/user_files.h).
+    .num_presets = 12 + BRC_USER_FILE_PRESETS,
     .num_params = 24,
     .params = {
 
@@ -43,10 +46,12 @@ const __unit_header unit_header_t unit_header = {
         {0, 31, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the instrument's root note (no Pitch on Noise)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // Poly: voice cap 1-4, 2 by default (no Poly on Kernel)
-        {1, 4, 1, 2, k_unit_param_type_strings, 0, 0, 0, {"Poly"}},
-        // Velocity: -100 ghost .. 0 as played .. +100 wham
-        {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Velocity"}},
+        // File: which of the eight files Action saves into ("3 Kick2",
+        // "Empty 3").  Action: "Saved" · "Save?" · "--": turned down to Saved,
+        // it saves the family and every knob into File's file (user_files.h).
+        // The presets after the families load the files.  (Before: Touch and
+        // Velocity, then blank.)
+        BRC_USER_FILE_PARAMS,
 
         // Page 2 — common: master
         {-10, 30, 0, 0, k_unit_param_type_none, 1, 0, 0, {"Tone"}},

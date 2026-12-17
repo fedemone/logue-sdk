@@ -34,7 +34,7 @@ float TRXBassDrum::Process() {
 
     // Add harmonic distortion
     if (harmonics > 0.0f) {
-        value += harmonics * fastertanhf(sineOut * 3.0f) * env;
+        value += harmonics * fastertanhf_signed(sineOut * 3.0f) * env;
     }
 
     // Add noise burst
@@ -44,7 +44,7 @@ float TRXBassDrum::Process() {
 
     // Soft clip
     if (clip > 0.0f) {
-        value = fastertanhf(value * (1.0f + clip * 5.0f));
+        value = fastertanhf_signed(value * (1.0f + clip * 5.0f));
     }
 
     return value;

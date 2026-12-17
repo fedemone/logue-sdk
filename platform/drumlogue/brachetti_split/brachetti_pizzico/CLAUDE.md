@@ -43,13 +43,51 @@ README.md has where they come from, the knobs and the credits;
   knob ships 0 (static_asserts); `fixed_knob` gives the displaced knobs their
   values.  `TubRad` is relabelled `ApDelay`.  The knobs are anchored:
   `layer_knobs()` is exactly the identity at each preset's shipped values.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Shared code.**  The engine is `../../brachetti_common/modal_synth.h`; a
   change in the library reaches all twelve units.  Each file's `From
   brachetti_common` block lists the helpers it uses
   (`../../tools/brachetti_equiv/lib_uses.py --write` / `--check`).
 - **Nothing shared between units** (`kPresetNames`, `s_loop_lines`,
   `s_ap_lines` at namespace scope, `static`), **no user-defined
-  constructors**, **per-sample code `force_inline`**.
+  constructors**, **per-sample code `force_inline`**.  Keep `ULIBS +=
+  -Wl,-Bsymbolic` in `config.mk`: the family units share C++ names, and
+  without it a unit's own calls went to the dynamic linker by name (with
+  global binding, BrcKick ran BrcBar's code); `arm_size.sh` fails a unit that
+  leaves one to it, and `multi_load.sh` also loads them with global binding.
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  Each stroke takes the next of the two voices
+  (`strike_voice(note, false, 0)`), and joins that voice's ring only when it
+  rings the same note (a fast ratchet, or the round-robin wrapping onto it), carried and handed over as
+  on the one-drum families (kick, tom, snare). The hand-over copy loses its
+  delay line (`hand_over_lines`); the struck voice keeps it. A stroke on the
+  same note within 100 ms is a ratchet's: it glues (the same soft clip, at a
+  2.0 ceiling), so the limiter does not cut the ring at every stroke. Check a
+  change to it against the last commit (build `equiv_driver.cpp` both ways,
+  play one script through both); `-DBRC_PLAY_AS_BEFORE` turns it all off.
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -70,7 +108,7 @@ README.md has where they come from, the knobs and the credits;
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 19492 · .rodata 1508 · .data.rel.ro 68 · .data 4 · .bss 51824).
+  (shipped: .text 30860 · .rodata 1888 · .data.rel.ro 100 · .data 44 · .bss 109040).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 809.7 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_pizzico Guitar 4` (~1280 estimated A7 cycles

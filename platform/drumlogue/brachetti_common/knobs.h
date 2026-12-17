@@ -4,8 +4,8 @@
 //  * knob::*        raw header.c value → the number the DSP uses
 //  * Anchors        the shipped knob values (REFERENCE ANCHORS), and
 //    off_anchor / off_unity, whether a knob has moved off them
+//  * RetunedKnob    a shipped value retuned by ear: voiced_at, the anchor
 //  * HostKnob       the knobs the host owns: is_host_knob, seed_host_knobs
-//  * VelocityBias   the Velocity knob (ghost … as played … wham)
 //  * SequencerNote  the note the sequencer plays: preset root + Pitch knob
 //  * name_at, knob_text, format_*  the strings the drumlogue shows for a knob
 #include <cstddef>
@@ -35,11 +35,12 @@ inline float percent(int32_t v)      { return (float)v * 0.01f; }               
 inline float noise_freq(int32_t v)   { return clampf((float)v, 2.0f, 2000.0f); } // NzFltFrq 2-2000, in stored units (÷10 Hz)
 inline float gain_drive(int32_t v)   { return 1.0f + (fmaxf(0.0f, (float)v * 0.01f) * 20.0f); }  // Gain 0-100 → drive ×1..×21
 inline int32_t clamp_int(int32_t v, int32_t lo, int32_t hi) { return (v < lo) ? lo : ((v > hi) ? hi : v); }
-inline uint8_t poly(int32_t v)       { return (uint8_t)clamp_int(v, 1, 4); }    // Poly 1-4
+inline float shell_depth(int32_t v)  { return (float)clamp_int(v, 50, 300) * 0.1f; }    // Depth 50-300 → 5.0-30.0 in
 }  // namespace knob
 
 // ── Reference anchors ───────────────────────────────────────────────────────
-// The knob values the current preset shipped with, captured by LoadPreset
+// The knob values the current preset was voiced at (its shipped values,
+// except a knob retuned by ear since: RetunedKnob), captured by LoadPreset
 // through the same knob:: functions the mappings read.  Every knob mapping is
 // a function of the DELTA from its anchor, built so that a delta of 0 leaves
 // the calibrated sound exactly as voiced: a preset plays as shipped at its
@@ -68,14 +69,35 @@ inline bool off_anchor(float delta) { return delta < -0.001f || delta > 0.001f; 
 // The same test for an anchored FACTOR, which is exactly 1 at the anchor.
 inline bool off_unity(float factor) { return factor < 0.999f || factor > 1.001f; }
 
+// A knob retuned by ear after its preset was voiced.  The preset row ships
+// the new value, and the knob's anchor stays where the preset was voiced, so
+// the preset now plays what that knob position played before (and every
+// other position too).  A unit lists them in its presets.h, by preset and
+// knob (the knob's slot, or its standard role where the unit's anchors are
+// captured by role), and its anchors are captured through voiced_at().
+struct RetunedKnob {
+    uint8_t preset;     // the preset's index
+    uint8_t knob;       // the knob's slot (role in a ModalSynth unit)
+    int16_t voiced_at;  // the raw value the preset was voiced at
+};
+
+// The raw value preset `idx`'s knob mappings pivot on: where it was voiced,
+// if the knob was retuned since; the shipped value otherwise.
+template <size_t N>
+inline int32_t voiced_at(const RetunedKnob (&retuned)[N], uint8_t idx, uint8_t knob, int32_t shipped) {
+    for (size_t i = 0; i < N; ++i)
+        if (retuned[i].preset == idx && retuned[i].knob == knob) return retuned[i].voiced_at;
+    return shipped;
+}
+
 // ── The knobs the host owns ─────────────────────────────────────────────────
-// Performance and master controls (Pitch, Poly, Velocity, VlMllRes, Tone,
-// Cutoff, Resnc — whichever the unit has) are not part of a preset: a Program
+// Performance and master controls (Pitch, VlMllRes, Tone, Cutoff, Resnc —
+// whichever the unit has) are not part of a preset: a Program
 // change leaves them where they are, and Init() puts them at their header.c
 // defaults.  A unit lists them once, with those defaults, and both rules read
 // the same table:
 //
-//   static const brc::HostKnob kHostKnobs[] = {{k_paramPoly, 2}, ...};
+//   static const brc::HostKnob kHostKnobs[] = {{k_paramPitch, 0}, ...};
 //   LoadPreset:  if (p != k_paramProgram && !brc::is_host_knob(kHostKnobs, p)) load p
 //   Init:        brc::seed_host_knobs(*this, kHostKnobs);
 //
@@ -102,36 +124,6 @@ inline void seed_host_knobs(Synth& synth, const HostKnob (&knobs)[N]) {
 
 // MIDI velocity 0-127 → 0..1.
 inline float midi_velocity(uint8_t v) { return (float)v * 0.007874015f; }
-
-// ── The Velocity knob ───────────────────────────────────────────────────────
-// Biases every strike ONCE, at NoteOn, before anything reads the velocity.
-// 0 returns the incoming velocity EXACTLY (knob_exp2(0) is exactly 1.0), so
-// the default knob keeps every preset and every render byte-identical.
-//   knob < 0 → ghost notes: down to x0.19 (velocity 127 lands at ~24)
-//   knob > 0 → wham:        up to x5.28, clamped at kWhamMax, so any stroke
-//                           above ~velocity 25 saturates to a full-force hit.
-struct VelocityBias {
-    // How far a full "wham" may push a strike PAST the calibrated maximum.
-    // Every preset is voiced at velocity 1.0, so without an over-range the top
-    // of the knob would do nothing whenever the sequencer already sends 127.
-    // 1.30 is a hit ~2.3 dB hotter; the shaping downstream clamps at its
-    // calibrated maxima, so the over-range reads as energy, not a new timbre.
-    static constexpr float kWhamMax = 1.30f;
-    // Floor: a ghosted strike must stay a strike — below this the magnitude
-    // squelch can retire the voice before it speaks.
-    static constexpr float kGhostMin = 0.02f;
-
-    float bias = 0.0f;   // -1 (ghost) .. 0 (as played) .. +1 (wham)
-
-    void set(int32_t knob_value) { bias = clampf((float)knob_value * 0.01f, -1.0f, 1.0f); }
-
-    float apply(float vel_norm) const {
-        if (bias == 0.0f) return vel_norm;
-        const float scaled = vel_norm * knob_exp2(2.4f * bias);
-        const float ceil_v = (bias > 0.0f) ? (1.0f + (kWhamMax - 1.0f) * bias) : 1.0f;
-        return clampf(scaled, kGhostMin, ceil_v);
-    }
-};
 
 // ── The note the sequencer plays ────────────────────────────────────────────
 // The drumlogue's sequencer (GateOn) plays the preset's ROOT note plus the
@@ -205,6 +197,12 @@ inline const char* format_int(char* buf, size_t size, int value) {
 // "40%", "Rs40%": a percentage with an optional prefix.
 inline const char* format_percent(char* buf, size_t size, int value, const char* prefix = "") {
     snprintf(buf, size, "%s%d%%", prefix, value);
+    return buf;
+}
+
+// "16.7in": a non-negative value stored in tenths, with its unit.
+inline const char* format_tenths(char* buf, size_t size, int32_t tenths, const char* unit) {
+    snprintf(buf, size, "%d.%d%s", (int)(tenths / 10), (int)(tenths % 10), unit);
     return buf;
 }
 

@@ -63,7 +63,7 @@ parameters then edit that cached copy in real time.
               │  fm_op_t    │  fm_operator.h  (scalar FM operator,
               │             │   phase / FM / AM / feedback)
               └─────────────┘
-              math helpers: float_math.h, sine_neon.h, constants.h
+              math helpers: float_math.h (../common), sine_neon.h, constants.h
 ```
 
 ### Signal flow (per voice, per sample)

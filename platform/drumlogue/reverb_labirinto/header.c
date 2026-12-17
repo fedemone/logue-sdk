@@ -36,14 +36,14 @@ const __unit_header unit_header_t unit_header = {
     .api         = UNIT_API_VERSION,
     .dev_id      = 0x46654465U,   // 'FeDe' - https://github.com/fedemone/logue-sdk
     .unit_id     = 0x00010000U,
-    .version     = 0x00010200U,   // v1.2.0 - adds SYNC (param count 12 -> 13)
+    .version     = 0x00010300U,   // v1.3.0 - adds the cinema preset and PILL=5 (hall)
     .name        = "NeonLabirinto",
     .num_presets = 0,
     .num_params  = 13,
     .params = {
         // Page 1: Main reverb controls
         // ID 0: Preset name
-        { 0, 4, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Preset"} },
+        { 0, 5, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Preset"} },
         // ID 1: TIME mid RT60 x0.1 s  (1=0.1s .. 100=10.0s)
         { 1, 100, 20, 50, k_unit_param_type_none, 0, 0, 0, {"TIME"} },
         // ID 2: LOW  low-freq RT60 x0.1 s
@@ -58,8 +58,9 @@ const __unit_header unit_header_t unit_header = {
         { 0, 200, 100, 100, k_unit_param_type_percent, 0, 0, 0, {"WIDE"} },
         // ID 6: DFSN diffusion/complexity  0%-100%
         { 0, 100, 50, 100, k_unit_param_type_percent, 0, 0, 0, {"DFSN"} },
-        // ID 7: PILL routing mode  0=sparse(2ch), 1=ping-pong(bank swap), 2=stone(6ch), 3=full(8ch), 4=shimmer(8ch+)
-        { 0, 4, 3, 3, k_unit_param_type_none, 0, 0, 0, {"PILL"} },
+        // ID 7: PILL routing mode  0=sparse(2ch), 1=ping-pong(bank swap), 2=stone(6ch), 3=full(8ch), 4=shimmer(8ch+),
+        //                          5=hall(8ch + early reflections and input diffusion: the cinema preset)
+        { 0, 5, 3, 3, k_unit_param_type_none, 0, 0, 0, {"PILL"} },
 
         // Page 3:
         // ID 8: SHMR shimmer frequency for microtonal low pitch shimmer (PILL=4)

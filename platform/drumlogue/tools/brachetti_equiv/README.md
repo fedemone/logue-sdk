@@ -26,9 +26,9 @@ unchanged, checked bit-identical to them by `brachetti_check.sh` (below,
 
 | Unit (directory) | On the drumlogue | Presets | Knobs | Engine |
 |---|---|---|---|---|
-| [`brachetti_kick`](../../brachetti_split/brachetti_kick/) | `BrcKick` | Kick2, 808Sub, Kick | 24 | membrane modes + boom + thump |
+| [`brachetti_kick`](../../brachetti_split/brachetti_kick/) | `BrcKick` | Kick2, 808Sub, Kick; added: Boom | 24 | membrane modes + boom + thump |
 | [`brachetti_tom`](../../brachetti_split/brachetti_tom/) | `BrcTom` | Djambe, Ac Tom, DeepBs, Conga, Handpn, Bongo, RackTom; added: DjmTone, DjmSlap, DjmBass, CngOpen, CngMute, CngSlap, CngHeel, Tumba, BngMach, BngHmbr, TblaNa, TblaTin, TblaTun, TblaGe, TblGeBd, TblaKe, DrbDoum, DrbTek, DrbKa, TalkUp, TalkDn, SurdOpn, SurdMut, Tambrim, UduBass | 24 | membrane modes + boom + strike transient |
-| [`brachetti_kernel`](../../brachetti_split/brachetti_kernel/) | `BrcKernel` | Timpni, Taiko | 21 (+1 blank) | dense coupled-resonator drum kernel |
+| [`brachetti_kernel`](../../brachetti_split/brachetti_kernel/) | `BrcKernel` | Timpni, Taiko; added: Odaiko, GrCassa, FlrTom, Tenor, DkTenor | 21 (+1 blank) | dense coupled-resonator drum kernel |
 | [`brachetti_snare`](../../brachetti_split/brachetti_snare/) | `BrcSnare` | AcSnre, MrchSnr, BrshSnr, RimShot; added: BndDoum, BndTek, CajBass, CajSlap | 24 | modal head + snare-wire resonators |
 | [`brachetti_bar`](../../brachetti_split/brachetti_bar/) | `BrcBar` | Marmba, TblrBel, Vibrph, Wodblk, Kalimba, StelPan, Claves, GlsBwl, SltDrm, GlsBotl; added: WdBlkHi, TmplBlk, SltDrHi, SltDrLo, Bamboo, Coconut, UduTone, KlmbE4, KlmbA4 | 24 | free-bar modes + mallet |
 | [`brachetti_plate`](../../brachetti_split/brachetti_plate/) | `BrcPlate` | Cowbel, Trngle, BelTre, Tick; added: AgogoHi, AgogoLo, Zills | 24 | plate modes + ring-coupled noise |
@@ -145,16 +145,15 @@ is removed when every render was bit-identical.
 | noise | Pitch, Partls, Dkay, Mterl, Inharm, TubRad | no modal body, nothing depends on the note; Dkay only set how fast AllNoteOff fades a voice, kept exact as a per-preset constant |
 | kick, tom, snare, bar, plate | — | every knob is live (the original wired each knob into each family on purpose) |
 
-`dead_params.py` also flags Poly on the cymbals: one strike per session cannot
-show a voice cap.  Poly is live there (it decides when a different note gets
-its own voice) and is kept.  On kick, tom, snare, bar and plate `Partls` keeps
+Poly's slot has since become blank on every unit (below): each plays two
+voices (`brc::kVoices`).  On kick, tom, snare, bar and plate `Partls` keeps
 only positions 0-4: in the original, 5-7 select which resonator of the Koto
 string the knobs edit.
 
 ### Knobs: common, then dedicated
 
 Each unit puts the same eight **common knobs** on its first two pages —
-`Program` · `Pitch` · `Poly` · `Velocity`, then `Tone` · `Cutoff` · `Resnc` ·
+`Program` · `Pitch` · (blank) · (blank), then `Tone` · `Cutoff` · `Resnc` ·
 `Gain` — and its family's **dedicated knobs** from page 3 on
 ([`common_knobs.h`](../../brachetti_common/common_knobs.h); a unit without
 one of the common knobs leaves its slot blank, so they are in the same place
@@ -177,7 +176,19 @@ where a standard name hid what a knob does in a family, it was relabelled:
 | lippa | `Bend` (VlMllRes), `BendTm` (Partls), `Snares` (Model), `Blend` (NzRes), `SnrTone` (NzFltr) | Rel | `ApDelay` |
 | pizzico | BrcLippa's, the snares named `Buzz` (Model) and `BuzzTon` (NzFltr) | Rel | `ApDelay` |
 | cymbal | — | a slot of its own | `Tang` `Density` |
-| kernel | — | a slot of its own | `Knock` `Fill` |
+| kernel | `Depth` (a slot of its own: the shell's air on FlrTom and DkTenor) | a slot of its own | `Knock` `Fill` |
+
+The common slots 2-3 are `File` and `Action` on every unit: the player's
+own files, which the unit's `unit.cc` handles and the engine never sees
+(`brachetti_common/user_files.h`; [The player's files](#the-players-files)
+below).  The tools that compare sound build them out (`-DBRC_NO_USER_FILES`:
+both slots blank, the unit's own presets alone: the instruments, Brachetti's
+families).  They held `Poly`, then
+`Touch` and `Velocity`: with a restroke joining the ring it lands on, the voice count no
+longer shaped a ratchet, so every unit plays two voices (`brc::kVoices`), and
+a strike takes the incoming velocity as it is, with the human touch as
+shipped (`-DBRC_NO_TOUCH` builds it out, for the tools that compare two
+strikes).
 
 **Punch** is the transient shaper all twelve share (`brc::Punch`): a gain curve
 from each strike that lets the attack through and lowers the body after it
@@ -241,10 +252,26 @@ drives the 40-preset original and the renumbered family unit.  The script
 covers every preset at four velocities, a held gate, MIDI notes and chords,
 every knob at its ends, centre, default and random points (set before the
 strike and again while the voice rings), stacked strokes at roll, flam and slow
-spacings with Poly and Pitch moving, Program changes over ringing voices,
+spacings with Pitch moving, Program changes over ringing voices,
 Reset / Suspend / AllNoteOff / pitch bend mid-ring, and 120 random sessions.
 Both builds are host builds without `-ffast-math`, so any difference at all in
 the output is a real one.
+
+The family units play a few things the original never did: the human touch
+on every strike, the accent past velocity 0.8, a restroke that joins the
+ring it lands on and the ratchet's glue (brachetti_common README:
+`StrikeFeel`, `RollClock`, `ModalSynth::strike_voice`).  `run_equiv.sh` and
+`arm_equiv.sh` therefore build both sides with `-DBRC_PLAY_AS_BEFORE`, under
+which `brc::kPlayAsBefore` turns all of it off (BrcWorld keeps its touch,
+which the original had), so the comparison stays the one it was; the units
+ship with it on.  With the flag, all twelve units rendered bit-identically
+to the commit before those changes (62,627 renders, `--fuzz 150 --seed 5`).
+
+The original has a Poly knob and the family units two voices, so both
+scripts open every scenario with `param_if Poly 2` (`gen_scenarios.py
+--their-boot Poly=2`): `param_if` sets a knob only on a unit that has it.
+A unit with no preset in common with the original (World, Cordiera, Lippa,
+Pizzico) has nothing to compare, and both scripts say so and pass.
 
 ```
 ./run_equiv.sh ../../brachetti_split/brachetti_kick        # or any of the eight
@@ -333,6 +360,26 @@ can bite: with its sample rate a compile-time constant, GCC turned every
 rate in a variable (`m_sr`) and measures −149 dB, as before the
 restructuring.
 
+Later the modal bank (`ModalBank`) and the kernel's bank gained wider NEON
+paths (four modes per vector, the kernel four samples per pass) and Lippa's
+x⁵⁰ lost its `__powisf2` call.  Against the build before them, measured with
+the same driver on the same script, the host renders are bit-identical, and
+on ARM the modal families differ at rounding level (worst render: kick
+−121 dB, bar −104, plate −104, snare −103, world −106, cordiera −112, tom
+−105; Lippa and Pizzico bit-identical).  The kernel's bank is bit-identical
+on ARM too; its shipped build now tunes its modes with `cos_0_pi`
+(`float_math.h`) instead of `cosf`, −74 dB from the `cosf` build on the host
+and on ARM (−56 dB in the worst render: the phase drift of long-ringing
+high modes rounded differently, as the cymbal above).  Under
+`-DBRC_PLAY_AS_BEFORE`, which `run_equiv.sh` and `arm_equiv.sh` build with,
+it keeps `cosf`.
+
+[`float_math_test.cpp`](float_math_test.cpp) measures the approximations
+those paths use (the reciprocal, square-root and cosine functions in
+`common/float_math.h`, the copy every drumlogue unit includes) over every float in their ranges, and that
+each four-lane version equals the scalar one; build it for the host and for
+ARM (its header has both commands) after changing any of them.
+
 ### Units loaded together
 
 The drumlogue runs several units in one process.  [`multi_load.sh`](multi_load.sh)
@@ -348,6 +395,15 @@ showed the first-loaded unit's Program names (BrcKernel read "Marmba",
 Each table is now private to its unit, and `arm_size.sh` fails any unit with a
 unique symbol.
 
+It then loads all of them again with `RTLD_GLOBAL`, in case the drumlogue
+loads units so.  The family units share C++ names (`BrachettiSynth`,
+`brc::RingOver<BrachettiSynth>`), and their calls that were not inlined —
+`NoteOn`, `processBlock`, `getParameterValue` — went through the dynamic
+linker by name: with global binding BrcKick showed BrcBar's instruments, and
+BrcBar loaded after BrcKick crashed.  Every unit's `config.mk` now links with
+`-Wl,-Bsymbolic`, and `arm_size.sh` fails a unit that still leaves a call of
+its own to the dynamic linker.
+
 ```
 ./multi_load.sh          # Brachetti + all twelve; exit 1 and the differing strings, or a duplicated unit_id
 ```
@@ -359,6 +415,33 @@ and BrcLippa's mymembrane~ presets, 512,286; with BrcPizzico, 512,206
 (twelve: the same thirteen loop presets in two units, eighty fewer Program
 names).  With Brachetti added (thirteen units; it is walked preset by preset,
 every Program of every family): 1,196,872 (fewer since Brachetti's number slots stopped being strings knobs and Cutoff / NzFltFrq became 1-200).
+With the player's files built in (as shipped: `File`'s and `Action`'s
+texts, Brachetti walked through its eight file presets too, and every
+preset's name; a family unit's presets are its instruments, which the
+Program walk already plays, so it is walked once): 1,932,865.
+
+### The player's files
+
+[`user_files_check.sh`](user_files_check.sh) builds each of the thirteen
+units as a host shared library whose files go to an empty folder of its own
+(`-DBRC_USER_DIR`), and drives it through its SDK callbacks
+([`user_files_check.cpp`](user_files_check.cpp)): `File` and `Action`
+(names, texts, ranges); the presets — a family unit's instruments, each
+playing exactly as the `Program` knob does, Brachetti's twelve families —
+then one per file; a save, then the file's preset loaded from another
+state, gives every knob back; a program load's burst of sets never saves
+and leaves `Action` resting, nor does `Action` save just after a preset
+load, and a file preset right after a burst is skipped; the reader's
+refusals, each with its reason and changing nothing, and its leniency (a
+name in another case, an unknown knob, a value out of range, the
+instrument by number, a copy under another number); Brachetti's file loads
+its family; the preset index follows the preset loaded last, and the
+`Program` knob after it.  Then every file a save wrote must read as JSON, and
+no temporary file may be left.
+
+```
+./user_files_check.sh    # ~5 s a unit (the guard's waits); exit 0 = all thirteen pass
+```
 
 ### Brachetti: all twelve in one unit
 
@@ -388,13 +471,13 @@ out): two fresh instances of each unit, the same history, one changed while
 a held gate rings — the outputs must stay identical, and the next strike
 must play the new instrument.
 
-Result: `IDENTICAL — 12 families, 35736 renders, 210086 knob read-backs, 36 ring-over cases`.
+Result: `IDENTICAL — 12 families, 37480 renders, 219485 knob read-backs, 36 ring-over cases`.
 
 **The CPU budget.**  [`ring_budget_check.sh`](ring_budget_check.sh) builds
 [`ring_budget_check.cpp`](ring_budget_check.cpp) against every family unit:
 every instrument at the voice cap, a Program change while it rings, the next
 instrument struck as often; after every strike the two copies must hold no
-more live voices than one instrument's budget (Poly; one full bank on the
+more live voices than one instrument's budget (`kVoices`; one full bank on the
 kernel), and the old sound must ring until the first strike.  Against
 Brachetti it checks the family switch: the family left behind has no live
 voice after the new one's first strike.  Without the budget it measures 8
@@ -573,7 +656,8 @@ say why each was needed.
 whether a knob has become dead after a change; [`knob_liveness.py`](knob_liveness.py)
 shows how much each knob moves each preset (`./knob_liveness.py tom noise`).
 [`restrike_check.py`](restrike_check.py) strikes each preset twice on one
-voice, 30-600 ms apart, and compares the second strike's high frequencies
+voice (it builds with `-DBRC_VOICES=1`, and `-DBRC_NO_TOUCH` so the two
+strikes are alike), 30-600 ms apart, and compares the second strike's high frequencies
 with the same strike on a silent voice plus the ring: a restrike that clicks
 stands out (BrcLippa's MmFloor did, 2.9x; `./restrike_check.py lippa
 pizzico`).  It builds [`strike_roll.cpp`](strike_roll.cpp), which renders any

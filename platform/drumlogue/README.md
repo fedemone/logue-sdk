@@ -16,7 +16,7 @@ Firmware version >= 1.00 is required to run user units built with SDK version 2.
 
  The [documentation map](../../README.md#documentation-map) in the repository README lists every document of the custom units below, and what each one holds.
 
- * [common/](common/) : Common headers.
+ * [common/](common/) : Common headers, on every unit's include path. Among them `float_math.h`, the one copy of the fast math library every custom unit uses (the SDK's functions, the cephes NEON vector math, the reciprocal / square-root estimates and the [0, π] cosine): `tools/brachetti_equiv/float_math_test.cpp` measures its approximations.
  * [dummy-synth/](dummy-synth/) : User synth project template.
  * [dummy-delfx/](dummy-delfx/) : User delay effect project template.
  * [dummy-revfx/](dummy-revfx/) : User reverb effect project template.

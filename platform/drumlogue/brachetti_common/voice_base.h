@@ -16,8 +16,10 @@
 //   x  = punch.apply(x)           the Punch knob's transient shaper (idle at 0)
 //   x  = tone_tilt(x)             if the Tone knob is off 0 (master_stage.h)
 //   x  = (the unit's onset ramp, if it has one)
-//   x  = fade_out(x)              only while a preset change fades it
-//   bus += x * MasterStage::kBusGain
+//   x  = fade_out(x)              only while a preset change fades it, or a
+//                                 hand-over (hand_over) plays it out
+//   bus += x * out_gain           MasterStage::kBusGain × the strike's touch
+//                                 and accent (StrikeFeel)
 //   retire_when_done()
 #include "attributes.h"   // force_inline: per-sample code stays inline in every unit
 #include <cstddef>
@@ -29,6 +31,16 @@
 namespace brc {
 
 constexpr int kNumVoices = 4;   // the CPU budget: at most four voices ring at once
+// The voices a unit plays at once: two, where the Poly knob it replaced
+// (common slot 2, now blank) shipped and every preset was voiced.  A third
+// strike takes the oldest voice; a restrike of the same note joins its own
+// (kStrikeKeep).  Up to kNumVoices fits the CPU budget.  A check tool may
+// build with -DBRC_VOICES=1 (restrike_check.py: every strike on one slot).
+#ifndef BRC_VOICES
+#define BRC_VOICES 2
+#endif
+constexpr uint8_t kVoices = BRC_VOICES;
+static_assert(kVoices >= 1 && kVoices <= kNumVoices, "kVoices: 1 to kNumVoices");
 
 // A ringing voice is retired once its level stays under -80 dB, but never in
 // the first ~20 ms of a strike, while the exciter is still building it up.
@@ -47,7 +59,7 @@ struct VoiceBase {
     bool    is_active        = false;
     bool    is_releasing     = false;
     uint8_t current_note     = 60;
-    float   current_velocity = 0.0f;   // MIDI velocity × the Velocity knob
+    float   current_velocity = 0.0f;   // MIDI velocity, 0..1, with the human touch
 
     // Preset-change fade.  A voice cannot survive a preset change — the new
     // preset rewrites the per-voice coefficients — so it fades out and is
@@ -55,12 +67,23 @@ struct VoiceBase {
     // skipped entirely.
     float fade     = 1.0f;
     float fade_mul = 1.0f;   // < 1 only while fading out
+    // The hand-over (ModalSynth::strike_voice): a voice struck again while it
+    // rings plays on, as it rang, in a spare slot, fading out linearly by
+    // hand_dec per sample under the new stroke's onset ramp (its exact
+    // complement: the ring goes on at its level while the new stroke fades
+    // in).  0 in normal play and in a preset change's fade.
+    float hand_dec = 0.0f;
 
     Exciter exciter;
 
     float tone_lp = 0.0f;    // Tone tilt EQ memory
     float mag_env = 0.0f;    // level follower for the squelch (α = 0.01, τ ≈ 2 ms)
     Punch punch;             // the transient shaper: the unit triggers it at the strike
+    // Set at the strike (StrikeFeel, voice_layers.h): the voice → bus gain
+    // (MasterStage::kBusGain × the strike's touch and accent level) and the
+    // accent's Tone offset (added to the Tone knob for this voice).
+    float out_gain    = 0.0f;
+    float accent_tone = 0.0f;
 
     void start(uint8_t note, float velocity) {
         is_active        = true;
@@ -74,12 +97,21 @@ struct VoiceBase {
         mag_env  = 0.0f;
         fade     = 1.0f;     // a re-struck slot is no longer fading
         fade_mul = 1.0f;
+        hand_dec = 0.0f;
         exciter.restart();
         tone_lp  = 0.0f;
         punch.reset();
     }
 
     force_inline bool fading() const { return is_active && fade_mul < 1.0f; }
+
+    // Hand this voice over: it fades out linearly by `dec` per sample (the
+    // new stroke's onset increment).  Fading, so it is no longer live.
+    void hand_over(float dec) {
+        fade     = 1.0f;
+        fade_mul = 0.0f;
+        hand_dec = dec;
+    }
 
     // Samples since the strike (which voice is the oldest).
     uint32_t age() const { return (uint32_t)exciter.current_frame; }
@@ -109,6 +141,11 @@ struct VoiceBase {
 
     force_inline float fade_out(float x) {
         if (fade_mul < 1.0f) {
+            if (hand_dec > 0.0f) {
+                fade -= hand_dec;
+                if (!(fade > 0.0f)) { fade = 0.0f; is_active = false; }
+                return x * fade;
+            }
             x *= fade;
             fade *= fade_mul;
             if (fade < 0.001f) is_active = false;
@@ -125,8 +162,7 @@ struct VoiceBase {
 };
 
 // ── Voice set helpers ───────────────────────────────────────────────────────
-// Round-robin within the first `cap` slots, so the Poly knob truly sets (and
-// the display truly shows) the polyphony.
+// Round-robin within the first `cap` slots (kVoices).
 inline uint8_t next_voice(uint8_t last, uint8_t cap) {
     return (uint8_t)((last + 1) % cap);
 }
@@ -168,7 +204,7 @@ inline uint8_t live_voices(const Voice (&voices)[N]) {
 // Fade the oldest live voice out with the preset-change fade (~10 ms, click-
 // free): a Program change lets the old instrument ring on, and each strike of
 // the new one takes its voice from the old one's oldest, so the two together
-// never exceed one instrument's Poly (the CPU budget).  The voice needs age().
+// never exceed one instrument's kVoices (the CPU budget).  The voice needs age().
 template <class Voice, int N>
 inline void fade_out_oldest(Voice (&voices)[N]) {
     int oldest = -1;

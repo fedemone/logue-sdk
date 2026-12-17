@@ -13,6 +13,8 @@
  *     and resampled 44.1k -> 48k so drumlogue playback is 1:1 in time.
  * Regeneration: scratchpad standalone/ (extract_modes.py, densefill.py,
  * reshape_transient.py, emit_data.py) -- see PROGRESS2.md.
+ * FlrTom's and Tenor's tables are in modal_drum_data_toms.h, measured by
+ * tools/kernel_tables/kernel_table.py (its README says how).
  */
 #include <stdint.h>
 
@@ -963,6 +965,25 @@ static const float kTaikoTransient48[3360] = {
 // with 1-pole noise coefficients re-fit for 48 kHz (same cutoff in Hz).
 //   105_timp_wedge:  exc .14 knock .45 dscale 1  bloom 4ms  floor 0    noise 0
 //   110_taiko_wedge: exc .11 knock .30 dscale 10 bloom 16ms floor .12  noise .18/2.8, cutoff .5->.008 sweep 2 Hz
+// The air inside a drum's shell, between its two heads (FlrTom, DkTenor):
+// the trapped air is a spring that couples the batter head's (0,1) mode with
+// the resonant head's, and the air column rings on its own.  The kernel then
+// plays the table's two (0,1) partials (lo, hi) as two coupled heads, and
+// retunes mode ax to the column's first axial mode, which neither the strike
+// glide nor the head tension moves.  The shell depth L scales the coupling
+// (fc ∝ 1/√L: a deeper shell holds more air, a softer spring) and the column
+// (∝ 1/L).  Fitted on the floor-tom recording at its own depth L0 (presets.h).
+struct ModalDrumCavity {
+    int   lo, hi, ax;   // table modes: the batter's (0,1), the resonant head's (0,1), the axial air mode
+    float fb0, fr0;     // the two heads' own (0,1) frequencies, uncoupled (Hz, at the table's pitch)
+    float L0;           // the shell depth of the fit (inches)
+    float ax0;          // the axial air mode at L0 (Hz)
+    float fc0;          // the coupling through the air at L0 (Hz)
+    float mu;           // the resonant head's share of the sound at the batter (a close mic)
+    float d_b, d_r;     // the heads' losses (1/s: amplitude decay rate, at Dkay/Rel as shipped)
+    float E;            // the strike's force on the batter, per unit of the bank's excitation
+};
+
 struct ModalDrumRecipe {
     const ModalDrumMode* modes; int num_modes;
     const float* transient; int transient_len;
@@ -978,8 +999,14 @@ struct ModalDrumRecipe {
     float noise_sweep_hz;  // cutoff sweep-down rate
     float out_gain;        // absolute output level (raw vel=1.0 peak -> 0.95)
     float root_note;       // MIDI note of the drum's dominant sustained partial (= shipped preset Note; Timpani 165.5 Hz -> E3/52)
+    float glide_amount;    // strike pitch glide: every mode starts this much sharp per unit velocity ...
+    float glide_decay;     // ... and settles at this rate (1/s; 1/tau)
+    float glide_damp;      // extra decay rate (1/s) per unit of glide: the head loses energy fastest while the strike still stretches it (0 = none)
+    float amp_tilt;        // mode levels x 2^(-amp_tilt x octaves above mode 0): a darker drum (0 = the table's own balance)
+    float material_hz;     // Mterl tilts the decay of the modes above this (Hz, the table's own frequency)
+    const ModalDrumCavity* cavity;   // the shell's air (nullptr: none; the Depth knob acts only with one)
 };
 
-static const ModalDrumRecipe kTimpaniRecipe = { kTimpaniModes, 280, kTimpaniTransient48, 3360, 0.14f, 0.45f, 1.0f, 4.0f, 0.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 52.0f };
+static const ModalDrumRecipe kTimpaniRecipe = { kTimpaniModes, 280, kTimpaniTransient48, 3360, 0.14f, 0.45f, 1.0f, 4.0f, 0.00f, 0.00f, 3.0f, 0.471033f, 0.007352f, 6.0f, 0.961f, 52.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f, nullptr };
 
-static const ModalDrumRecipe kTaikoRecipe   = { kTaikoModes, 71, kTaikoTransient48, 3360, 0.11f, 0.30f, 10.0f, 16.0f, 0.12f, 0.18f, 2.8f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f };
+static const ModalDrumRecipe kTaikoRecipe   = { kTaikoModes, 71, kTaikoTransient48, 3360, 0.11f, 0.30f, 10.0f, 16.0f, 0.12f, 0.18f, 2.8f, 0.471033f, 0.007352f, 2.0f, 0.952f, 41.0f, 0.10f, 45.0f, 0.0f, 0.0f, 700.0f, nullptr };

@@ -27,24 +27,57 @@ README.md lists the presets and what every knob does.
 - **REFERENCE ANCHORS.**  LoadPreset captures each knob's shipped value into
   `m_anchor` through the same `knob::` function the mapping reads; every knob
   mapping is a function of the DELTA from it, built so the delta 0 gives
-  exactly the shipped sound (`knob_exp2(0)` is exactly 1.0 — `fasterpow2f(0)`
-  is not).  A new mapping must be anchored the same way, or the presets move.
+  exactly the shipped sound (`knob_exp2(0)` is exactly 1.0; `fastpow2f(0)`,
+  which it uses off the anchor, is 1.00002).  A new mapping must be anchored the same way, or the presets move.
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
   knobs (`../../brachetti_common/common_knobs.h`: `brc::CommonKnobs` handles
   them), the same on all twelve units; the pages after them are this family's.
   `ParamIndex` (`presets.h`) must match `header.c` slot for slot (a
   static_assert checks the count; the order is on you), header defaults must
   equal preset 0's row, and `kHostKnobs` (`presets.h`) must match the defaults
-  of the knobs LoadPreset skips (Poly, Velocity, Tone, Cutoff, Resnc —
+  of the knobs LoadPreset skips (Tone, Cutoff, Resnc —
   static_asserts pin their table columns).  Pitch's slot is blank
   (`k_paramNoPitch`).  Slot 19 is `Punch`.  A knob relabelled in `header.c` is
   listed in `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still
   compares it with the original; a knob with a new job is left out of the
   comparison and named.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **Punch** is the shared transient shaper (`brc::Punch`, `voice_layers.h`):
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB;
+  this family takes no hit position), come from two hands (the odd ones
+  0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  There is no join: a same-note restroke inside
+  `kRollFuseSec` fuses as before. A stroke on the same note within 100 ms is a
+  ratchet's: it glues (the same soft clip, at a 2.0 ceiling), so the limiter
+  does not cut the ring at every stroke. `run_equiv.sh` and `arm_equiv.sh`
+  build with `-DBRC_PLAY_AS_BEFORE`, which turns all of this off, so they
+  still compare with the original; check a change to it against the last
+  commit instead (build `equiv_driver.cpp` both ways, play one script through
+  both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -61,14 +94,18 @@ README.md lists the presets and what every knob does.
   `#include` from outside this folder must also go in `../../brachetti/families.h`.
   After a change here run `../../tools/brachetti_equiv/brachetti_check.sh` too
   (it must stay IDENTICAL: Brachetti plays this family bit for bit as this unit).
-- **Nothing shared between units.**  The drumlogue loads several units into one
-  process, and a static local of an inline function or template (a table, a
-  buffer) becomes an STB_GNU_UNIQUE symbol the loader shares among all of
+- **Nothing shared between units.**  The drumlogue loads several units into
+  one process, and a static local of an inline function or template (a table,
+  a buffer) becomes an STB_GNU_UNIQUE symbol the loader shares among all of
   them: the family units once all showed the first-loaded unit's Program
   names.  Keep tables at namespace scope with `static` (as `kPresetNames` in
   `presets.h`) and build display strings in `brc::knob_text`.  `arm_size.sh`
   fails a unit with a unique symbol; `multi_load.sh` checks the units loaded
-  together.
+  together.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`: the family units
+  share C++ names, and without it a unit's own calls went to the dynamic
+  linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
 - **Exact math for coefficients.**  Tuning and decay coefficients use exact
   `expf` / `cosf` / `exp2f`: the `faster*` approximations in `float_math.h`
   are badly wrong for small arguments and shift low mode frequencies.
@@ -87,7 +124,7 @@ README.md lists the presets and what every knob does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 8732 · .rodata 700 · .data.rel.ro 44 · .data 1104 · .bss 292).
+  (shipped: .text 19120 · .rodata 1060 · .data.rel.ro 76 · .data 2480 · .bss 4872).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

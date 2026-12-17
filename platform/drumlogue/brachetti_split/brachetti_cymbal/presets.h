@@ -21,8 +21,8 @@
 enum ParamIndex : uint8_t {
     k_paramProgram   = brc::CommonLayout::k_paramProgram,  // 0  page 1: common (brc::CommonLayout)
     k_paramPitch     = brc::CommonLayout::k_paramPitch,  // 1
-    k_paramPoly      = brc::CommonLayout::k_paramPoly,  // 2
-    k_paramVelocity  = brc::CommonLayout::k_paramVelocity,  // 3
+    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  File: the unit's (user_files.h)
+    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  Action: the unit's (user_files.h)
     k_paramTone      = brc::CommonLayout::k_paramTone,  // 4  page 2: common (brc::CommonLayout)
     k_paramCutoff    = brc::CommonLayout::k_paramCutoff,  // 5
     k_paramResnc     = brc::CommonLayout::k_paramResnc,  // 6
@@ -79,18 +79,21 @@ static inline const char* preset_name(uint8_t idx) {
 // One row per preset, one column per knob in slot order: the knob values the
 // preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
 // not a knob value: the Pitch knob is an offset in semitones from it.  The
-// columns of the knobs the host owns (Poly, Velocity, VlMllRes, Tone, Cutoff,
-// Resnc) are never loaded; the static_asserts below pin them so a preset
-// cannot quietly ship its own.  int16_t: the stored range is [-10, 1999].
+// columns of the knobs the host owns (VlMllRes, Tone, Cutoff, Resnc) are
+// never loaded; the static_asserts below pin them so a preset cannot quietly
+// ship its own.  int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Ptls  Dky  Rel  Mtr  Hit InHm TbRd Pnch
-    {   0,  65,   0,   1,   0,1999,  71,   5, 800,  45,   0,   0,   3, 200,  18,  28,   0,   1,  15,   0},   // 0: Cymbal
-    {   1,  50,   0,   1,   0,1999,  71,  20, 200,   2,   0,   0,   3, 190,  20,   1,   0,   1,  20,   0},   // 1: Gong
-    {   2,  79,   0,   1,   0,1999,  71,   0, 900,  49,   0,   0,   3, 200,  18,  18,   0,   1,  12,   0},   // 2: HHat-O
-    {   3,  69,   0,   1,   0,1999,  71,   0, 900,  50,   0,   0,   3, 190,  18,  28,   0,   1,  17,   0},   // 3: Ride
-    {   4,  60,   0,   1,   0,1999,  71,   0, 900,  49,   0,   0,   3, 200,   8,  16,   0,   1,   1,   0},   // 4: RidBel
-    {   5,  76,   0,   1,   0,1999,  71,   5, 800,  45,   0,   0,   3, 200,  18,  28,   0,   1,  15,   0}    // 5: Splash
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Ptls  Dky  Rel  Mtr  Hit InHm TbRd Pnch
+    {   0,  65,   0,   0,   0,1999,  71,   5, 800,  45,   0,   0,   3, 200,  18,  28,   0,   1,  15,   0},   // 0: Cymbal
+    {   1,  50,   0,   0,   0,1999,  71,  20, 200,   2,   0,   0,   3, 190,  20,   1,   0,   1,  20,   0},   // 1: Gong
+    {   2,  79,   0,   0,   0,1999,  71,   0, 900,  49,   0,   0,   3, 200,  18,  18,   0,   1,  12,   0},   // 2: HHat-O
+    {   3,  69,   0,   0,   0,1999,  71,   0, 900,  50,   0,   0,   3, 190,  18,  28,   0,   1,  17,   0},   // 3: Ride
+    {   4,  60,   0,   0,   0,1999,  71,   0, 900,  49,   0,   0,   3, 200,   8,  16,   0,   1,   1,   0},   // 4: RidBel
+    {   5,  76,   0,   0,   0,1999,  71,   5, 800,  45,   0,   0,   3, 200,  18,  28,   0,   1,  15,   0}    // 5: Splash
 };
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),

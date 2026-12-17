@@ -3,7 +3,7 @@
 > **Disclaimer:** Brachetti is an unofficial, independently developed unit, not affiliated with or supported by KORG. Provided "as is" with no guarantee of correct operation; the developer(s) and distributor(s) accept no liability for any damage, defect, or problem resulting from its use. See the [repository disclaimer](../../../README.md#disclaimer) for full terms.
 
 Physical-modelling percussion: the twelve Brachetti instrument families —
-114 instruments — in **one** drumlogue synth unit.  The drumlogue holds only
+120 instruments — in **one** drumlogue synth unit.  The drumlogue holds only
 so many units, so this is the one to install for the whole set; the twelve
 single-family units it is built from stay available in
 [`brachetti_split`](../brachetti_split/) for anyone who wants just one family.
@@ -13,6 +13,10 @@ single-family units it is built from stay available in
   the instrument actually playing (Kick2, Djambe, Marmba, …).  The drumlogue
   shows the preset name only in that menu, so the family is not on the panel
   while you play; the table below is where the families are written down.
+  After the twelve families come eight more presets, your own files
+  (`1 Kick2`, `Empty 2`, …): `File` and `Action` on page 1 save every knob
+  and the family into one, and selecting it loads them back
+  ([The player's files](../brachetti_common/README.md#the-players-files)).
 - **Every family plays exactly as its own unit.**  The engines are the
   family units' code, compiled in unchanged (`families.h`), and
   [`brachetti_check.sh`](../tools/brachetti_equiv/brachetti_check.sh) checks
@@ -23,18 +27,18 @@ single-family units it is built from stay available in
 |---|---|
 | Unit name on the drumlogue | `Brachetti` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x4272416C` ('BrAl') — a new id, so it installs next to the twelve family units and to the original 40-preset `Brachetti` ('Reso') |
-| Presets | 12, one per family |
-| Instruments | 114, on `Program` |
+| Presets | 12, one per family, then the player's 8 files |
+| Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 153,476 · .rodata 62,120 · .data.rel.ro 2,544 · .data 46,688 · .bss 353,536 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 179,436 · .rodata 91,952 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,448 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
 | # | Preset (family) | Single-family unit | Instruments on `Program` |
 |---|---|---|---|
-| 0 | Kick | [`BrcKick`](../brachetti_split/brachetti_kick/README.md) | Kick2, 808Sub, Kick |
+| 0 | Kick | [`BrcKick`](../brachetti_split/brachetti_kick/README.md) | Kick2, 808Sub, Kick, Boom |
 | 1 | Tom | [`BrcTom`](../brachetti_split/brachetti_tom/README.md) | Djambe, Ac Tom, DeepBs, Conga, Handpn, Bongo, RackTom, DjmTone, DjmSlap, DjmBass, CngOpen, CngMute, CngSlap, CngHeel, Tumba, BngMach, BngHmbr, TblaNa, TblaTin, TblaTun, TblaGe, TblGeBd, TblaKe, DrbDoum, DrbTek, DrbKa, TalkUp, TalkDn, SurdOpn, SurdMut, Tambrim, UduBass |
-| 2 | Kernel | [`BrcKernel`](../brachetti_split/brachetti_kernel/README.md) | Timpni, Taiko |
+| 2 | Kernel | [`BrcKernel`](../brachetti_split/brachetti_kernel/README.md) | Timpni, Taiko, Odaiko, GrCassa, FlrTom, Tenor, DkTenor |
 | 3 | Snare | [`BrcSnare`](../brachetti_split/brachetti_snare/README.md) | AcSnre, MrchSnr, BrshSnr, RimShot, BndDoum, BndTek, CajBass, CajSlap |
 | 4 | Bar | [`BrcBar`](../brachetti_split/brachetti_bar/README.md) | Marmba, TblrBel, Vibrph, Wodblk, Kalimba, StelPan, Claves, GlsBwl, SltDrm, GlsBotl, WdBlkHi, TmplBlk, SltDrHi, SltDrLo, Bamboo, Coconut, UduTone, KlmbE4, KlmbA4 |
 | 5 | Plate | [`BrcPlate`](../brachetti_split/brachetti_plate/README.md) | Cowbel, Trngle, BelTre, Tick, AgogoHi, AgogoLo, Zills |
@@ -54,8 +58,7 @@ the [repository README](../../../README.md#brachetti-documents).
 - **Loading a preset** switches to that family on its first instrument and
   puts that instrument's own knob values on the panel (the drumlogue re-reads
   every knob after a preset load).  The performance and master knobs —
-  `Pitch`, `Poly`, `Velocity`, `Tone`, `Cutoff`, `Resnc` — keep where you
-  left them; `Gain` and the dedicated knobs (pages 3-6) load with the
+  `Pitch`, `Tone`, `Cutoff`, `Resnc` — keep where you left them; `Gain` and the dedicated knobs (pages 3-6) load with the
   instrument.  What the family left behind was playing **rings on** until it
   dies away, under its own settings, while the new family plays.
 - **Re-loading the preset already selected** goes back to the family's first
@@ -69,11 +72,10 @@ the [repository README](../../../README.md#brachetti-documents).
 - **Saved with a project:** the drumlogue stores the preset (the family) and
   every knob, and on loading applies the preset first and the knobs after
   it (SDK README, *Presets*), so a part comes back on its family, instrument
-  and knob settings.
-- As on the family units, a `Program` change rewrites the dedicated knobs
-  inside the unit, but the panel shows the new values only after you switch
-  page (the drumlogue re-reads knobs when it draws a page).  Loading the
-  family preset refreshes the panel at once.
+  and knob settings.  Saved on one of your files, it reads that file first:
+  the family is then the one the file names at the time (an empty or broken
+  file leaves the family that was playing), and the knobs are the project's.
+- A `Program` change rewrites the dedicated knobs inside the unit, but no unit can tell the drumlogue so: it reads a unit's knobs back after a program or preset load.  On hardware, no Brachetti unit was read back on entering a page, with presets or without (BrcBar both ways; `Partls` only looked right because its text is the playing instrument's), so after a `Program` change Brachetti's panel keeps the old numbers (tested on hardware); loading a preset (the family, or a file) refreshes it at once.  For the same reason the family units list their instruments as presets ([Why presets](../brachetti_common/README.md#the-players-files)).
 
 ## The knobs
 
@@ -81,11 +83,14 @@ The drumlogue reads the knobs' names and ranges once, from `header.c`, so
 they are the same whatever the family.
 
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
-unit): `Program` · `Pitch` · `Poly` · `Velocity`, then `Tone` · `Cutoff` ·
-`Resnc` · `Gain`.  `Poly` (voice cap 1-4) is 2 by default; it
-also bounds a Program change (*The CPU budget*).  Noise has no `Pitch` (nothing in a noise voice follows
-the note) and Kernel no `Poly` (it always has its two kettles): there the
-knob does nothing (`Poly` shows `---`).
+unit): `Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` ·
+`Resnc` · `Gain`.  `File` and `Action` save every knob, and the
+family, into one of your eight files, and the presets after the twelve families load them ([The player's files](../brachetti_common/README.md#the-players-files):
+a file loads its family, its instrument, then its knobs); they held `Touch` and `Velocity`, and before
+them `Poly`: every family plays two voices (where Poly shipped), and a Program
+change keeps within them (*The CPU budget*).  A strike takes the incoming
+velocity as it is, with the human touch (below).  Noise has no `Pitch` (nothing in a noise
+voice follows the note): there the knob does nothing (it shows `---`).
 
 **Pages 3-6 — the family's dedicated knobs.**  Each slot carries the
 standard Brachetti knob of its name; a family that relabels or re-purposes a
@@ -101,7 +106,7 @@ Buzz.
   as on the family unit.  In a family without that knob it shows a number
   but does nothing (Noise's Mterl, HitPos, Inharm; Cymbal's NzMix).
 - **Strings slots** (MlltStif, Partls, Model, Dkay, Rel, NzRes, NzFltr,
-  NzFltFrq, and Program, Poly, Cutoff, Resnc): the unit formats the value,
+  NzFltFrq, and Program, Cutoff, Resnc): the unit formats the value,
   or shows `---` where the family has no knob.  The drumlogue passes a
   strings knob's value as an unsigned 16-bit number (a −1 arrives as 65535),
   so these slots never go negative: Partls, Model, Rel and NzFltr run 0..200.
@@ -166,7 +171,7 @@ Buzz.
 |---|---|---|---|---|
 | Kick | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
 | Tom | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
-| Kernel | NzMix | — | — | NzFltFrq |
+| Kernel | NzMix | Depth (50..300) † | — | NzFltFrq |
 | Snare | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
 | Bar | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
 | Plate | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
@@ -179,12 +184,20 @@ Buzz.
 
 What every knob does in a family is in that family unit's README (*Knobs*).
 
+### Human touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  It has no knob.
+
+**Accent.** Past velocity 102 a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring; on Kernel it fades over half a second), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** A stroke on the drum families (Kick, Tom, Snare, Cordiera's heads) that lands on a drum still ringing joins its ring instead of restarting it: the ring keeps 70 % of its energy and the new stroke adds to it, so a roll builds and never chokes. Bars, plates, strings and World take the next voice, as before, and join a ring only when that voice still rings the same note; a cymbal still ringing is excited again and keeps 75 % of its ring; Kernel's kettles retrigger in place, as before. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had. Each family unit's README has its own details.
+
 ## How it is built
 
 | File | What it holds |
 |---|---|
-| `header.c` | the unit header: 12 presets, the 24 knobs |
-| `unit.cc` | the drumlogue callbacks, routed to `brachetti::Synth` |
+| `header.c` | the unit header: 12 presets (then the 8 files), the 24 knobs |
+| `unit.cc` | the drumlogue callbacks, routed to `brachetti::Synth`; `File`, `Action` and the file presets to `brc::UserFiles` (`../brachetti_common/user_files.h`) |
 | `brachetti_synth.h` | the routing: the family table (`kFamilies`: preset name, engine, which family knob sits in each slot), the knob translation, the family switch and its fade |
 | `families.h` | the twelve family engines, each family unit's `synth_engine.h` included inside a namespace of its own (`fam_kick` … `fam_cordiera`) |
 | `family_headers.c` | each family unit's own `header.c`, compiled under another name (`brc_hdr_<family>`): the knob ranges, types and names the translation reads |
@@ -250,13 +263,28 @@ Two causes, both fixed:
   one instrument's budget: the old sound rings on untouched until the new
   instrument is struck, and each strike of the new one fades the old copy's
   oldest voice first (the ~10 ms preset-change fade), so the two together
-  never hold more than Poly voices.  The kernel's budget is one full bank, as
+  never hold more than two voices (`brc::kVoices`).  The kernel's budget is one full bank, as
   inside one copy: the new instrument's strike damps the old kettle's fill and
   its pitched skeleton rings on.  After a family switch, the family left
   behind rings on until the new one is struck, then fades the same way.
   [`ring_budget_check.sh`](../tools/brachetti_equiv/ring_budget_check.sh)
   checks it after every strike, on all twelve families and on Brachetti's
   family switch.
+
+Later, NEON lowered every family that rings a mode bank: four modes per
+vector, and in the kernel four samples per pass (the families' own READMEs
+have the details).  Brachetti still costs what each family unit does.  The
+×4 rows (four notes struck at once) halved again when Poly went: every unit
+now plays two voices, so they ring two of the four:
+
+| `unit_cycles.sh` | before | now (Brachetti / family unit) |
+|---|---|---|
+| Kernel GrCassa → Timpani (the heaviest case) | 3,030 | 1,270 / 1,274 |
+| Kernel Timpani ×2 | 2,135 | 781 / 781 |
+| Cordiera ×4 | 1,971 | 812 / 808 |
+| Kick ×4 | 1,673 | 749 / 745 |
+| Snare ×4, Program change, ×4 | 1,579 | 753 / 749 |
+| Bar ×4 | 1,094 | 449 / 445 |
 
 The drumlogue may call the knob and preset callbacks from another thread
 than the audio: a preset load sets the new engine up completely and then
@@ -273,7 +301,7 @@ build drumlogue/brachetti
 The product is `brachetti.drmlgunit`; copy it to the drumlogue's
 `Units/Synths` folder.  **Tested on hardware**: it loads and plays every
 family (at 106 KB of code, and at 120 KB with ringing on).  With the
-per-sample code inlined in every family it is 153 KB of code and about 400 KB
+per-sample code inlined in every family it is 158 KB of code and about 400 KB
 of memory (`.data` + `.bss`).
 
 ## Verification
@@ -304,7 +332,7 @@ next strike must play the new instrument) and
 that the common knobs survive a family switch.  Result:
 
 ```
-brachetti: IDENTICAL — 12 families, 35736 renders, 210086 knob read-backs compared with the family units, 36 ring-over cases
+brachetti: IDENTICAL — 12 families, 37480 renders, 219485 knob read-backs compared with the family units, 36 ring-over cases
 ```
 
 `arm_brachetti_check.sh` runs the same check on the ARM build (`-Os
@@ -320,6 +348,19 @@ original measures −51 dB in its worst render, [arm_equiv](../tools/brachetti_e
 built for ARM without `-ffast-math`, Brachetti is **bit-identical** to the
 family units on all 14,568 renders, the Gong included.
 
+Since `knob_exp2` became `fastpow2f` (a few more float operations in every
+knob curve), a second case does the same: Lippa's SnrHvy with `Mterl` at
+−10, −33 dB in its worst render.  Which of these two fail depends on how the
+compiler happens to schedule the build (on the build with FlrTom and Tenor,
+2 SnrHvy renders of 15,164 and no Gong; with the touch, accent and ratchets,
+4 Gong renders, the worst at −26.5 dB, and 3 SnrHvy renders at about −80 dB,
+of 15,280; with `Touch` and the shell's air, the same 4 and 3 of 15,336, the
+worst at −30.2 dB).  Without `-ffast-math` all 15,164 renders are again
+bit-identical.  BrcKernel's strike setup (`ArmStrike`) is kept out of line
+for the same reason: inlined, the products with the touch's level were
+ordered differently here and in the unit, and a kettle struck again while it
+rang grew the last-bit difference to −67 dB.
+
 **`-ffp-contract=off`.**  This check first found every modal family
 differing on ARM by −30…−50 dB from the first sample: with GCC's default
 contraction, `a*b+c` is fused into one VFMA wherever inlining puts the two
@@ -332,7 +373,7 @@ against; it costs +0.1–0.3 % instructions (`arm_cpu.sh`: BrcBar 712.0 →
 714.4, BrcTom 858.7 → 861.2, BrcLippa 945.2 → 946.2).
 
 `multi_load.sh` (Brachetti with the twelve family units, each family preset
-walked): `independent: 13 units loaded together show the same 1196872 display
+walked): `independent: 13 units loaded together show the same 1202848 display
 strings as alone`.
 
 ## Credits

@@ -93,12 +93,13 @@ struct Unit {
 
 // Brachetti's slot -> family knob, as brachetti_synth.h places them.  Kept
 // here independently: a change there that this file does not know about
-// fails the check (the knobs would read back wrong).
+// fails the check (the knobs would read back wrong).  Slots 2-3 (File,
+// Action) are the unit's own, no family's.
 static const uint8_t N = 0xFF;
-static const uint8_t kStd[24]    = {0,1,2,3,4,5,6,7, 8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23};
-static const uint8_t kKernel[24] = {0,1,2,3,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,20,N,N,21};
-static const uint8_t kCymbal[24] = {0,1,2,3,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,N,N,N,N};
-static const uint8_t kNoise[24]  = {0,1,2,3,4,5,6,7, 9,8,10,11,16,18,N,19,N,N,N,17,12,13,14,15};
+static const uint8_t kStd[24]    = {0,1,N,N,4,5,6,7, 8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23};
+static const uint8_t kKernel[24] = {0,1,N,N,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,20,22,N,21};
+static const uint8_t kCymbal[24] = {0,1,N,N,4,5,6,7, 8,9,10,11,12,19,13,14,15,16,17,18,N,N,N,N};
+static const uint8_t kNoise[24]  = {0,1,N,N,4,5,6,7, 9,8,10,11,16,18,N,19,N,N,N,17,12,13,14,15};
 static const uint8_t* const kMaps[12] = {kStd, kStd, kKernel, kStd, kStd, kStd, kCymbal, kNoise,
                                          kStd, kStd, kStd, kStd};
 
@@ -287,7 +288,7 @@ int main(int argc, char** argv) {
         }
         // Every family knob is placed exactly once.
         for (uint32_t k = 0; k < fam[i].hdr->num_params; ++k) {
-            if (blank(fam[i].hdr->params[k])) continue;
+            if (blank(fam[i].hdr->params[k]) || k == 2 || k == 3) continue;   // File, Action: the unit's own
             int count = 0;
             for (int s = 0; s < 24; ++s) count += (kMaps[i][s] == k);
             if (count != 1) fail(std::string(fam[i].hdr->name) + ": knob " + fam[i].hdr->params[k].name + " placed " + std::to_string(count) + " times");

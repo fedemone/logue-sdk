@@ -11,14 +11,14 @@
 #include "../../common/attributes.h"   // force_inline
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       kSampleRate, kSilence
+//   constants.h      kSampleRate, kSilence
 //   exciter.h        NoiseBurst
 //   filter.h         FastSVF
 //   modal_bank.h     ModalBank
 //   small_filters.h  one_pole_hp
 //   voice_base.h     VoiceBase
 //   voice_layers.h   MetalChirp, Onset
-#include "../../brachetti_common/dsp_math.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/exciter.h"
 #include "../../brachetti_common/filter.h"
 #include "../../brachetti_common/modal_bank.h"

@@ -9,9 +9,10 @@
 # second time with its render commands removed, so start-up, Init and preset
 # loading cancel out and what is left is the cost of rendering.
 #
-# The bench: every preset of the unit, struck as a four-note stack at Poly 4 (the voice
-# cap; the shipped default is 2), then [frames] frames rendered (default 1200 = 25 ms, the densest part
-# of a strike), then the same again with no voice left (the idle path).
+# The bench: every preset of the unit, struck as a four-note stack (on the
+# unit's brc::kVoices voices: the last strikes take the oldest), then [frames]
+# frames rendered (default 1200 = 25 ms, the densest part of a strike), then
+# the same again with no voice left (the idle path).
 #
 # Prints instructions per rendered frame.  qemu counts instructions, not
 # cycles, so this is a regression check, not a CPU-load measurement: compare
@@ -38,12 +39,9 @@ qemu-arm "$work/drv" --list > "$work/list"
 python3 - "$work/list" "$frames" > "$work/bench.script" <<'EOF'
 import sys
 presets = [l.split(None, 2)[2].strip() for l in open(sys.argv[1]) if l.startswith("preset ")]
-has_poly = any(l.split()[:3] == ["param", l.split()[1], "Poly"] for l in open(sys.argv[1]) if l.startswith("param "))
 frames = int(sys.argv[2])
 for p in presets:
     print("scenario bench")
-    if has_poly:
-        print("param Poly 4")   # the worst case: the voice cap (the shipped default is 2)
     print("preset %s" % p)
     for off, vel in ((0, 100), (3, 90), (7, 80), (12, 110)):
         print("note_rel %d %d" % (off, vel))

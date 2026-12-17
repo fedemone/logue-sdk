@@ -31,6 +31,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DRUM = os.path.normpath(os.path.join(HERE, '..', '..'))
 LIB = os.path.join(DRUM, 'brachetti_common')
+# float_math.h is the SDK-wide copy in common/; its fast* names count as the library's
+FLOAT_MATH = os.path.join(DRUM, 'common', 'float_math.h')
 UNITS = ['kick', 'tom', 'kernel', 'snare', 'bar', 'plate', 'cymbal', 'noise', 'world', 'lippa', 'pizzico', 'cordiera']
 FILES = ['presets.h', 'voice.h', 'synth_engine.h', 'modal_drum_kernel.h']
 BLOCK_HEAD = '// From brachetti_common (its README.md indexes every helper):'
@@ -45,10 +47,11 @@ def strip_comments(s):
 def library_exports():
     """name → header for every name a library header declares at its top level."""
     exports = {}
-    for f in sorted(os.listdir(LIB)):
+    for f in sorted(os.listdir(LIB)) + ['float_math.h']:
         if not f.endswith('.h'):
             continue
-        s = strip_comments(open(os.path.join(LIB, f)).read())
+        path = FLOAT_MATH if f == 'float_math.h' else os.path.join(LIB, f)
+        s = strip_comments(open(path).read())
         found = []
         if f == 'float_math.h':
             found = re.findall(r'\b(fast(?:er)?\w+)\s*\(', s)
@@ -110,8 +113,17 @@ def block_for(uses):
         rows.append(line)
         out.append('//   %-17s%s' % (h, rows[0]))
         out += ['//   %-17s%s' % ('', r) for r in rows[1:]]
-    out += ['#include "../../brachetti_common/%s"' % h for h in uses]
+    out += [include_line(h) for h in uses]
     return out
+
+
+def include_line(h):
+    """float_math.h is common/'s (on every unit's include path); the rest are the library's."""
+    return '#include "float_math.h"' if h == 'float_math.h' else '#include "../../brachetti_common/%s"' % h
+
+
+def is_library_include(line):
+    return line.startswith('#include "../../brachetti_common/') or line == '#include "float_math.h"'
 
 
 def rewrite(path, uses):
@@ -120,12 +132,11 @@ def rewrite(path, uses):
     if BLOCK_HEAD in lines:
         at = lines.index(BLOCK_HEAD)
         end = at + 1
-        while end < len(lines) and (lines[end].startswith('//   ') or
-                                    lines[end].startswith('#include "../../brachetti_common/')):
+        while end < len(lines) and (lines[end].startswith('//   ') or is_library_include(lines[end])):
             end += 1
         del lines[at:end]
     else:
-        incs = [i for i, l in enumerate(lines) if l.startswith('#include "../../brachetti_common/')]
+        incs = [i for i, l in enumerate(lines) if is_library_include(l)]
         at = incs[0] if incs else max(i for i, l in enumerate(lines) if l.startswith('#include')) + 1
         for i in reversed(incs):
             del lines[i]

@@ -34,9 +34,11 @@ ARCH="-march=armv7-a -mtune=cortex-a7 -marm -mfloat-abi=hard -mfpu=neon-vfpv4"
 OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing -falign-functions=16 \
      -fno-math-errno -fomit-frame-pointer -finline-limit=2000000000 \
      --param max-inline-insns-single=2000000000"
+# BRC_PLAY_AS_BEFORE: as run_equiv.sh (the original has no merge, touch or
+# accent).
 build() {
     arm-linux-gnueabihf-g++ -static -std=gnu++17 $ARCH $OPT -w -I"$1" -I"$1/.." \
-        -I"$drum/common" -DRUNTIME_COMMON_H_ "$here/equiv_driver.cpp" -o "$2"
+        -I"$drum/common" -DRUNTIME_COMMON_H_ -DBRC_PLAY_AS_BEFORE "$here/equiv_driver.cpp" -o "$2"
 }
 build "$orig" "$work/arm_orig"
 build "$family" "$work/arm_$name"
@@ -47,8 +49,13 @@ case "$name" in
     brachetti_kick)  extra=(--avoid-reselect Kick) ;;
     brachetti_noise) extra=(--avoid-reselect Shaker) ;;
 esac
+extra+=(--their-boot Poly=2)   # the family units' voices (run_equiv.sh)
 python3 "$here/gen_scenarios.py" "$work/$name.arm.list" --compare-with "$work/orig.arm.list" \
     "${extra[@]}" "$@" > "$work/$name.arm.script"
+if ! grep -q '^scenario' "$work/$name.arm.script"; then
+    echo "$name (ARM): nothing to compare — no preset in common with the original"
+    exit 0
+fi
 qemu-arm "$work/arm_orig"  "$work/$name.arm.script" "$work/orig.f32"   > "$work/orig.arm.out"
 qemu-arm "$work/arm_$name" "$work/$name.arm.script" "$work/family.f32" > "$work/family.arm.out"
 printf '%s (ARM, -ffast-math): ' "$name"

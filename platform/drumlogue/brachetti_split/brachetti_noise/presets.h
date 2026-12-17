@@ -20,8 +20,8 @@
 enum ParamIndex : uint8_t {
     k_paramProgram   = brc::CommonLayout::k_paramProgram,  // 0  page 1: common (brc::CommonLayout)
     k_paramNoPitch   = brc::CommonLayout::k_paramPitch,  // 1  blank: no Pitch
-    k_paramPoly      = brc::CommonLayout::k_paramPoly,  // 2
-    k_paramVelocity  = brc::CommonLayout::k_paramVelocity,  // 3
+    k_paramReserved2 = brc::CommonLayout::k_paramReserved2,  // 2  File: the unit's (user_files.h)
+    k_paramReserved3 = brc::CommonLayout::k_paramReserved3,  // 3  Action: the unit's (user_files.h)
     k_paramTone      = brc::CommonLayout::k_paramTone,  // 4  page 2: common (brc::CommonLayout)
     k_paramCutoff    = brc::CommonLayout::k_paramCutoff,  // 5
     k_paramResnc     = brc::CommonLayout::k_paramResnc,  // 6
@@ -84,22 +84,25 @@ static inline const char* preset_name(uint8_t idx) {
 //  * Dky:  the preset's decay setting.  There is no Dkay knob here (it moves
 //    nothing a noise voice plays); its one effect is how fast AllNoteOff
 //    fades a voice, which this column keeps exact.
-// The columns of the knobs the host owns (Poly, Velocity, VlMllRes, Tone,
-// Cutoff, Resnc) are never loaded; the static_asserts below pin them so a
-// preset cannot quietly ship its own.  int16_t: the stored range is [-10, 1999].
+// The columns of the knobs the host owns (VlMllRes, Tone, Cutoff, Resnc) are
+// never loaded; the static_asserts below pin them so a preset cannot quietly
+// ship its own.  int16_t: the stored range is [-10, 1999].
 constexpr int kRootColumn  = k_lastParamIndex;
 constexpr int kDecayColumn = k_lastParamIndex + 1;
 static constexpr int16_t kPresetKnobs[kNumPresets][k_lastParamIndex + 2] = {
-    //  Prg    -  Ply  Vel  Ton  Cut Rsnc Gain GRat GDep GFad Swel NzMx NzRs NzFl NzFq Band  Rel VTon Pnch |Root  Dky
-    {   0,   0,   0,   1,   0,1999,  71,   5,  27, 500,   0,   0,  95, 950,   1, 200,   0,  19,   0,   0,  60,  15},   // 0: Clap      — multi-burst AM (~55 Hz, NoteOn) + Rel 19 for the 'tcha' tail; NzFq 200 (BP 2 kHz) toward the reference centroid (~3 kHz)
-    {   1,   0,   0,   1,   0,1999,  71,   5,  45, 500,   0,   0,  95, 940,   1, 550,   0,  19,   0,   0,  84,  30},   // 1: Shaker    — Rel 19 so the sustained rattle (noise_am_decay = 1.0) is audible by default; raise Rel for a longer rattle
-    {   2,   0,   0,   1,   0,1999,  71,   3,  37, 100,   0,   0,  90, 900,   2, 800,   0,  18,   0,   0,  72,  12},    // 2: HHat-C    — a short, bright noise chick: a closed hi-hat
-    {   3,   0,   0,   1,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 650,   0,  18,   0,   0,  84,  20},   // 3: ShkFwd
-    {   4,   0,   0,   1,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 505,   0,  19,   0,   0,  84,  20},   // 4: ShkBack
-    {   5,   0,   0,   1,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 400,   0,  19,   0,   0,  84,  20},   // 5: Maracas
-    {   6,   0,   0,   1,   0,1999,  71,   5,  40, 500,   0,   0,  95, 600,   1, 911,   0,  17,   0,   0,  84,  20},   // 6: Caxixi
-    {   7,   0,   0,   1,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 636,   0,  19,   0,   0,  84,  20},   // 7: Cabasa
+    //  Prg    -    -    -  Ton  Cut Rsnc Gain GRat GDep GFad Swel NzMx NzRs NzFl NzFq Band  Rel VTon Pnch |Root  Dky
+    {   0,   0,   0,   0,   0,1999,  71,   5,  27, 500,   0,   0,  95, 950,   1, 200,   0,  19,   0,   0,  60,  15},   // 0: Clap      — multi-burst AM (~55 Hz, NoteOn) + Rel 19 for the 'tcha' tail; NzFq 200 (BP 2 kHz) toward the reference centroid (~3 kHz)
+    {   1,   0,   0,   0,   0,1999,  71,   5,  45, 500,   0,   0,  95, 940,   1, 550,   0,  19,   0,   0,  84,  30},   // 1: Shaker    — Rel 19 so the sustained rattle (noise_am_decay = 1.0) is audible by default; raise Rel for a longer rattle
+    {   2,   0,   0,   0,   0,1999,  71,   3,  37, 100,   0,   0,  90, 900,   2, 800,   0,  18,   0,   0,  72,  12},    // 2: HHat-C    — a short, bright noise chick: a closed hi-hat
+    {   3,   0,   0,   0,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 650,   0,  18,   0,   0,  84,  20},   // 3: ShkFwd
+    {   4,   0,   0,   0,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 505,   0,  19,   0,   0,  84,  20},   // 4: ShkBack
+    {   5,   0,   0,   0,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 400,   0,  19,   0,   0,  84,  20},   // 5: Maracas
+    {   6,   0,   0,   0,   0,1999,  71,   5,  40, 500,   0,   0,  95, 600,   1, 911,   0,  17,   0,   0,  84,  20},   // 6: Caxixi
+    {   7,   0,   0,   0,   0,1999,  71,   5,  40, 500,   0,   0,  95, 900,   2, 636,   0,  19,   0,   0,  84,  20},   // 7: Cabasa
 };
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramGrnFade, 0, 0) &&
               brc::preset_column_in(kPresetKnobs, k_paramSwell, 0, 0) &&
               brc::preset_column_in(kPresetKnobs, k_paramBand, 0, 0) &&
@@ -117,8 +120,6 @@ static_assert(brc::preset_column_in(kPresetKnobs, k_paramResnc, 71, 71),
 // leaves them where they are and Init() seeds them (brc::HostKnob, knobs.h).
 // MUST track header.c's `.init` fields for these slots.
 static const brc::HostKnob kHostKnobs[] = {
-    { k_paramPoly,     2    },
-    { k_paramVelocity, 0    },
     { k_paramTone,     0    },
     { k_paramCutoff,   1999 },
     { k_paramResnc,    71   },

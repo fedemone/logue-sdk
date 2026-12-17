@@ -27,6 +27,28 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  Each stroke takes the next of the two voices
+  (`strike_voice(note, false, 0)`), and joins that voice's ring only when it
+  rings the same note (a fast ratchet, or the round-robin wrapping onto it), carried and handed over as
+  on the one-drum families (kick, tom, snare). The hand-over copy loses its
+  delay line (`hand_over_lines`); the struck voice keeps it. A stroke on the
+  same note within 100 ms is a ratchet's: it glues (the same soft clip, at a
+  2.0 ceiling), so the limiter does not cut the ring at every stroke.
+  `run_equiv.sh` and `arm_equiv.sh` build with `-DBRC_PLAY_AS_BEFORE`, which
+  turns all of this off but the touch (`kTouchBefore`: this unit always had
+  it), so they still compare with the original; check a change to it against
+  the last commit instead (build `equiv_driver.cpp` both ways, play one script
+  through both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -46,7 +68,11 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
 - **Nothing shared between units.**  Tables and buffers at namespace scope
   with `static` (`kPresetNames`, `kModeWeight`, `s_wire_lines`), never static
   locals of inline functions (STB_GNU_UNIQUE).  `arm_size.sh` and
-  `multi_load.sh` check it.
+  `multi_load.sh` check it.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`:
+  the family units share C++ names, and without it a unit's own calls went to
+  the dynamic linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
 - **Memory.**  The wires' delay lines (16 KB) live in `.bss`
   (`s_wire_lines`), not in the synth object.  No user-defined constructors.
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
@@ -57,6 +83,21 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   shipped value, `kShippedRel`): `role_at` returns `brc::kFamilyKnob` there,
   VlMllRes plays at 0 (the default `fixed_knob`) and the slot loads with the
   preset.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **The layers' knobs are anchored too.**  `layer_knobs()` turns seven knobs
   into factors once per strike (length, bend, body, material, density,
   presence, rattle), each `knob_exp2(slope × (knob − anchor))`, so exactly 1
@@ -69,13 +110,25 @@ Rainstk.  README.md lists the presets, the layers and what the knobs do.
   resonances.  A refactor check must therefore strike the root (as
   `preset_probe render` does) or compare off-root notes against the same
   code.
+- **The human touch is always on**: `m_touch` (one `brc::HumanTouch` per
+  engine, never reset; now `ModalSynth`'s, as every family has it) varies each
+  strike's velocity (±6 %), level (±0.6 dB, `out_gain` on the voice's output)
+  and hit position (±0.05, `brc::nudge_hit_pos` on the struck bank); ranges
+  `brc::kTouch*` in `../../brachetti_common/constants.h` (this unit's, which
+  the library took over).  `kTouchBefore` keeps it on under
+  `-DBRC_PLAY_AS_BEFORE`, as the original had it.
+  So two renders of a preset match only from the same history: a before /
+  after comparison must render both from a fresh unit (as `preset_probe
+  render` does), and `brachetti_check.sh` compares Brachetti with this unit
+  under the same calls (IDENTICAL).  `HumanTouch` starts at state 0 and seeds
+  itself, which keeps the synth object in `.bss` (`.data` 4).
 - **Per-sample code stays inline** (`force_inline` on the layers'
   `process()`).
 
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 20496 · .rodata 3516 · .data.rel.ro 84 · .data 4 · .bss 21296).
+  (shipped: .text 32548 · .rodata 3904 · .data.rel.ro 116 · .data 44 · .bss 47984).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .` (needs
   qemu-user; not yet measured).
 

@@ -3,10 +3,12 @@
 #include <cstdint>
 
 // From brachetti_common (its README.md indexes every helper):
+//   common_knobs.h   CommonLayout
 //   dsp_math.h       phase_inc, preset_column_in
-//   knobs.h          name_at
+//   knobs.h          RetunedKnob, name_at
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalLayout
+#include "../../brachetti_common/common_knobs.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/modal_bank.h"
@@ -58,24 +60,33 @@ static inline const char* preset_name(uint8_t idx) {
     return brc::name_at(kPresetNames, idx, "Unknown");
 }
 
-// One row per preset, one column per knob in slot order: the knob
-// values each preset ships with.  The Pitch column holds the preset's ROOT
-// NOTE (MIDI), not a knob value: the Pitch knob is an offset in semitones
-// from it.  The columns of the knobs the host owns (Pitch, Poly, Velocity,
-// VlMllRes, Tone, Cutoff, Resnc) are never loaded; the static_asserts below
-// pin them so a preset cannot quietly ship its own.
-// int16_t: the stored range is [-10, 1999].
+// One row per preset, one column per knob in slot order: the knob values each
+// preset ships with.  The Pitch column holds the preset's ROOT NOTE (MIDI),
+// not a knob value: the Pitch knob is an offset in semitones from it.  The
+// columns of the knobs the host owns (Pitch, VlMllRes, Tone, Cutoff, Resnc)
+// are never loaded; the static_asserts below pin them so a preset cannot
+// quietly ship its own. int16_t: the stored range is [-10, 1999].
 static constexpr int16_t kPresetKnobs[kNumPresets][Param::k_lastParamIndex] = {
-    //  Prg Root  Ply  Vel  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Pnch  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
-    {   0,  38,   0,   1,   0,1999,  71,   7, 120,  28,   0,   0,   0,   5, 168,   9,  -7,  46,   0,   8,  52, 950,   2, 300},   // 0: AcSnare   — wire path live; NzRs 950: buzz T60 ≈ 0.4 s matches acoustic-snare.wav t40 ≈ 280 ms; NzFq 300 (HP 3 kHz) pulls the centroid toward the darker reference
-    {   1,  65,   0,   1,   0,1999,  71,   5, 720,  50,   0,   0,   0,   5, 190,   8,  20,  50,   2,  19,  55, 940,   2, 105},   // 1: MrchSnr   — click+buzz land together; NzRs 940: buzz T60 ≈ 0.36 s matches the Marching-Snare reference t40 ≈ 220 ms
-    {   2,  55,   0,   1,   0,1999,  71,   5, 120,   8,   0,  60,   0,   5, 160,  17,  -7,  46,   0,   8,  95, 975,   1, 320},   // 2: BrshSnr   — DATA-DRIVEN (brush refs: snare_brush_hard/medium/soft.wav): BP noise 3.6kHz (ref centroid ~4.2kHz, 2-6kHz≈57%, flatness≈0.31 = colored not white), NzMx 95 (mallet ~silent), VlMllStf 60 = velocity→decay length (soft 185ms→hard 315ms), ~22ms swish onset
-    {   3,  69,   0,   1,   0,1999,  71,   7, 500,  48,   0,  20,   0,   5, 168,   6,   5,  80,   0,   8,  55, 540,   1, 300},    // 3: RimShot   — DATA-DRIVEN (rimshot-snare.wav): note 69 anchors the 877Hz honk at ratio 2.0; BP noise 3kHz (ref centroid 3.1k, 56% in 1-3k, 10% in 3-6k); NzRs 540 → tight buzz (ref t40 45ms)
-    {   4,  41,   0,   1,   0,1999,  71,   5, 300,   2,   0,   0,   0,   5, 168,   9,   0,  20,   0,   8,  78, 928,   2, 424},   // 4: BndDoum
-    {   5,  66,   0,   1,   0,1999,  71,   5, 300,  38,   0,   0,   0,   5, 168,   9,   0,  70,   0,   8,  38, 900,   2,  75},   // 5: BndTek
-    {   6,  40,   0,   1,   0,1999,  71,   5, 200,   2,   0,   0,   0,   5, 168,   9,   0,   0,   0,   8,  20, 956,   2, 106},   // 6: CajBass
-    {   7,  65,   0,   1,   0,1999,  71,   5, 300,  42,   0,   0,   0,   5, 168,   9,   0,  70,   0,   8,  92, 928,   2, 600},   // 7: CajSlap
+    //  Prg Root    -    -  Ton  Cut Rsnc Gain MlRs MlSt VlRs VlSt Pnch  Mdl  Dky  Rel  Mtr  Hit InHm TbRd NzMx NzRs NzFl NzFq
+    {   0,  38,   0,   0,   0,1999,  71,   7, 120,  28,   0,   0,   0,   5, 168,   9,  -7,  46,   0,   8,  52, 950,   2, 300},   // 0: AcSnare   — wire path live; NzRs 950: buzz T60 ≈ 0.4 s matches acoustic-snare.wav t40 ≈ 280 ms; NzFq 300 (HP 3 kHz) pulls the centroid toward the darker reference
+    {   1,  65,   0,   0,   0,1999,  71,   5, 720,  50,   0,   0,   0,   5, 190,   8,  20,  50,   2,  19,  55, 940,   2, 105},   // 1: MrchSnr   — click+buzz land together; NzRs 940: buzz T60 ≈ 0.36 s matches the Marching-Snare reference t40 ≈ 220 ms
+    {   2,  55,   0,   0,   0,1999,  71,   5, 120,   8,   0,  60,   0,   5, 160,  17,  -7,  46,   0,   8,  95, 975,   1, 320},   // 2: BrshSnr   — DATA-DRIVEN (brush refs: snare_brush_hard/medium/soft.wav): BP noise 3.6kHz (ref centroid ~4.2kHz, 2-6kHz≈57%, flatness≈0.31 = colored not white), NzMx 95 (mallet ~silent), VlMllStf 60 = velocity→decay length (soft 185ms→hard 315ms), ~22ms swish onset
+    {   3,  69,   0,   0,   0,1999,  71,   7, 500,  48,   0,  20,   0,   5, 168,   6,   5,  80,   0,   8,  55, 540,   1, 300},    // 3: RimShot   — DATA-DRIVEN (rimshot-snare.wav): note 69 anchors the 877Hz honk at ratio 2.0; BP noise 3kHz (ref centroid 3.1k, 56% in 1-3k, 10% in 3-6k); NzRs 540 → tight buzz (ref t40 45ms)
+    {   4,  41,   0,   0,   0,1999,  71,   5, 300,   2,   0,   0,   0,   5, 145,   9,   0,  20,   0,   8,  78, 928,   2, 424},   // 4: BndDoum
+    {   5,  66,   0,   0,   0,1999,  71,   5, 300,  38,   0,   0,   0,   5, 168,   9,   0,  70,   0,   8,  38, 900,   2,  75},   // 5: BndTek
+    {   6,  40,   0,   0,   0,1999,  71,   5, 200,   2,   0,   0,   0,   5, 168,   9,   0,   0,   0,   8,  20, 956,   2, 106},   // 6: CajBass
+    {   7,  65,   0,   0,   0,1999,  71,   5, 300,  42,   0,   0,   0,   5, 168,   9,   0,  70,   0,   8,  92, 928,   2, 600},   // 7: CajSlap
 };
+
+// Knobs retuned by ear on hardware after the preset was voiced: its row ships
+// the new value and the knob's anchor stays where the preset was voiced, so
+// the preset now plays what that knob position played (brc::RetunedKnob).
+static constexpr brc::RetunedKnob kRetuned[] = {
+    {4, Param::k_paramDkay, 168},   // BndDoum: Dkay 1680 → 1450
+};
+static_assert(brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved2, 0, 0) &&
+              brc::preset_column_in(kPresetKnobs, brc::CommonLayout::k_paramReserved3, 0, 0),
+              "slots 2-3 are the unit's File and Action (user_files.h): every row ships 0");
 static_assert(brc::preset_column_in(kPresetKnobs, Param::k_paramVlMllRes, 0, 0),
               "VlMllRes is not loaded per preset: every row must ship 0");
 static_assert(brc::preset_column_in(kPresetKnobs, k_paramPunch, 0, 0),

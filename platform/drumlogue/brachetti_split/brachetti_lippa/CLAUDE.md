@@ -75,6 +75,27 @@ credits, the presets and what the knobs do.
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
   that way.
+- **Human touch, accent and ratchets** (`brc::StrikeFeel`, `brc::RollClock`,
+  `MasterStage::accent`: brachetti_common README).  Every strike varies a
+  little, as a player's would (the human touch, no knob: ±6 % velocity,
+  ±0.6 dB, ±0.05 hit position; `-DBRC_NO_TOUCH` builds it out for the check
+  tools).  A ratchet's later strokes vary more (±15 % velocity, ±1.5 dB,
+  ±0.10 hit position), come from two hands (the odd ones 0.05 off the
+  first hand's spot, 0.92 as hard) and land 0-3 ms late (`brc::RingOver`
+  holds them back; not under `-DBRC_NO_TOUCH`).  A velocity past 0.8 (MIDI 102 and up)
+  is an accent: up to +6 dB, Tone up to 6 brighter for that voice's ring, and
+  the master's soft clip drives the attack for 10 ms where the limiter alone
+  would duck the body.  Each stroke takes the next of the two voices
+  (`strike_voice(note, false, 0)`), and joins that voice's ring only when it
+  rings the same note (a fast ratchet, or the round-robin wrapping onto it), carried and handed over as
+  on the one-drum families (kick, tom, snare). The hand-over copy loses its
+  delay line (`hand_over_lines`); the struck voice keeps it. A stroke on the
+  same note within 100 ms is a ratchet's: it glues (the same soft clip, at a
+  2.0 ceiling), so the limiter does not cut the ring at every stroke.
+  `run_equiv.sh` and `arm_equiv.sh` build with `-DBRC_PLAY_AS_BEFORE`, which
+  turns all of this off, so they still compare with the original; check a
+  change to it against the last commit instead (build `equiv_driver.cpp` both
+  ways, play one script through both).
 - **Ringing on.**  `unit.cc` runs the engine as `brc::RingOver` (two copies,
   `../../brachetti_common/ring_over.h`): a Program change while a sound rings
   lets it ring out.  The engine itself is unchanged, so `run_equiv.sh` (which
@@ -94,7 +115,11 @@ credits, the presets and what the knobs do.
 - **Nothing shared between units.**  Tables and buffers at namespace scope
   with `static` (`kPresetNames`, `s_loop_lines`, `s_ap_lines`), never static
   locals of inline functions (STB_GNU_UNIQUE).  `arm_size.sh` and
-  `multi_load.sh` check it.
+  `multi_load.sh` check it.  Keep `ULIBS += -Wl,-Bsymbolic` in `config.mk`:
+  the family units share C++ names, and without it a unit's own calls went to
+  the dynamic linker by name (with global binding, BrcKick ran BrcBar's code);
+  `arm_size.sh` fails a unit that leaves one to it, and `multi_load.sh` also
+  loads them with global binding.
 - **Memory.**  The loops' delay lines (4 × (2048 + 1024) floats, 48 KB) live
   in `.bss`, not in the synth object.  No user-defined constructors.
 - **Knobs: common, then dedicated.**  Pages 1-2 (slots 0-7) are the common
@@ -107,18 +132,37 @@ credits, the presets and what the knobs do.
   preset's `kShippedRel`, Partls 2, Model Drumhd, NzRes 300, NzFltr LP,
   VlMllRes 0).  Every family knob ships 0 (static_asserts) and loads with the
   preset.  `TubRad` is relabelled `ApDelay`.
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a file preset sets Program, then each knob in slot order.  A knob you add is
+  saved and loaded with no change here; a knob you rename is skipped in older
+  files (its instrument's value stays).  The unit's presets are its
+  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
+  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
+  preset or program load is the only time the drumlogue reads the knobs back
+  (found on hardware), so it is how the panel shows an instrument's or a
+  file's values.  The preset index is the preset loaded last, until Program is
+  turned.  `user_files_check.sh` must pass; the sound tools build with
+  `-DBRC_NO_USER_FILES` (both slots blank, as before).
 - **The loop's knobs are anchored.**  `layer_knobs()` turns the knobs into
   factors (or offsets) once per strike, each exactly 1 (0) at the preset's
   shipped value, so a preset renders byte-identically until a knob moves.  A
   new loop setting that a knob should reach goes through one of them.
-  README.md "Knobs" tabulates them.
+  README.md "Knobs" tabulates them.  A knob retuned by ear on hardware ships
+  its new value and keeps its anchor where the preset was voiced (`kRetuned`
+  in `presets.h`, `brc::RetunedKnob`; the anchors are captured through
+  `voiced_at`), so the preset plays what that knob position played: Bendir's
+  `Dkay` (1600 → 1410).
 - **Per-sample code stays inline** (`force_inline` on `Drum::process` and
   `excite`).
 
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 23492 · .rodata 2400 · .data.rel.ro 80 · .data 4 · .bss 52784).
+  (shipped: .text 34984 · .rodata 2784 · .data.rel.ro 112 · .data 44 · .bss 110960).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

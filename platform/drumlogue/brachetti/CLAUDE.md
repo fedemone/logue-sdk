@@ -3,6 +3,15 @@
 `brachetti` (`Brachetti` on the drumlogue, unit_id 'BrAl') is the twelve
 Brachetti family units of `../brachetti_split` in one unit: its 12 presets
 are the families, `Program` picks the instrument in the selected family.
+After them come the player's 8 files (`File` and `Action`, slots 2-3, save
+into them; `unit.cc` hands those slots and presets to `brc::UserFiles`,
+`../brachetti_common/user_files.h`, as families (`UserFilesHost::families`),
+so no family ever sees them, and `kFamilies` maps slots 2-3 to `kNone`; the
+preset index is the preset loaded last, a file's too, as the drumlogue's
+preset menu needs).  A preset or program load is the only time the
+drumlogue reads the knobs back (found on hardware): a `Program` turn leaves
+the old numbers on the panel.  The family units list their instruments as
+presets for that reason.
 README.md has the presets, the knob tables and the verification.
 
 ## Before changing anything
@@ -21,7 +30,8 @@ README.md has the presets, the knob tables and the verification.
   position it tries renders bit for bit as on the family unit, and every
   knob reads back as the family's own value with its display text.
   `arm_brachetti_check.sh` runs it on the ARM build (NEON paths, -90 dB per
-  render; the Gong at Tang +100 is the known exception, see README.md); `multi_load.sh` checks it loaded next to the family units;
+  render; the Gong at Tang +100 and Lippa's SnrHvy at Mterl −10 are the
+  known `-ffast-math` exceptions, bit-identical without it, see README.md); `multi_load.sh` checks it loaded next to the family units;
   `arm_size.sh ../../brachetti` measures it and fails on a GNU-unique symbol.
 - **Family code must compile inside a namespace.**  So in a family unit:
   never qualify a family name with a bare `::` (the class's
@@ -79,4 +89,8 @@ README.md has the presets, the knob tables and the verification.
 - **Nothing shared between units.**  As in the family units: no static local
   of an inline function or template (it becomes STB_GNU_UNIQUE and the loader
   shares it among every loaded unit); keep tables and buffers at namespace
-  scope with `static` (`s_text`, `kFamilies`, the engines).
+  scope with `static` (`s_text`, `kFamilies`, the engines).  Keep `ULIBS +=
+  -Wl,-Bsymbolic` in `config.mk`: the family units share C++ names, and
+  without it a unit's own calls went to the dynamic linker by name (with
+  global binding, BrcKick ran BrcBar's code); `arm_size.sh` fails a unit that
+  leaves one to it, and `multi_load.sh` also loads them with global binding.

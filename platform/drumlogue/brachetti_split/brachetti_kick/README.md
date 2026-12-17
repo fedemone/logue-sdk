@@ -8,16 +8,16 @@ instrument family, so each can be browsed, used and improved on its own.  The
 original unit stays as it is; see [Brachetti family](../../tools/brachetti_equiv/README.md)
 for the whole set and the tools that check them.
 
-This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick), 808Sub (a TR-808-style pitch-diving sub) and Kick (an acoustic bass drum).
+This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick), 808Sub (a TR-808-style pitch-diving sub) and Kick (an acoustic bass drum), and Boom (a cinematic sub drop) added after the split.
 
 | | |
 |---|---|
 | Unit name on the drumlogue | `BrcKick` |
 | dev_id / unit_id | `0x46654465` ('FeDe') / `0x42724B6B` ('BrKk') |
 | Engine | membrane modal bank + boom oscillator + thump layer (`ENGINE_MEMBRANE`, kick block) |
-| Presets | 3 |
+| Presets | 4 (3 from the original, 1 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 15560 · .rodata 912 · .data 1952 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 22984 · .rodata 1280 · .data.rel.ro 96 · .data 5888 · .bss 292 |
 
 ## Presets
 
@@ -26,11 +26,41 @@ This unit holds the boom-oscillator kick drums: Kick2 (a kettledrum-bodied kick)
 | 0 | Kick2 | 36 | kettledrum-bodied kick: a fixed boom under a fundamental-dominant modal body |
 | 1 | 808Sub | 36 | TR-808-style sub: boom pitch dive 160→45 Hz (`Dive`, `DiveTm`) |
 | 2 | Kick | 36 | acoustic bass drum: swept boom (~90→55 Hz) plus beater thump and click |
+| 3 | Boom | 36 | added — cinematic sub drop: 808Sub's dive, deeper (125→35 Hz, τ ≈ 69 ms) and three times as long (T60 ~2.3 s), struck by a big felt beater (a 4 ms contact and the head's 95 Hz punch) |
 
-At the knob values each preset ships with, it renders **bit-identically** to
+Boom has no counterpart in the original.  It runs on 808Sub's code path
+(`dives_808()` in `synth_engine.h`: the boom follows the pitch envelope from
+the strike on, and `DiveTm` stretches it), with its own 35 Hz floor in
+`sweep_boom`; the Pitch knob does not move it (the booms are absolute Hz),
+`Tune` does.
+
+Its strike is a beater's **contact** (`brc::Contact`, voice_layers.h), not
+the exciter's mallet: the mallet is an impulse through two one-poles, a
+spike well under a millisecond with a flat spectrum, and on Boom — where
+the boom then swells in over ~20 ms — it was heard alone, a digital tick
+before the drum (the first 1 ms at full level, then 20-27 dB of gap).  Boom
+mutes it (`mallet_gain` 0 in `kVoicing`) and strikes with a felt beater: a
+4 ms force pulse (×1.3 longer, so darker, at the softest velocity), its
+thud, a 95 Hz knock with a 70 ms T60 (the head's punch) and a touch of grain
+while beater and head touch; `NzMix` ships 8 (was 25).  The share of the
+first 40 ms above 800 Hz fell from −18 to −25 dB, the tail and the 36 Hz
+pitch unchanged.  The original three leave `mallet_gain` 1 and `contact_ms` 0
+(their code paths untouched: `run_equiv.sh` IDENTICAL).  Boom costs ~1,160
+cycles per frame struck four times (`unit_cycles.sh`; 808Sub ~1,060; Kick2,
+the one preset with a modal bank, ~1,410 since the bank's NEON path, from
+~1,670).
+
+At the knob values each preset ships with, the original three render **bit-identically** to
 the same preset in the original `brachetti` — through the sequencer gate, MIDI
 notes, stacked strokes, Program changes over ringing voices, Reset / Suspend,
 pitch bend and every knob at its ends and in between (see Verification).
+
+**Retuned by ear on the drumlogue.**  808Sub's `Dkay` now ships at 1800 and
+Kick's at 1000 (both were 1950): each preset now plays what that knob
+position played before (the knob keeps its old reference point, `kRetuned` in
+`presets.h`), and the rest of the knob's travel sounds as it did.  So the two
+now match the original with `Dkay` at those values, and only Kick2 matches it
+at the shipped values: `run_equiv.sh` names 808Sub and Kick.
 
 ## Knobs
 
@@ -38,7 +68,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 | Page | | Knobs |
 |---|---|---|
-| 1 | common | `Program` · `Pitch` · `Poly` · `Velocity` |
+| 1 | common | `Program` · `Pitch` · `File` · `Action` |
 | 2 | common | `Tone` · `Cutoff` · `Resnc` · `Gain` |
 | 3 | dedicated | `Thump` · `Snap` · `VelThmp` · `VelSnap` |
 | 4 | dedicated | `DiveTm` · `Punch` · `Dkay` · `Rel` |
@@ -51,13 +81,13 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the preset's root (the booms are absolute Hz: Pitch moves Kick2's modal body and the roll-fusion note) |
-| `Poly` | voice cap 1-4, 2 by default (it also bounds a Program change: the instrument ringing out gives its voices up as the new one is struck); same-note strokes inside 80 ms fuse into one voice |
-| `Velocity` | velocity bias: ghost (−) … as played (0) … wham (+) |
+| File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
+| Action | `Saved` · `Save?` · `--`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets are its instruments, then your files: selecting one loads it and puts its values on the panel, which a `Program` turn does not ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); same-note strokes inside 80 ms fuse into one voice |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |
 
-`Pitch`, `Poly`, `Velocity`, `Tone`, `Cutoff`, `Resnc` and `VelThmp` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).
+`Pitch`, `Tone`, `Cutoff`, `Resnc` and `VelThmp` are performance knobs the host owns: a Program change leaves them where they are.  `Gain` loads with the preset (it is part of its gain staging).  The common knobs are [`brachetti_common/common_knobs.h`](../../brachetti_common/common_knobs.h).
 
 ### Dedicated knobs
 
@@ -68,7 +98,7 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | `VelThmp` | `VlMllRes` | velocity-weighted thump prominence: trades boom for punch (host-owned) |
 | `VelSnap` | `VlMllStf` | velocity-weighted beater knock; down = rounder, weightier |
 | `DiveTm` | **own** | how fast the pitch dive falls, ×¼ .. ×4: 808Sub's dive, Kick's 90 → 55 Hz sweep, Kick2's dive once `Dive` is up |
-| `Punch` | **own** | the transient (see below): + a shorter onset ramp, a faster boom rise and the boom dropped after a 10 ms hit; − softer and slower (808Sub, which ships no onset, gets up to 30 ms) |
+| `Punch` | **own** | the transient (see below): + a harder beater (its thump, a faster boom rise, the boom tightened after a 25 ms hit); − softer and slower (808Sub, which ships no onset, gets up to 30 ms) |
 | `Dkay` | `Dkay` | boom decay length (coarse); also how fast AllNoteOff fades a voice |
 | `Rel` | `Rel` | boom decay length (fine) |
 | `Weight` | `Mterl` | boom body WEIGHT, down to silence at the floor (a thump-only kick with `Thump` up) |
@@ -81,9 +111,17 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 
 ### Punch: the transient shaper
 
-`Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, the first 10 ms pass untouched and then the boom drops (τ 25 ms), down to −15 dB at the top of the knob.  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
+`Punch` is a gain curve over each voice, started by its strike (a drum synth knows the sample its transient starts on, so nothing has to be detected).  **Up**, it is a harder beater: the first 25 ms pass untouched (the beater's thump and the boom's first cycle) and then the boom tightens (τ 40 ms), down to −15 dB at the top of the knob; the thump (the fast pitch-dropping punch around 115 Hz that `Thump` dials) comes in with it, up to `Thump`'s full amount at the top; and the boom rises faster.  The onset ramp keeps its voiced length: shortening it, as `Punch` first did, let the beater's raw click through (up to +15 dB at 2-9 kHz on Kick2), and the kick sounded struck by a stick (`constants.h`, `kKickPunch*`).  **Down**, the voice fades in from almost nothing over 2-20 ms: a rounder, softer strike.  At **0**, where every preset ships, it is off and the preset plays exactly as voiced.
 
-It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 11-15 dB with the strike's peak unchanged.  It is `brc::Punch`, shared by all nine units.
+It never boosts the attack.  The unit ends in a peak limiter that already takes 5-25 dB off its hard strikes and would take a boost straight back off; lowering what follows the strike is the contrast it cannot undo.  So more `Punch` is also a quieter part: raise the drumlogue's part level to compensate.  Measured at velocity 110, `Punch` +100 lowers the body by 13 dB from 120 ms on (4-6 dB over 30-120 ms) with the strike's peak unchanged; the 150-400 Hz thump rises 14 dB in Kick's first 5 ms and 808Sub's first 30, while Kick2 and Boom, which already strike with it, gain under 2 dB there; 2-9 kHz rises at most 2 dB (Boom's first 5 ms).  It is `brc::Punch`, shared by all nine units.
+
+### Human touch, accent and ratchets
+
+Every strike varies a little, as a player's does: velocity by up to ±6 %, level by up to ±0.6 dB and the hit position by up to ±0.05, drawn fresh on every hit, so a pattern on one note does not sound like one sample looped.  It has no knob: every strike takes the incoming velocity, with this touch.
+
+**Accent.** Past velocity 102 a hit is an accent, more so the harder it is: at 127 it is up to 6 dB louder, brighter (Tone up to +6 for its ring), and its attack is driven into a soft clip for 10 ms where the limiter would otherwise turn the whole hit down — a smash, where before the limiter took most of a hard hit back. Below 102 only the touch varies a hit. The sequencer's accent sends a higher velocity, so an accented step does this.
+
+**Ratchets and rolls.** A stroke on a drum that is still ringing joins its ring instead of restarting it: the ring keeps 70 % of its energy and the new stroke adds to it, so a roll builds as on a real drum (by about 3 dB at most) and never chokes. Strokes on the same note less than 100 ms apart (a ratchet) are glued: their attacks go through the same soft clip, so the limiter no longer ducks the ring at every stroke, the cut-up sound ratchets had.
 
 ### Knob review
 

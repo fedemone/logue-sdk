@@ -26,7 +26,8 @@
 
 // From brachetti_common (its README.md indexes every helper):
 //   common_knobs.h   CommonKnobs, common_knob_text, is_common_knob
-//   dsp_math.h       clampf, kSampleRate, knob_exp2, phase_inc
+//   constants.h      kPlayAsBefore, kRollClip, kRollGlue, kSampleRate
+//   dsp_math.h       clampf, knob_exp2, phase_inc
 //   exciter.h        Exciter, noise_filter_name
 //   knobs.h          Anchors, format_hz, format_int, is_host_knob,
 //                    kKnobTextSize, knob::mallet_res, knob::mallet_stiff,
@@ -34,10 +35,12 @@
 //   master_stage.h   MasterStage, tone_tilt
 //   models.h         k_String
 //   voice_base.h     any_fading, fade_out_all, fade_out_oldest, fuses_with,
-//                    kNumVoices, kRollFuseSec, live_voices, next_voice,
-//                    set_all_exciters
-//   voice_layers.h   NoiseGate, punch_amount
+//                    kNumVoices, kRollFuseSec, kVoices, live_voices,
+//                    next_voice, set_all_exciters
+//   voice_layers.h   HumanTouch, NoiseGate, RollClock, StrikeFeel,
+//                    punch_amount, strike_feel
 #include "../../brachetti_common/common_knobs.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/exciter.h"
 #include "../../brachetti_common/knobs.h"
@@ -79,6 +82,7 @@ public:
             v.exciter.clear_noise_filter();   // memory only: NzFltr / NzFltFrq stay
         }
         m_master.reset();
+        m_roll.reset();
     }
 
     inline void Resume() {}
@@ -185,9 +189,15 @@ public:
     inline void NoteOn(uint8_t note, uint8_t velocity) {
         // Strokes on the same note inside kRollFuseSec are one roll.
         if (!brc::fuses_with(m_voices[m_last_voice], note, brc::kRollFuseSec))
-            m_last_voice = brc::next_voice(m_last_voice, m_common.poly);
+            m_last_voice = brc::next_voice(m_last_voice, brc::kVoices);
         VoiceState& v = m_voices[m_last_voice];
-        v.start(note, m_common.velocity.apply(brc::midi_velocity(velocity)));
+        // The human touch (velocity, level) and the accent (level, Tone, the
+        // attack's drive): brc::StrikeFeel.  A ratchet's stroke (RollClock):
+        // its attack is glued, and it takes the ratchet's wider touch.
+        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, brc::midi_velocity(velocity), !brc::kPlayAsBefore,
+                                                   roll ? m_roll.stroke : (uint8_t)0);
+        v.start(note, f.velocity);
         v.exciter.shape_strike(v.current_velocity, kShippedHitPos,
                                m_params[k_paramGrnRate], kShippedVelKnob,
                                m_anchor.vel_stiff, m_params[k_paramNzRes],
@@ -197,7 +207,12 @@ public:
         v.exciter.set_band_mix(m_model, voicing().noise_band_mix);
         gate_noise(v);
         shape_noise(v);
+        v.out_gain    = brc::MasterStage::kBusGain * f.gain;
+        v.accent_tone = f.tone;
         v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]));
+        // The accent's attack drive, or full for a ratchet's stroke.
+        m_master.accent(f.drive);
+        if (roll) m_master.accent(brc::kRollGlue, brc::kRollClip);
     }
 
     // Releases the noise into its Rel tail.
@@ -218,10 +233,10 @@ public:
 
     // Panic: everything fades out at the preset's decay setting.
     // ── The voice budget across a ring-over (brachetti_common/ring_over.h) ──
-    // RingOver keeps the voices of its two copies within one Poly: before a
+    // RingOver keeps the voices of its two copies within brc::kVoices: before a
     // strike of the new instrument it fades the old copy's oldest voices.
     inline uint8_t LiveVoices() const  { return brc::live_voices(m_voices); }
-    inline uint8_t VoiceBudget() const { return m_common.poly; }
+    inline uint8_t VoiceBudget() const { return brc::kVoices; }
     inline void FadeOldestVoice()      { brc::fade_out_oldest(m_voices); }
 
     inline void AllNoteOff() {
@@ -239,6 +254,7 @@ public:
     // ==========================================================================
     inline void processBlock(float* __restrict out, size_t frames) {
         brc::MasterStage::clear(out, frames);
+        m_roll.advance(frames);
         const float tone = m_master.tone;   // read once per block
         m_master.release_held(m_voices);
 
@@ -365,7 +381,8 @@ private:
 
     // One voice for one block, added into the mono bus (out[i * 2]).
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         for (size_t i = 0; i < frames; ++i) {
             const float exciter_sig = v.exciter.process();
             float x = exciter_sig * v.current_velocity;
@@ -374,9 +391,9 @@ private:
             x += v.exciter.noise_out_sample * noise_gain * v.current_velocity;
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
         }
     }
@@ -384,10 +401,12 @@ private:
 
     VoiceState         m_voices[brc::kNumVoices];
     uint8_t            m_last_voice = 0;   // the slot the last strike took
+    brc::HumanTouch    m_touch;            // one per engine, never reset (brc::HumanTouch)
+    brc::RollClock     m_roll;             // which strokes are a ratchet's (brc::RollClock)
     brc::MasterStage   m_master;
     int32_t            m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t            m_preset_idx = 0;
     brc::Anchors       m_anchor;
-    brc::CommonKnobs   m_common;                 // Poly, Velocity (no Pitch)
+    brc::CommonKnobs   m_common;                 // the sequencer's note (no Pitch knob)
     uint8_t            m_model = brc::k_String;  // the preset's noise band default (kShippedModel)
 };

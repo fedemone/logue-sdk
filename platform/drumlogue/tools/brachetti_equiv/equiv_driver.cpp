@@ -17,6 +17,7 @@
  *   scenario <name>      start a new scenario: a FRESH synth, Init() as boot
  *   preset <Name>        select a preset through the Program parameter
  *   param <Name> <v>     unit_set_param_value(<slot of Name>, v)
+ *   param_if <Name> <v>  the same, skipped where the unit has no such knob
  *   gate_on <vel>        sequencer gate on (plays root + Pitch)
  *   gate_off             sequencer gate off
  *   note_on <note> <v>   MIDI note on (absolute note)
@@ -40,6 +41,9 @@
  *                        bit-identical, e.g. two -ffast-math ARM builds
  *                        (compare_dumps.py)
  */
+// The player's files (File, Action, the file presets) are the unit.cc's,
+// not the engine's: built out, header.c reads as the engine is compared.
+#define BRC_NO_USER_FILES
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -190,9 +194,10 @@ int main(int argc, char** argv) {
             const int slot = param_slot("Program");
             if (slot >= 0) s->setParameter((uint8_t)slot, idx);
             else if (BrachettiSynth::k_NumPrograms != 1) die(lineno, "no Program parameter");
-        } else if (cmd == "param") {
+        } else if (cmd == "param" || cmd == "param_if") {
             std::string name; int v; ls >> name >> v;
             const int slot = param_slot(name.c_str());
+            if (slot < 0 && cmd == "param_if") continue;   // a knob only the other unit has
             if (slot < 0) die(lineno, "no parameter " + name);
             s->setParameter((uint8_t)slot, v);
         } else if (cmd == "gate_on") {

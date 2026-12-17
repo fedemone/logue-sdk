@@ -26,14 +26,15 @@
 #endif
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, env_mul, kInvSampleRate, kLn0001, kSampleRate,
-//                    phase_inc
+//   constants.h      kInvSampleRate, kLn0001, kPlayAsBefore, kSampleRate
+//   dsp_math.h       clampf, env_mul, phase_inc
 //   float_math.h     fasterpowf, fastexpf, fastsinf
 //   noise.h          PinkFilter, lcg_unit
 //   small_filters.h  one_pole_coeff_fast, one_pole_hp, one_pole_lp
 //   voice_layers.h   Punch
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
-#include "../../brachetti_common/float_math.h"
+#include "float_math.h"
 #include "../../brachetti_common/noise.h"
 #include "../../brachetti_common/small_filters.h"
 #include "../../brachetti_common/voice_layers.h"
@@ -63,6 +64,11 @@ static constexpr float kCymDriveHpCoef = brc::phase_inc(55.0f);
 // stays continuous, so a stepped cutoff cannot click), while the PM sum IS a
 // multiplier and so is linearly interpolated back to sample rate.
 enum { kCymCtrlStride = 8 };
+
+// The share of a kept lane's vibration a restrike leaves (the stick damps
+// the rest; the other families' brc::kStrikeKeep): the incoming strike adds
+// energy without slamming the output clamp.
+static constexpr float kCymKeep = 0.75f;
 
 // The three phase-modulation LFO rates (Hz before the strike's rate scaling).
 // Namespace-scope `static`: a static local of a member function would be
@@ -111,6 +117,7 @@ struct CymbalVoice {
     // Per-strike constants, folded once in strike() so process() is
     // branch-light and free of libm.
     float velocityGain  = 0.0f;   // output level (harder = louder)
+    float clipCeil      = 1.0f;   // the output clamp: ±1 × the strike's own level (brc::StrikeFeel)
     float resonatorNorm = 0.0f;   // resonatorLevel / sqrt(count)
     float noiseGain     = 0.0f;
     float whiteBlend    = 0.0f;   // velocity-dependent drive whiteness
@@ -175,11 +182,14 @@ struct CymbalVoice {
     // slot stolen).  Metal does not reset: the old vibration, the driver
     // envelopes and the noise bed carry across the strike, so restrikes ADD
     // to what is sounding.  A fresh voice always starts from silence.
+    // level: the preset's output level.  feel: the strike's own level
+    // (brc::StrikeFeel: the human touch and the accent), which also moves the
+    // output clamp, so a hard hit clips just as it did, only louder.
     void strike(const CymbalConfig& cfg, float velocity_, float ring_scale,
-                float pitch_ratio, uint32_t seed, bool retain_ring) {
+                float pitch_ratio, uint32_t seed, bool retain_ring, float level, float feel) {
         const float sr = brc::kSampleRate;
-        // Up to 2.0: the Velocity knob's "wham" can hand a strike hotter than
-        // MIDI 127 (up to 1.30); every formula below is monotone and bounded
+        // Up to 2.0: the human touch can hand a strike a little hotter than
+        // MIDI 127 (up to 1.06); every formula below is monotone and bounded
         // past 1.0.  2.0 only guards against garbage.
         velocity = brc::clampf(velocity_, 0.01f, 2.0f);
         // Where the two noise drivers are RIGHT NOW (0 on a fresh voice).
@@ -207,7 +217,27 @@ struct CymbalVoice {
         lpCoeff = hpCoeff = 0.0f;
         directNoiseLevel = cfg.directNoiseLevel;
 
-        velocityGain = 0.25f + 0.75f * velocity * sqrtf(velocity);
+        // The output level, harder = louder.  A ring kept through a restrike
+        // plays at the louder of its own level and the new strike's, and only
+        // the new strike's excitation is scaled to its level (excite): a softer
+        // stroke used to pull the whole ring down to its level at once (a cut
+        // in a ratchet), a harder one to jump it up.  BRC_PLAY_AS_BEFORE: the
+        // new strike's level for both, as it was.
+        const float strike_gain = (0.25f + 0.75f * velocity * sqrtf(velocity)) * level * feel;
+        float excite = 1.0f;
+        float carry  = 1.0f;
+        if (retain_ring && !brc::kPlayAsBefore && velocityGain > 0.0f) {
+            const float g = fmaxf(velocityGain, strike_gain);
+            carry   = velocityGain / g;
+            excite  = strike_gain / g;
+            dcState  *= carry;
+            dcState2 *= carry;
+            velocityGain = g;
+            clipCeil     = fmaxf(clipCeil, feel);
+        } else {
+            velocityGain = strike_gain;
+            clipCeil     = feel;
+        }
 
         const float decay      = cfg.decaySec     * ring_scale * (0.45f + 0.70f * velocity);
         const float high_decay = cfg.highDecaySec * ring_scale * (0.5f  + 0.70f * velocity);
@@ -227,13 +257,13 @@ struct CymbalVoice {
         strikeAtkMul = brc::env_mul(0.0008f, sr);
         strikeDecMul = brc::env_mul(strike_decay, sr);
 
-        noiseGain     = cfg.noiseLevel;
+        noiseGain     = cfg.noiseLevel * excite;
         whiteBlend    = 0.08f + (0.45f - 0.08f) * (velocity * velocity);
-        shimmerScale  = cfg.shimmerLevel * velocity;
+        shimmerScale  = cfg.shimmerLevel * velocity * excite;
         maxCutoff     = 6000.0f + 14000.0f * velocity;
         pmDepthBase   = cfg.phaseModDepth;
         pmRateBase    = 0.7f + 0.9f * velocity;
-        thwackGain    = cfg.stickLevel * velocity;
+        thwackGain    = cfg.stickLevel * velocity * excite;
         thwackSamples = (uint32_t)(cfg.thwackSec * sr);
         thwackTauInv  = 1.0f / (cfg.thwackSec - 0.001f + 0.000001f);
         // Hard lifetime bound (the squelch in output() normally fires first):
@@ -243,7 +273,7 @@ struct CymbalVoice {
         endSample = (es > es_max) ? es_max : es;
         magEnv = 0.0f;
 
-        build_bank(cfg, ring_scale, pitch_ratio, retain_ring);
+        build_bank(cfg, ring_scale, pitch_ratio, retain_ring, carry);
         for (int i = 0; i < 3; ++i) pmPhase[i] = frand();
     }
 
@@ -282,13 +312,15 @@ private:
     float frand() { return brc::lcg_unit(rng); }
 
     // The resonator bank for one strike.  Exact expf / cosf (r ≈ 0.9999).
-    // Lanes below `keep` carry their vibration across a re-strike, at 0.75 so
-    // the incoming strike adds energy without slamming the output clamp;
+    // Lanes below `keep` carry their vibration across a re-strike, at kCymKeep
+    // so the incoming strike adds energy without slamming the output clamp;
     // everything else starts from rest.
-    void build_bank(const CymbalConfig& cfg, float ring_scale, float pitch_ratio, bool retain_ring) {
+    // carry: the kept lanes onto the voice's new output level (strike()).
+    void build_bank(const CymbalConfig& cfg, float ring_scale, float pitch_ratio, bool retain_ring,
+                    float carry) {
         const float sr = brc::kSampleRate;
         const uint16_t keep = retain_ring ? resCount : 0u;
-        const float keep_gain = 0.75f;
+        const float keep_gain = kCymKeep * carry;
         const uint16_t count = (cfg.resonators > (uint16_t)kCymbalMaxResonators)
                                    ? (uint16_t)kCymbalMaxResonators : cfg.resonators;
         const float ring_decay = fmaxf(0.08f, (0.55f + 0.60f * velocity) * ring_scale);
@@ -477,7 +509,7 @@ private:
         if (sampleIndex > (uint32_t)(0.5f * brc::kSampleRate) && magEnv < 0.0004f) active = false;
 
         if (++sampleIndex > endSample) active = false;
-        return brc::clampf(out, -1.0f, 1.0f);
+        return brc::clampf(out, -clipCeil, clipCeil);
     }
 };
 
@@ -497,6 +529,10 @@ struct VoiceState {
 
     float tone_lp = 0.0f;    // Tone tilt EQ memory
     brc::Punch punch;        // the transient shaper (the Punch knob)
+    // Set at the strike: the voice → bus gain and the accent's Tone offset
+    // (brc::StrikeFeel; the strike's level is in cymbal.velocityGain).
+    float out_gain    = 0.0f;
+    float accent_tone = 0.0f;
 
     void reset_for_strike() {
         fade     = 1.0f;     // a re-struck slot is no longer fading

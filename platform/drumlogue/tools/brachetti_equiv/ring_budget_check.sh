@@ -15,8 +15,8 @@ for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordie
     "$work/rb_$u" || rc=1
 done
 b="$drum/brachetti"
-gcc -std=c11 -O2 -w -I"$drum/common" -c "$b/header.c" -o "$work/h.o"
-gcc -std=c11 -O2 -w -I"$drum/common" -c "$b/family_headers.c" -o "$work/fh.o"
+gcc -std=c11 -O2 -w -DBRC_NO_USER_FILES -I"$drum/common" -c "$b/header.c" -o "$work/h.o"
+gcc -std=c11 -O2 -w -DBRC_NO_USER_FILES -I"$drum/common" -c "$b/family_headers.c" -o "$work/fh.o"
 g++ -std=c++17 -O2 -w -I"$b" -I"$drum/common" -DBRACHETTI_ALL -c "$here/ring_budget_check.cpp" -o "$work/rb.o"
 g++ "$work/rb.o" "$work/h.o" "$work/fh.o" -o "$work/rb_brachetti"
 "$work/rb_brachetti" || rc=1

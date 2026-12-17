@@ -45,7 +45,7 @@ unit.cc            drumlogue SDK callbacks (entry points)
                    Euclidean tuning, soft clip, idle detection (scalar)
               └── DrumModel.h + 13 models (scalar, host-testable)
                     └── fm_operator.h  (Sonaglio scalar FM operator)
-                    └── float_math.h   (fast scalar math approximations)
+                    └── float_math.h   (fast math approximations: ../common, shared by every unit)
                     └── sine_neon.h    (NEON sine, used by FmCymbalModel)
 ```
 

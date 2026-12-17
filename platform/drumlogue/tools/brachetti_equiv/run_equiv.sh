@@ -40,8 +40,12 @@ name="$(basename "$family")"
 
 # EQUIV_CXXFLAGS: extra flags for the family unit's build only (a unit's switch
 # that turns its own additions off, to compare it with the unit it copied).
+# BRC_PLAY_AS_BEFORE: the family units play without what the original never
+# had — a restrike merged into a ringing voice, the human touch, the accent
+# (brachetti_common/constants.h) — so the two can be compared bit for bit.
+# The original's code does not read it.
 build() {  # <unit-dir> <out> [extra flags]
-    g++ -std=c++17 -O2 -I"$1" -I"$1/.." -I"$drum/common" -DRUNTIME_COMMON_H_ \
+    g++ -std=c++17 -O2 -I"$1" -I"$1/.." -I"$drum/common" -DRUNTIME_COMMON_H_ -DBRC_PLAY_AS_BEFORE \
         -w ${3:-} "$here/equiv_driver.cpp" -o "$2"
 }
 build "$orig" "$work/drv_orig"
@@ -65,10 +69,19 @@ esac
 aliases="$(awk -v u="$name" '$1 == u { print $2 }' "${EQUIV_ALIASES_FILE:-$here/aliases.txt}" | paste -sd, -)"
 export EQUIV_ALIASES="$aliases"
 for al in ${aliases//,/ }; do extra+=(--alias "$al"); done
+# The family units play brc::kVoices (2) voices where the original has a Poly
+# knob (4 at boot): every scenario sets the original's to 2 (param_if, which
+# the family's driver skips).
+extra+=(--their-boot Poly=2)
 python3 "$here/gen_scenarios.py" "$work/$name.list" --compare-with "$work/orig.list" \
     "${extra[@]}" "$@" > "$work/$name.script"
 
 "$work/drv_orig"  "$work/$name.script" > "$work/$name.orig.out"
+if ! grep -q '^scenario' "$work/$name.script"; then
+    echo "$name: nothing to compare — no preset in common with the original"
+    [ -n "${EQUIV_WORK:-}" ] || [ -n "${KEEP_WORK:-}" ] || rm -rf "$work"
+    exit 0
+fi
 "$work/drv_$name" "$work/$name.script" > "$work/$name.family.out"
 
 renders=$(wc -l < "$work/$name.orig.out")

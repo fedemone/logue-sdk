@@ -35,12 +35,14 @@
 // README.md, "The loop drum", has all of it.
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kSilence
+//   constants.h      kSilence
+//   dsp_math.h       clampf
 //   modal_bank.h     ModalBank
-//   noise.h          FastNoise, crackle
+//   noise.h          FastNoise, crackle, pow50
 //   small_filters.h  Resonator2, one_pole_hp, one_pole_lp
 //   voice_base.h     VoiceBase
 //   voice_layers.h   Onset
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/modal_bank.h"
 #include "../../brachetti_common/noise.h"
@@ -432,8 +434,7 @@ struct Membrane {
         float out = drum;
         if (snares > 0.0f) {
             const float s = sn.next();
-            const float s2 = s * s, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8, s32 = s16 * s16;
-            const float snr = bp.run(hip_sn.run(s32 * s16 * s2));
+            const float snr = bp.run(hip_sn.run(brc::pow50(s)));
             const float h = hip_env.run(drum);
             const float hh = h * h;
             env_lo += (1.0f - env_c) * hh;   // this sample in the next window's older half

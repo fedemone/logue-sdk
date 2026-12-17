@@ -22,7 +22,7 @@ tol="${1:--90}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 ARCH="-march=armv7-a -mtune=cortex-a7 -marm -mfloat-abi=hard -mfpu=neon-vfpv4"
-OPT="-Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing \
+OPT="-DBRC_NO_USER_FILES -Os -pipe -ffast-math -ffp-contract=off -fsigned-char -fno-stack-protector -fstrict-aliasing \
      -falign-functions=16 -fno-math-errno -fomit-frame-pointer -fPIC -w -I$drum/common"
 CXXO="-std=gnu++14 -fno-threadsafe-statics -fno-exceptions -fno-rtti \
       -finline-limit=2000000000 --param max-inline-insns-single=2000000000"

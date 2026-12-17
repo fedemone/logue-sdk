@@ -23,12 +23,14 @@
 #include "../../common/runtime.h"
 
 // From brachetti_common (its README.md indexes every helper):
-//   dsp_math.h       clampf, kSampleRate, knob_exp2, or_default
-//   knobs.h          name_at
-//   master_stage.h   MasterStage, tone_tilt
+//   constants.h      kSampleRate
+//   dsp_math.h       clampf, knob_exp2, or_default
+//   knobs.h          name_at, voiced_at
+//   master_stage.h   tone_tilt
 //   modal_bank.h     ModalPresetConfig
 //   modal_synth.h    ModalSynth, kFamilyKnob
-//   voice_layers.h   punch_amount
+//   voice_layers.h   StrikeFeel, punch_amount
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -47,6 +49,10 @@ public:
     static const int16_t* preset_knobs(uint8_t idx) { return kPresetKnobs[idx]; }
     static const brc::ModalPresetConfig& modal_config(uint8_t idx) { return kModalConfigs[idx]; }
     static float out_trim(uint8_t idx) { return kOutTrim[idx]; }
+    // Knobs retuned by ear since the preset was voiced (presets.h kRetuned).
+    static int32_t voiced_at(uint8_t idx, uint8_t role, int32_t shipped) {
+        return brc::voiced_at(kRetuned, idx, role, shipped);
+    }
 
     // Chirp sits in VlMllRes' slot (presets.h); VlMllRes then plays at 0,
     // the value every plate shipped (the default fixed_knob).
@@ -62,8 +68,9 @@ public:
     void NoteOn(uint8_t note, uint8_t velocity) {
         // Every strike stacks: for a sustained plate the overlap IS the sound
         // (ringing bells), so there is no roll fusion.
-        VoiceState& v = allocate_voice(note, 0.0f);
-        v.start(note, strike_velocity(velocity));
+        VoiceState& v = strike_voice(note, false, 0.0f);   // a slot still ringing the note keeps its ring
+        const brc::StrikeFeel f = feel(velocity);
+        v.start(note, f.velocity);
         shape_exciter(v);
         v.reset_for_strike();
         v.exciter.fire();
@@ -77,13 +84,15 @@ public:
         v.chirp.trigger(voicing().chirp_hz);   // every plate preset but BelTre chirps
         dial_chirp(v);
         strike_modal_bank(v, voicing().modal_mix);
+        touch_bank(v, f);
         // A struck plate rings long: the body drops more slowly after the hit.
-        v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 5.0f, 30.0f);
+        finish_strike(v, f, brc::punch_amount(m_params[k_paramPunch]), 5.0f, 30.0f);
     }
 
     // ── One voice, one block, into the mono bus (out[i * 2]) ────────────────
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         const float noise_gain = voicing().noise_gain;
         for (size_t i = 0; i < frames; ++i) {
             float exciter_sig = v.excite();
@@ -98,10 +107,10 @@ public:
             }
             x = v.follow_and_gate(x);
             x = v.punch.apply(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
             x = v.onset.apply(x);
             x = v.fade_out(x);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            out[i * 2] += x * v.out_gain;
             v.retire_when_done();
         }
     }

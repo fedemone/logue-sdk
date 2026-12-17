@@ -38,7 +38,7 @@ if [[ -z "${RUNNER:-}" ]]; then
 fi
 
 COMMON_FLAGS=(-std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function)
-INCLUDES=(-I"$SCRIPT_DIR")
+INCLUDES=(-I"$SCRIPT_DIR" -I"$SCRIPT_DIR/../common")
 if [[ -n "${EXTRA_CXXFLAGS:-}" ]]; then
   # shellcheck disable=SC2206
   COMMON_FLAGS+=(${EXTRA_CXXFLAGS})

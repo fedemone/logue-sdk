@@ -26,7 +26,8 @@
 
 // From brachetti_common (its README.md indexes every helper):
 //   common_knobs.h   CommonKnobs, common_knob_text, is_common_knob
-//   dsp_math.h       clampf, env_mul, kSampleRate, knob_exp2
+//   constants.h      kPlayAsBefore, kRollClip, kRollGlue, kSampleRate
+//   dsp_math.h       clampf, env_mul, knob_exp2
 //   knobs.h          Anchors, format_int, format_percent, is_host_knob,
 //                    kKnobTextSize, knob::clamp_int, knob::decay,
 //                    knob::hit_pos, knob::inharm, knob::mallet_res,
@@ -35,9 +36,11 @@
 //                    midi_velocity, off_anchor, seed_host_knobs
 //   master_stage.h   MasterStage, soft_saturate_bus, tone_tilt
 //   voice_base.h     any_fading, fade_out_all, fade_out_oldest, kNumVoices,
-//                    live_voices
-//   voice_layers.h   punch_amount
+//                    kVoices, live_voices
+//   voice_layers.h   HumanTouch, RollClock, StrikeFeel, punch_amount,
+//                    strike_feel
 #include "../../brachetti_common/common_knobs.h"
+#include "../../brachetti_common/constants.h"
 #include "../../brachetti_common/dsp_math.h"
 #include "../../brachetti_common/knobs.h"
 #include "../../brachetti_common/master_stage.h"
@@ -73,6 +76,7 @@ public:
             v.reset_for_strike();
         }
         m_master.reset();
+        m_roll.reset();
     }
 
     inline void Resume() {}
@@ -135,9 +139,9 @@ public:
         m_params[index] = value;
         if (index == k_paramProgram) { LoadPreset((uint8_t)value); return; }
         // The common knobs (Pitch transposes the whole anchor spectrum, a
-        // smaller or larger cymbal; Poly is the voice cap, and kCostBudget
-        // bounds the CPU on top of it, which in practice affords two cymbal
-        // voices).
+        // smaller or larger cymbal; brc::kVoices is the voice cap, and
+        // kCostBudget bounds the CPU on top of it, which in practice affords
+        // two cymbal voices).
         if (brc::is_common_knob(index)) {
             m_params[index] = m_common.set(index, value, m_params, m_master);
             return;
@@ -176,9 +180,15 @@ public:
     // Notes
     // ==========================================================================
     inline void NoteOn(uint8_t note, uint8_t velocity) {
-        // The Velocity knob biases the strike once, here: it drives the
-        // stick, the noise drivers and the ring.
-        const float vel = m_common.velocity.apply(brc::midi_velocity(velocity));
+        // The velocity drives the stick, the noise drivers and the ring,
+        // after the human touch (velocity, level) and with the accent (level,
+        // Tone, the attack's drive): brc::StrikeFeel.
+        const float vel = brc::midi_velocity(velocity);
+        // A ratchet's stroke (RollClock): its attack is glued, and it takes
+        // the ratchet's wider touch, from two hands.
+        const bool roll = !brc::kPlayAsBefore && m_roll.strike(note);
+        const brc::StrikeFeel f = brc::strike_feel(m_touch, vel, !brc::kPlayAsBefore,
+                                                   roll ? m_roll.stroke : (uint8_t)0);
         m_last_voice = pick_voice(note);
         VoiceState& v = m_voices[m_last_voice];
 
@@ -186,10 +196,18 @@ public:
         // keeps its ring: struck metal keeps sounding through the next strike.
         // Read before reset_for_strike() clears it.
         const bool still_ringing = v.cymbal.active;
+        // ... and its Tone filter's memory and offset, so the ring goes on
+        // unchanged under the new strike (not with BRC_PLAY_AS_BEFORE).
+        const bool keep_tone = still_ringing && !brc::kPlayAsBefore;
+        const float tone_lp  = v.tone_lp;
+        const float tone_off = keep_tone ? fmaxf(v.accent_tone, f.tone) : f.tone;
         v.is_active        = true;
         v.current_note     = note;
-        v.current_velocity = vel;
+        v.current_velocity = f.velocity;
         v.reset_for_strike();
+        if (keep_tone) v.tone_lp = tone_lp;
+        v.accent_tone = tone_off;
+        v.out_gain    = brc::MasterStage::kBusGain;   // the strike's level is in the voice (velocityGain)
 
         // The bank's lane detune is drawn from this seed, so it folds in the
         // note, the slot and the RAW MIDI velocity.
@@ -204,11 +222,14 @@ public:
         // preset's root, so the shipped note plays the shipped sound).
         float pitch_ratio = exp2f((float)((int)note - s.ref_note) * (1.0f / 12.0f));
         shape_strike(cc, pitch_ratio);
-        v.cymbal.strike(cc, v.current_velocity, s.ring_scale, pitch_ratio, seed, still_ringing);
-        v.cymbal.velocityGain *= s.level;
+        v.cymbal.strike(cc, v.current_velocity, s.ring_scale, pitch_ratio, seed, still_ringing,
+                        s.level, f.gain);
         // A cymbal's body is its wash: up, the stick and bite pass and the
         // wash drops after them (τ 40 ms).
         v.punch.trigger(brc::punch_amount(m_params[k_paramPunch]), 5.0f, 40.0f);
+        // The accent's attack drive, or full for a ratchet's stroke.
+        m_master.accent(f.drive);
+        if (roll) m_master.accent(brc::kRollGlue, brc::kRollClip);
     }
 
     // A cymbal has no release by design: the drumlogue fires gate on and off
@@ -224,10 +245,10 @@ public:
 
     // Panic: a click-free output fade (τ 8 ms: the voice is off ~55 ms later).
     // ── The voice budget across a ring-over (brachetti_common/ring_over.h) ──
-    // RingOver keeps the voices of its two copies within one Poly: before a
+    // RingOver keeps the voices of its two copies within brc::kVoices: before a
     // strike of the new instrument it fades the old copy's oldest voices.
     inline uint8_t LiveVoices() const  { return brc::live_voices(m_voices); }
-    inline uint8_t VoiceBudget() const { return m_common.poly; }
+    inline uint8_t VoiceBudget() const { return brc::kVoices; }
     inline void FadeOldestVoice()      { brc::fade_out_oldest(m_voices); }
 
     inline void AllNoteOff() {
@@ -242,6 +263,7 @@ public:
     // ==========================================================================
     inline void processBlock(float* __restrict out, size_t frames) {
         brc::MasterStage::clear(out, frames);
+        m_roll.advance(frames);
         const float tone = m_master.tone;   // read once per block
         m_master.release_held(m_voices);
 
@@ -290,7 +312,7 @@ private:
     static bool ringing(const VoiceState& v) { return v.is_active && v.cymbal.active; }
     static int  cost(const VoiceState& v)    { return kVoiceFixedLanes + (int)v.cymbal.resCount; }
 
-    // The slot a strike takes.  Poly caps the simultaneous voices: below the
+    // The slot a strike takes.  brc::kVoices caps the simultaneous voices: below the
     // cap a silent slot is used, at the cap a ringing voice is stolen.
     //  * A re-strike ON THE SAME NOTE re-excites its own voice: a gong is one
     //    piece of metal, and striking it again adds energy to the ring already
@@ -329,7 +351,7 @@ private:
         }
         const bool affordable = (busy_cost + kVoiceFixedLanes + kMinResonators) <= kCostBudget;
         if (same >= 0) return (uint8_t)same;
-        if (active < (int)m_common.poly && affordable && free_slot >= 0) return (uint8_t)free_slot;
+        if (active < (int)brc::kVoices && affordable && free_slot >= 0) return (uint8_t)free_slot;
         if (faded >= 0)     return (uint8_t)faded;
         if (oldest >= 0)    return (uint8_t)oldest;
         if (free_slot >= 0) return (uint8_t)free_slot;
@@ -478,13 +500,14 @@ private:
     // ── Rendering ───────────────────────────────────────────────────────────
     // One voice for one block, added into the mono bus (out[i * 2]).
     void render_voice(VoiceState& v, float* __restrict out, size_t frames, float tone) {
-        const bool tone_active = (tone != 0.0f);
+        const float vtone = tone + v.accent_tone;   // the Tone knob plus this strike's accent
+        const bool tone_active = (vtone != 0.0f);
         for (size_t i = 0; i < frames; ++i) {
             float x = v.cymbal.process();
             x = v.punch.apply(x);
             x = v.fade_out(x);
-            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, tone);
-            out[i * 2] += x * brc::MasterStage::kBusGain;
+            if (tone_active) x = brc::tone_tilt(x, v.tone_lp, vtone);
+            out[i * 2] += x * v.out_gain;
             if (!v.cymbal.active) { v.is_active = false; break; }
         }
     }
@@ -494,10 +517,12 @@ private:
 
     VoiceState         m_voices[brc::kNumVoices];
     uint8_t            m_last_voice = 0;   // the slot the last strike took
+    brc::HumanTouch    m_touch;            // one per engine, never reset (brc::HumanTouch)
+    brc::RollClock     m_roll;             // which strokes are a ratchet's (brc::RollClock)
     brc::MasterStage   m_master;
     int32_t            m_params[k_lastParamIndex] = {0};   // raw knob values, as the host set them
     uint8_t            m_preset_idx = 0;
     brc::Anchors       m_anchor;
-    brc::CommonKnobs   m_common;              // Pitch, Poly, Velocity
+    brc::CommonKnobs   m_common;              // Pitch (the sequencer's note)
     uint8_t            m_bank_percent = 40;   // Partls: bank density, 25-60 %
 };
