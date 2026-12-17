@@ -121,10 +121,10 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | 5 | dedicated | `Mterl` · `HitPos` · `Inharm` · `ApDelay` |
 | 6 | dedicated | `NzMix` · `Blend` · `BuzzTon` · `NzFltFrq` |
 
-`File` and `Action` (slots 2-3) save every knob into one of your eight files
-(`Action` turned down to `Saved` saves into the file `File` shows), and the
-unit's presets load them: `--` loads nothing, then one per file
-([The player's files](../../brachetti_common/README.md#the-players-files)).  The two slots held `Touch` and `Velocity`, and before them `Poly`: the unit plays
+`File` and `Action` (slots 2-3) save every knob into one of your eight files and
+load it back (`Action` turned down to `Saved` saves into the file `File`
+shows, up to `Loaded` loads it); the unit has no presets, so the next page
+you enter should show the loaded numbers ([The player's files](../../brachetti_common/README.md#the-players-files)).  The two slots held `Touch` and `Velocity`, and before them `Poly`: the unit plays
 two voices, and a Program change keeps within them (the instrument ringing out
 gives its voices up as the new one is struck).
 

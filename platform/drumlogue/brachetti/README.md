@@ -15,7 +15,7 @@ single-family units it is built from stay available in
   while you play; the table below is where the families are written down.
   After the twelve families come eight more presets, your own files
   (`1 Kick2`, `Empty 2`, …): `File` and `Action` on page 1 save every knob
-  and the family into one, and selecting it loads them back
+  and the family into one, and selecting it, or turning `Action` up to `Loaded`, loads them back
   ([The player's files](../brachetti_common/README.md#the-players-files)).
 - **Every family plays exactly as its own unit.**  The engines are the
   family units' code, compiled in unchanged (`families.h`), and
@@ -30,7 +30,7 @@ single-family units it is built from stay available in
 | Presets | 12, one per family, then the player's 8 files |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 179,372 · .rodata 91,952 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,448 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 179,752 · .rodata 91,984 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,448 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -75,10 +75,7 @@ the [repository README](../../../README.md#brachetti-documents).
   and knob settings.  Saved on one of your files, it reads that file first:
   the family is then the one the file names at the time (an empty or broken
   file leaves the family that was playing), and the knobs are the project's.
-- As on the family units, a `Program` change rewrites the dedicated knobs
-  inside the unit, but the panel shows the new values only after you switch
-  page (the drumlogue re-reads knobs when it draws a page).  Loading the
-  family preset refreshes the panel at once.
+- A `Program` change rewrites the dedicated knobs inside the unit, but no unit can tell the drumlogue so: it reads a unit's knobs back after a program or preset load.  On hardware, a unit with presets was not read back when a page was entered (BrcBar, while it had file presets; `Partls` only looked right because its text is the playing instrument's), so after a `Program` change or an `Action` load Brachetti's panel may keep the old numbers; loading a preset (the family, or the file's) refreshes it at once.  The family units have no presets for this reason ([Seeing the loaded numbers](../brachetti_common/README.md#the-players-files)).
 
 ## The knobs
 
@@ -88,8 +85,7 @@ they are the same whatever the family.
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
 unit): `Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` ·
 `Resnc` · `Gain`.  `File` and `Action` save every knob, and the
-family, into one of your eight files, and the presets after the twelve
-families load them ([The player's files](../brachetti_common/README.md#the-players-files):
+family, into one of your eight files, and `Action` turned up to `Loaded`, or the presets after the twelve families, load them ([The player's files](../brachetti_common/README.md#the-players-files):
 a file loads its family, its instrument, then its knobs); they held `Touch` and `Velocity`, and before
 them `Poly`: every family plays two voices (where Poly shipped), and a Program
 change keeps within them (*The CPU budget*).  A strike takes the incoming

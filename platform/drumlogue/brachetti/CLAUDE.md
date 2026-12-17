@@ -4,10 +4,12 @@
 Brachetti family units of `../brachetti_split` in one unit: its 12 presets
 are the families, `Program` picks the instrument in the selected family.
 After them come the player's 8 files (`File` and `Action`, slots 2-3, save
-into them; `unit.cc` hands those slots and presets to `brc::UserFiles`,
-`../brachetti_common/user_files.h`, so no family ever sees them, and
-`kFamilies` maps slots 2-3 to `kNone`; the preset index is the preset loaded
-last, a file's too, as the drumlogue's preset menu needs).
+into them and load them; `unit.cc` hands those slots and presets to
+`brc::UserFiles`, `../brachetti_common/user_files.h`, so no family ever sees
+them, and `kFamilies` maps slots 2-3 to `kNone`; the preset index is the
+preset loaded last, a file's too, as the drumlogue's preset menu needs).
+Only this unit has presets: the family units have none, because on hardware
+a unit with presets was not read back when a page was entered.
 README.md has the presets, the knob tables and the verification.
 
 ## Before changing anything

@@ -70,8 +70,8 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 |---|---|
 | `Program` | the preset |
 | `Pitch` | semitones from the preset's root: moves the modal head |
-| File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
-| Action | `--` · `Save?` · `Saved`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets load the files: `--` loads nothing, then one per file ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); fast same-note strokes fuse and keep the wires rattling (buzz roll) |
+| File | which of your eight files `Action` saves into or loads from: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
+| Action | `Saved` · `Save?` · `--` · `Load?` · `Loaded`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed); up to `Loaded`, it loads that file (`Empty`, or `Bad jsn` and why, if it cannot).  The unit has no presets, so the next page you enter should show the loaded numbers ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); fast same-note strokes fuse and keep the wires rattling (buzz roll) |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |

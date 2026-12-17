@@ -49,18 +49,19 @@ does.
   `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still compares it
   with the original; a knob with a new job is left out of the comparison and
   named.
-- **The player's files.**  Slots 2-3 are `File` and `Action`, and the unit's
-  presets are `--` and eight files: `unit.cc` hands them to `brc::UserFiles`
-  (`../../brachetti_common/user_files.h`; its README section *The player's
-  files*), so the engine never sees them and every preset row ships 0 there.
-  Save writes every named knob (the panel's numbers, by name) into
-  `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
-  Program, then each knob in slot order.  A knob you add is saved and loaded
-  with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  The preset index is the preset loaded last,
-  a file's too (the drumlogue's preset menu reads it back: found on
-  hardware).  `user_files_check.sh` must pass; the sound
-  tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a load (`Action` up to `Loaded`) sets Program, then each knob in slot order.
+  A knob you add is saved and loaded with no change here; a knob you rename is
+  skipped in older files (its instrument's value stays).  The unit has no
+  presets (`num_presets` 0, `header.c`): on the drumlogue a synth unit with
+  presets was not read back when a page was entered (found on hardware), so
+  loaded numbers would not show; keep it at 0.  `user_files_check.sh` must
+  pass; the sound tools build with `-DBRC_NO_USER_FILES` (both slots blank, as
+  before).
 - **Punch** is the shared transient shaper (`brc::Punch`, `voice_layers.h`):
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
@@ -121,7 +122,7 @@ does.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 25528 · .rodata 2032 · .data.rel.ro 108 · .data 5008 · .bss 4872).
+  (shipped: .text 25644 · .rodata 2064 · .data.rel.ro 108 · .data 5008 · .bss 4872).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

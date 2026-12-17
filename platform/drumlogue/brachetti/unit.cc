@@ -16,8 +16,9 @@
 static brachetti::Synth s_synth;
 
 #ifndef BRC_NO_USER_FILES
-// The player's files: File and Action (slots 2-3) and the presets after the
-// families (brachetti_common/user_files.h).  A file holds its family.
+// The player's files: File and Action (slots 2-3) save and load them, and so
+// do the presets after the families (brachetti_common/user_files.h).  A file
+// holds its family.
 static brc::UserFiles s_files;
 static int32_t     files_get(uint8_t id) { return s_synth.GetParameter(id); }
 static void        files_set(uint8_t id, int32_t v) { s_synth.SetParameter(id, v); }

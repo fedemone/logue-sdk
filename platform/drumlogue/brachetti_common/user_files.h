@@ -4,18 +4,22 @@
 // slots 2 and 3 on all thirteen Brachetti units (user_files_header.h holds
 // their header.c rows):
 //
-//   File    1-8: the file Action saves into.  Shows its number and name
-//           ("3 Kick2"), "Empty 3", or "Bad3 jsn" (a file the reader
-//           refuses: the reason, below)
-//   Action  "--" (rest) · "Save?" · "Saved".  Turned down to Saved, it saves
-//           every knob into the file File shows; "Err 28" if the write
-//           failed (the error's number: 28 is a full disk)
-//   presets the unit's own (a family unit: "--", which loads nothing;
-//           Brachetti: the twelve families), then one per file, named as
-//           File shows them.  Selecting one loads it: the instrument, then
-//           every knob, and the panel reads them back (the drumlogue reads a
-//           unit's knobs after a preset load, never after a knob turn:
-//           Braquetti's PLAN.md, finding 3 — so loading is a preset)
+//   File    1-8: the file Action saves into or loads from.  Shows its number
+//           and name ("3 Kick2"), "Empty 3", or "Bad3 jsn" (a file the
+//           reader refuses: the reason, below)
+//   Action  "Saved" · "Save?" · "--" (rest) · "Load?" · "Loaded".  Turned
+//           down to Saved, it saves every knob into the file File shows
+//           ("Err 28" if the write failed: the error's number, 28 a full
+//           disk); up to Loaded, it loads that file: the instrument, then
+//           every knob ("Empty", or "Bad jsn" and the reason, if it cannot).
+//           The panel shows the loaded numbers once it reads the knobs back:
+//           on a page entered next on a unit without presets (NeonLabirinto
+//           and the family units have none), only after a preset or program
+//           load on a unit with them (Braquetti's PLAN.md, finding 3; BrcBar
+//           with file presets, on hardware)
+//   presets Brachetti only: its twelve families, then one per file, named as
+//           File shows them.  Selecting one loads it, and the panel reads
+//           every knob back at once.  The family units have no presets.
 //
 // The files are <unit>_<n>.json, <unit> the unit's name in lower case
 // (brckick_1.json … brckick_8.json, brachetti_1.json …), straight in the
@@ -43,13 +47,15 @@
 // fam (no such family), prg (no such instrument), big (over 4 KB), rd (cannot
 // be read).
 //
-// Not the knobs' doing: a program load sets every knob in a row, so a set that
-// comes within kUserBurstUs of a set of another knob never saves, nor one
-// within kUserQuietUs of a preset load, and a file preset loaded within
-// kUserQuietUs after such a burst is skipped (the program's knobs win).
+// Not the knobs' doing: a program load sets every knob in a row, so an Action
+// set that comes within kUserBurstUs of a set of another knob never saves or
+// loads, nor one within kUserQuietUs of a preset load; Action then rests
+// ("--"), so the panel, reading it back, does not show a save or load that
+// never happened.  A file preset loaded within kUserQuietUs after such a
+// burst is skipped (the program's knobs win).
 //
-// The preset index (unit_get_preset_index) is the preset loaded last, a
-// file's too: the drumlogue's preset menu reads it back after each step, so
+// Brachetti's preset index (unit_get_preset_index) is the preset loaded
+// last, a file's too (a file Action loaded included): the drumlogue's preset menu reads it back after each step, so
 // an index that stayed on the unit's own preset sent the menu straight back
 // to it, and the files could not be reached (found on hardware).  An empty or
 // refused file takes the index as well (changing nothing), so the menu can
@@ -135,6 +141,7 @@ public:
         m_file_preset = 0;
         m_action = BRC_ACTION_REST;
         m_save_err = 0;
+        m_load_err = 0;
         m_last_id = kNoKnob;
         m_last_us = m_burst_us = m_preset_us = 0;
         m_burst_seen = m_preset_seen = false;
@@ -155,10 +162,23 @@ public:
         }
         if (id != kUserActionSlot) return false;
         const uint8_t was = m_action;
-        m_action = uint8_t(clamp(value, BRC_ACTION_SAVED, BRC_ACTION_REST));
-        if (m_action == BRC_ACTION_SAVED && was != BRC_ACTION_SAVED && !burst) {
+        m_action = uint8_t(clamp(value, BRC_ACTION_SAVED, BRC_ACTION_LOADED));
+        if (m_action == was) return true;                // acts on arriving, by a person's turn
+        if (m_action != BRC_ACTION_SAVED && m_action != BRC_ACTION_LOADED) return true;
+        const bool quiet = t != 0 && m_preset_seen && t - m_preset_us < kUserQuietUs;
+        if (burst || quiet) {                            // a program's or preset's: nothing done,
+            m_action = BRC_ACTION_REST;                  // and the panel reads back "--"
+            return true;
+        }
+        if (m_action == BRC_ACTION_SAVED) {
             if (t == 0) m_save_err = kNoClock;
-            else if (!(m_preset_seen && t - m_preset_us < kUserQuietUs)) save(m_file);
+            else save(m_file);
+        } else if (t == 0) {
+            m_load_err = kNoClock;
+        } else {
+            const Error err = load(m_file);
+            m_load_err = (err == kRead && m_entry[m_file].state == kEmpty) ? kNoFile : err;
+            if (err == kOk) m_file_preset = uint8_t(m_file + 1);
         }
         return true;
     }
@@ -173,13 +193,20 @@ public:
     const char* param_text(uint8_t id, int32_t value) {
         if (id == kUserFileSlot) return m_entry[clamp(value, 0, BRC_USER_FILES - 1)].label;
         if (id != kUserActionSlot) return nullptr;
-        switch (clamp(value, BRC_ACTION_SAVED, BRC_ACTION_REST)) {
+        switch (clamp(value, BRC_ACTION_SAVED, BRC_ACTION_LOADED)) {
         case BRC_ACTION_SAVED:
             if (m_save_err == kNoClock) return "Err clk";
             if (m_save_err) { snprintf(m_action_text, sizeof(m_action_text), "Err %d", m_save_err); return m_action_text; }
             return "Saved";
-        case BRC_ACTION_ASK: return "Save?";
-        default:             return "--";
+        case BRC_ACTION_SAVE_ASK: return "Save?";
+        case BRC_ACTION_LOAD_ASK: return "Load?";
+        case BRC_ACTION_LOADED:
+            if (m_load_err == kNoClock) return "Err clk";
+            if (m_load_err == kOk) return "Loaded";
+            if (m_load_err == kNoFile) return "Empty";
+            label_of(m_action_text, "Bad ", code(Error(m_load_err)), "");
+            return m_action_text;
+        default: return "--";
         }
     }
 
@@ -194,7 +221,7 @@ public:
         if (file >= BRC_USER_FILES) return;
         m_file_preset = uint8_t(file + 1);               // the index, loaded or not
         if (after_burst) return;
-        load(file);
+        if (load(file) == kOk) m_action = BRC_ACTION_REST;   // the panel reads it back: Action rests
     }
     // The preset loaded last: a file's, else the unit's own (Brachetti: the family).
     uint8_t preset_index() const {
@@ -227,8 +254,7 @@ public:
                     break;
                 }
         }
-        m_file = uint8_t(file);                          // the panel reads both back: File shows
-        m_action = BRC_ACTION_REST;                      // the file loaded, Action rests
+        m_file = uint8_t(file);                          // File shows the file loaded
         return kOk;
     }
 
@@ -281,7 +307,8 @@ public:
 
 private:
     static constexpr uint8_t kNoKnob  = 0xFF;
-    static constexpr int     kNoClock = -1;      // m_save_err: no clock to tell a turn from a burst
+    static constexpr int     kNoFile  = -2;      // m_load_err: the file was empty
+    static constexpr int     kNoClock = -1;      // m_save_err, m_load_err: no clock to tell a turn from a burst
 
     struct Entry {
         uint8_t state;
@@ -598,6 +625,7 @@ private:
     uint8_t  m_file_preset = 0;                    // the file preset loaded last, 1-based; 0: none
     uint8_t  m_action = 0;                         //  object in .bss, with its 4 KB buffer)
     int      m_save_err = 0;
+    int      m_load_err = 0;                       // Error, or kNoClock
     char     m_action_text[kUserLabelLen + 3] = {};
     uint8_t  m_last_id = 0;
     uint64_t m_last_us = 0, m_burst_us = 0, m_preset_us = 0;

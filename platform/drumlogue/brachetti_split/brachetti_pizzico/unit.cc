@@ -21,8 +21,9 @@ static brc::RingOver<BrachettiSynth> s_synth;
 static unit_runtime_desc_t s_runtime_desc;
 
 #ifndef BRC_NO_USER_FILES
-// The player's files: File and Action (slots 2-3) and the presets after "--"
-// (brachetti_common/user_files.h).
+// The player's files: File and Action (slots 2-3) save and load them
+// (brachetti_common/user_files.h).  No presets (num_presets 0): to
+// UserFiles the unit is one base, "--", with no family.
 static brc::UserFiles s_files;
 static int32_t     files_get(uint8_t id) { return s_synth.getParameterValue(id); }
 static void        files_set(uint8_t id, int32_t v) { s_synth.setParameter(id, v); }
@@ -130,25 +131,13 @@ __unit_callback void unit_channel_pressure(uint8_t pressure) { }
 __unit_callback void unit_aftertouch(uint8_t note, uint8_t aftertouch) { }
 
 __unit_callback void unit_load_preset(uint8_t idx) {
-#ifndef BRC_NO_USER_FILES
-  s_files.load_preset(idx);   // "--" loads nothing; the files load
-#else
-  s_synth.LoadPreset(idx);
-#endif
+  s_synth.LoadPreset(idx);   // never called: num_presets is 0
 }
 
 __unit_callback uint8_t unit_get_preset_index() {
-#ifndef BRC_NO_USER_FILES
-  return s_files.preset_index();
-#else
   return s_synth.getPresetIndex();
-#endif
 }
 
 __unit_callback const char * unit_get_preset_name(uint8_t idx) {
-#ifndef BRC_NO_USER_FILES
-  return s_files.preset_name(idx);
-#else
   return BrachettiSynth::getPresetName(idx);
-#endif
 }

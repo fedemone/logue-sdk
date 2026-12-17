@@ -128,18 +128,19 @@ credits, the presets and what the knobs do.
   preset's `kShippedRel`, Partls 2, Model Drumhd, NzRes 300, NzFltr LP,
   VlMllRes 0).  Every family knob ships 0 (static_asserts) and loads with the
   preset.  `TubRad` is relabelled `ApDelay`.
-- **The player's files.**  Slots 2-3 are `File` and `Action`, and the unit's
-  presets are `--` and eight files: `unit.cc` hands them to `brc::UserFiles`
-  (`../../brachetti_common/user_files.h`; its README section *The player's
-  files*), so the engine never sees them and every preset row ships 0 there.
-  Save writes every named knob (the panel's numbers, by name) into
-  `<unit>_<n>.json` in the drumlogue's Programs folder; a file preset sets
-  Program, then each knob in slot order.  A knob you add is saved and loaded
-  with no change here; a knob you rename is skipped in older files (its
-  instrument's value stays).  The preset index is the preset loaded last,
-  a file's too (the drumlogue's preset menu reads it back: found on
-  hardware).  `user_files_check.sh` must pass; the sound
-  tools build with `-DBRC_NO_USER_FILES` (both slots blank, as before).
+- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
+  README section *The player's files*), so the engine never sees them and
+  every preset row ships 0 there.  Save writes every named knob (the panel's
+  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
+  a load (`Action` up to `Loaded`) sets Program, then each knob in slot order.
+  A knob you add is saved and loaded with no change here; a knob you rename is
+  skipped in older files (its instrument's value stays).  The unit has no
+  presets (`num_presets` 0, `header.c`): on the drumlogue a synth unit with
+  presets was not read back when a page was entered (found on hardware), so
+  loaded numbers would not show; keep it at 0.  `user_files_check.sh` must
+  pass; the sound tools build with `-DBRC_NO_USER_FILES` (both slots blank, as
+  before).
 - **The loop's knobs are anchored.**  `layer_knobs()` turns the knobs into
   factors (or offsets) once per strike, each exactly 1 (0) at the preset's
   shipped value, so a preset renders byte-identically until a knob moves.  A
@@ -155,7 +156,7 @@ credits, the presets and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 34856 · .rodata 2784 · .data.rel.ro 112 · .data 40 · .bss 110960).
+  (shipped: .text 34972 · .rodata 2816 · .data.rel.ro 112 · .data 40 · .bss 110960).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

@@ -17,11 +17,13 @@ const __unit_header unit_header_t unit_header = {
     .unit_id = 0x42724E7AU,                                // 'BrNz' (Brachetti Noise)
     .version = 0x00010000U,
     .name = "BrcNoise",
-    // The presets are not the instruments (Program picks those: it is stored
-    // with the pattern and automatable).  They are "--", which loads nothing
-    // (a program stores it), and the player's eight files: selecting one
-    // loads it (brachetti_common/user_files.h).
-    .num_presets = BRC_FAMILY_PRESETS,
+    // Zero on purpose: the Program parameter is the preset control (stored
+    // with the pattern, automatable), and the player's files load from the
+    // Action knob (brachetti_common/user_files.h).  On the drumlogue a synth
+    // unit with presets had its knobs re-read only after a preset or program
+    // load, never when a page was entered (SeqProbe; BrcBar with file
+    // presets); NeonLabirinto, with none, is re-read on every page.
+    .num_presets = 0,
     .num_params = 20,
     .params = {
 
@@ -31,10 +33,11 @@ const __unit_header unit_header_t unit_header = {
         // Program: the preset (this family's presets only)
         {0, 7, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         {0, 0, 0, 0, k_unit_param_type_none, 0, 0, 0, {""}},   // blank: this unit has no Pitch (nothing in a noise voice follows the note)
-        // File: which of the eight files Action saves into ("3 Kick2", "Empty 3").
-        // Action: "--" · "Save?" · "Saved": turned down to Saved, it saves
-        // every knob into File's file (brachetti_common/user_files.h).  The
-        // presets load the files.  (Before: Touch and Velocity, then blank.)
+        // File: which of the eight files Action saves into or loads from
+        // ("3 Kick2", "Empty 3").  Action: "Saved" · "Save?" · "--" · "Load?" ·
+        // "Loaded": turned down to Saved, it saves every knob into File's file;
+        // up to Loaded, it loads it (brachetti_common/user_files.h).  (Before:
+        // Touch and Velocity, then blank.)
         BRC_USER_FILE_PARAMS,
 
         // Page 2 — common: master

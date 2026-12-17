@@ -46,10 +46,11 @@ const __unit_header unit_header_t unit_header = {
         {0, 31, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the instrument's root note (no Pitch on Noise)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
-        // File: which of the eight files Action saves into ("3 Kick2", "Empty 3").
-        // Action: "--" · "Save?" · "Saved": turned down to Saved, it saves
-        // the family and every knob into File's file (user_files.h).  The
-        // presets after the families load the files.  (Before: Touch and
+        // File: which of the eight files Action saves into or loads from
+        // ("3 Kick2", "Empty 3").  Action: "Saved" · "Save?" · "--" · "Load?" ·
+        // "Loaded": turned down to Saved, it saves the family and every knob
+        // into File's file; up to Loaded, it loads it (user_files.h).  The
+        // presets after the families load the files too.  (Before: Touch and
         // Velocity, then blank.)
         BRC_USER_FILE_PARAMS,
 
