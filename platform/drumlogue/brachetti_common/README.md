@@ -45,6 +45,7 @@ every helper, what it does and which units use it.
 | `modal_synth.h` | `ModalSynth`: the engine of the eight modal units |
 | `ring_over.h` | `RingOver`: two copies of a unit's engine, so a Program change lets the ringing sound ring out; it also keeps the panel's offset knobs and applies its knob steps |
 | `panel_knobs.h` | `BRC_INSTRUMENT_KNOB`: a knob a Program change sets is an offset on the panel, its text the real value ([Offset knobs](#offset-knobs)) |
+| `offset_text.h` | what a moved offset knob shows: the real value, then the move, signed ("1400+200"), fitted to the panel's 8 characters ([Offset knobs](#offset-knobs)) |
 | `knob_steps.h` | the knobs the panel steps more coarsely than the engine stores (Cutoff, NzFltFrq: 0.1 kHz) |
 | `user_files.h`, `user_files_header.h` | the player's own files: page 1's `File` and `Action`, which save every knob into a JSON file; a family unit loads one from `Program`, past its instruments, Brachetti from its presets after the families (the unit's `unit.cc` uses them, never the engine; [The player's files](#the-players-files)) |
 | `filter.h`, `envelope.h` (and `float_math.h`, now in `../common`) | the original's support headers: fast math approximations, the TPT state-variable filter, the AR/ADSR envelope |
@@ -66,7 +67,8 @@ are in its `constants.h`.  Look here before writing a number into code
 platform's and the decays'; the file lists the rest (the hit-position
 clamps, the contact layer's, the human touch's `kTouch*`, the accent's
 `kAccent*` and its clip curve's `kClip*`, the ratchet's `kRollGlue*`, `kRollTouch*`, `kRollHand*`,
-`kRollLag*` and `kStrikeKeep`, and
+`kRollLag*` and `kStrikeKeep`, the panel's `kKnobTextFit` and
+`kKnobNameKeep` (how much of a text it shows, offset_text.h), and
 `kPlayAsBefore`, which `-DBRC_PLAY_AS_BEFORE` sets: the equivalence tools
 build with it to play the way the original did — no join, touch, accent or
 roll glue; and `kHumanTouchOn`, which `-DBRC_NO_TOUCH` clears: every strike
@@ -230,7 +232,9 @@ hardware), but it asks the unit for a strings knob's text each time it draws
 the knob.  So every knob a Program change sets is an offset on the panel,
 and shows its real value as text: after a `Program` turn, or a file loaded
 from it, the next page drawn shows the new instrument's values, with no
-refresh.
+refresh.  Once moved, a knob shows the move too: the panel's number alone
+cannot say it, since the same number gives another value on another
+instrument or file.
 
 - **On the panel**: a strings knob, 0 .. 2·span (span = the knob's max −
   min), its middle (span) the instrument's own value.  Its text is the real
@@ -240,6 +244,25 @@ refresh.
   it (`format_number`), on the knob's own steps.  A strings knob never has a
   negative range: the drumlogue passes its value unsigned (−1 arrives as
   65535).
+- **Once moved** (`offset_text.h`): the real value, then the move, signed,
+  in the value's own units, with no space: `1400+200` (Dkay), `36.1+0.1`
+  (MlltRes), `20%-5` (NzMix), `-0.8-0.1` (Mterl), `4 md+1` (Partls),
+  `ClsTub+2` (Model).  The move is the panel's offset, not the change it
+  made: at a range end it keeps counting (`2000+30`), and back at 0 the text
+  is the value alone, as before.  The panel shows about 8 characters
+  (`kKnobTextFit`, Braquetti's PLAN.md finding 2), so where both do not fit
+  the first of these that does is shown: the number without its unit
+  (`1.6k+0.8`, `800-800`; above 10 kHz without its k, `12.1+0.1`), a name
+  cut short (`Marimb+2`), the move with the unit (`+15.0kHz`, `+50.0%`), or the move alone in brackets (`(+0.25)`,
+  `(+12.5)`: HitPos and Click, whose values take 4 or 5 characters, show
+  this).  A knob that does nothing on the instrument shows `--- +25`.  The
+  move's units: a number knob's are the drumlogue's own (0.1 for MlltRes,
+  0.5 for Rel, 0.25 for HitPos); a strings knob's are its text's, where the
+  texts next to the value are evenly spaced numbers (Dkay 10, MlltStif 100,
+  NzFltFrq 100 Hz or 0.1 kHz, Depth 0.1 in); elsewhere (names, Fill,
+  Partls where the mode count stops it) the move counts clicks.  Value
+  first, because a move before it needs a space, and `+0.1 36.1` is 9
+  characters.
 - **Which knobs**: exactly those a Program change sets — every named knob but
   `Program`, `Pitch`, `Tone`, `Cutoff`, `Resnc`, `File`, `Action`, and slot
   10 where its knob is no instrument setting (Tom's `Slap`, Snare's and
@@ -267,19 +290,29 @@ refresh.
   changes that program's sound.
 - **Brachetti**: a slot where any family's knob is an offset is an offset
   slot (centred translation: the middles meet, one slot step is one family
-  step, clamped to the family's range).  Its families stay presets: a family
+  step, clamped to the family's range).  Its move is the slot's own offset,
+  so past a narrower family knob's range end it keeps counting while the
+  value stays at the end (`6 md+150`).  Its families stay presets: a family
   switch puts the target family's offsets back to 0, as the drumlogue reads
   the knobs back after it.
 - **Built out** with `-DBRC_ABSOLUTE_KNOBS` (with `BRC_NO_USER_FILES`): every
   knob its own row in both tables, none marked, so the panel is absolute as
   before.  The sound-comparing tools build so; `brachetti_check.sh` runs both
   ways, and `offset_knobs_check.sh` compares the offset build with the
-  absolute one.
+  absolute one; both build each moved knob's expected text from the
+  absolute build's texts.  `offset_text_check.sh` checks the forms above and
+  sweeps every unit as it ships: no moved text is longer than 8 characters,
+  and each click changes it.
 
 | Helper | What it does | Used by |
 |---|---|---|
 | `BRC_INSTRUMENT_KNOB`, `BRC_KNOB_OFFSET`, `BRC_REAL_KNOBS`, `BRC_ABSOLUTE_KNOBS` | an offset knob's row in each build (plain C) | every unit's `header.c`, `header_real.c`; brachetti's `family_headers.c` |
 | `RingOver::SetHeader(panel, real)`, `KnobValue`, `LoadKnobs` | the offset knobs' base and offset; a knob's real value; a file's values as the base | every unit's `unit.cc`; brachetti |
+| `RingOver::OffsetText(slot, off)` | an offset knob's text at the panel's offset `off`, which can reach past the knob's span (Brachetti's slots) | library (`getParameterStrValue`); brachetti |
+| `offset_text(out, size, row, off, v, text_at[, ctx])` | a moved offset knob's text: the real value `v`'s text (`text_at`), then the move (`offset_text.h`); one out-of-line copy per unit, reached through a function pointer, so Brachetti's twelve engines share it | library; brachetti_check, offset_knobs_check, offset_text_check |
+| `offset_knob_text(slot)` | the buffer it is put together in, one per slot (not `knob_text`'s, which the engine's own text may be in) | library |
+| `read_text_number(text)`, `TextNumber` | a knob text read as a number and its unit ("1.6kHz" → 16, 1 decimal, "kHz") | library; offset_text_check |
+| `format_delta(buf, size, scaled, decimals)` | a move, always signed, with its decimals ("+0.1", "-200") | library; offset_text_check |
 
 ### `master_stage.h` — the output side
 

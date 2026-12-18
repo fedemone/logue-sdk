@@ -12,7 +12,8 @@
 // kLn0001, kSilence, kInvDbPerDoubling, kSqrt3, kLn2, kInv6, kHitPos*, kContact*,
 // kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch*, kPlayAsBefore, kHumanTouchOn,
 // kRollGlue*, kRollTouch*, kRollHand*, kRollLag*, kStrikeKeep, kAccent*, kClip*,
-// kUserBurstUs, kUserQuietUs.
+// kUserBurstUs, kUserQuietUs, kKnobTextFit, kKnobNameKeep.
+#include <cstddef>
 #include <cstdint>
 
 namespace brc {
@@ -147,5 +148,13 @@ constexpr float kClipRange = 3.0f;
 // preset load Action does not save.
 constexpr uint64_t kUserBurstUs = 5000;     // µs
 constexpr uint64_t kUserQuietUs = 250000;   // µs
+
+// ── The panel's texts (offset_text.h) ───────────────────────────────────────
+// The drumlogue shows about 8 characters of a knob's text (Braquetti's
+// PLAN.md, finding 2: eight capitals were cut to five and "..", eight
+// narrower characters showed whole).  A moved offset knob's text is fitted
+// to this; a name cut to fit keeps at least kKnobNameKeep characters.
+constexpr size_t kKnobTextFit  = 8;
+constexpr size_t kKnobNameKeep = 3;
 
 }  // namespace brc

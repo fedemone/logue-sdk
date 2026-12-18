@@ -12,10 +12,11 @@
 //   * after Program = p every offset knob reads back its middle, and every
 //     knob shows the absolute panel's text;
 //   * struck, all render the same samples, bit for bit;
-//   * every offset knob at every offset k shows the text the absolute knob
-//     shows at the instrument's value + k (clamped), and reads back
-//     middle + k; at the ends and one random k both are struck again and
-//     must render the same;
+//   * every offset knob at every offset k reads back middle + k and shows
+//     offset_text.h's text for k, built from the texts the absolute knob
+//     shows (at 0, its text at the instrument's value: the absolute panel's
+//     own); at the ends and one random k both are struck again and must
+//     render the same;
 //   * an offset carried across a Program change (both after a quiet change
 //     and a ring-over while the old instrument rings) plays as the absolute
 //     knob set to the new instrument's value + k.
@@ -33,6 +34,7 @@
 #include "unit.h"
 #include "../../brachetti_common/panel_knobs.h"
 #include "../../brachetti_common/knobs.h"   // format_number: a number knob as the drumlogue shows it
+#include "../../brachetti_common/offset_text.h"   // a moved offset knob's text
 
 typedef int8_t (*init_fn)(const unit_runtime_desc_t*);
 typedef void (*render_fn)(const float*, float*, uint32_t);
@@ -119,6 +121,16 @@ struct Unit {
 };
 
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// What offset knob i shows at offset k on an instrument whose own value is
+// `base` (its real row r): offset_text.h's text, built from the absolute
+// build's texts of the real values.
+static std::string composed(const Unit& abs, int i, const unit_param_t& r, int32_t k, int32_t base) {
+    char out[brc::kKnobTextSize];
+    std::string keep;
+    auto at = [&](int32_t h) -> const char* { keep = abs.shown(i, h); return keep.c_str(); };
+    return brc::offset_text(out, sizeof(out), r, k, clampi(base + k, r.min, r.max), at);
+}
 
 // The units in step: the same call on each.
 struct Units {
@@ -238,8 +250,10 @@ int main(int argc, char** argv) {
                 abs.set((uint8_t)i, clampi(at + k, r.min, r.max));
                 ++g_texts;
                 if (off.get((uint8_t)i) != s + k) fail(inst + " " + r.name + " at offset " + std::to_string(k) + " reads " + std::to_string(off.get((uint8_t)i)));
-                const std::string ot = off.shown(i, s + k), atx = abs.shown(i, abs.get((uint8_t)i));
-                if (ot != atx) fail(inst + " " + r.name + " offset " + std::to_string(k) + " shows '" + ot + "', absolute '" + atx + "'");
+                const std::string ot = off.shown(i, s + k), want = composed(abs, i, r, k, at);
+                if (ot != want) fail(inst + " " + r.name + " offset " + std::to_string(k) + " shows '" + ot + "', expected '" + want + "'");
+                if (k == 0 && ot != abs.shown(i, abs.get((uint8_t)i))) fail(inst + " " + r.name + " at offset 0 is not the absolute text");
+                if (k != 0 && ot.size() > brc::kKnobTextFit) fail(inst + " " + r.name + " offset " + std::to_string(k) + ": '" + ot + "' is too long");
             }
             const int32_t ks[3] = {-s, s, rnd(-s, s)};
             for (int32_t k : ks) {
@@ -267,6 +281,7 @@ int main(int argc, char** argv) {
                 std::vector<std::vector<float>> out(all.u.size());
                 if (ring) for (size_t x = 0; x < all.u.size(); ++x) { all.u[x]->gate_on(127); out[x] = all.u[x]->run(1200); }
                 all.program(q);
+                const int32_t base_q = abs.get((uint8_t)i);   // the new instrument's own value
                 for (Unit* x : all.u) if (x != &off) x->set((uint8_t)i, clampi(x->get((uint8_t)i) + k, r.min, r.max));
                 if (ring) for (size_t x = 0; x < all.u.size(); ++x) { all.u[x]->gate_off(); std::vector<float> t = all.u[x]->run(1200); out[x].insert(out[x].end(), t.begin(), t.end()); }
                 for (size_t x = 0; x < all.u.size(); ++x) {
@@ -275,7 +290,7 @@ int main(int argc, char** argv) {
                 }
                 ++g_renders;
                 const std::string ctx = inst + " -> " + off.text(0, q) + " with " + r.name + " offset " + std::to_string(k) + (ring ? " (ringing)" : "");
-                if (off.shown(i, off.get((uint8_t)i)) != abs.shown(i, abs.get((uint8_t)i))) fail(ctx + ": shows differently");
+                if (off.shown(i, off.get((uint8_t)i)) != composed(abs, i, r, k, base_q)) fail(ctx + ": shows differently");
                 if (memcmp(out[0].data(), out[1].data(), out[0].size() * sizeof(float)) != 0) fail(ctx + ": renders differently");
                 if (with_base && memcmp(out[2].data(), out[1].data(), out[1].size() * sizeof(float)) != 0) fail(ctx + ": the base renders differently");
                 off.set((uint8_t)i, s);   // (the absolute ones: the next Program sets it)

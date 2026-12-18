@@ -32,27 +32,30 @@ CXX=arm-linux-gnueabihf-g++
 $CXX $ARCH -O2 -std=gnu++14 -w -I"$drum/common" "$here/brachetti_check.cpp" -o "$work/brachetti_check" -ldl
 # As brachetti_check.sh: as they ship (offset knobs) and with
 # -DBRC_ABSOLUTE_KNOBS; BRACHETTI_KNOBS=offset or =absolute runs one of them.
-rc=0
-for mode in ${BRACHETTI_KNOBS:-absolute offset}; do
-    MODE=""
-    [ "$mode" = absolute ] && MODE="-DBRC_ABSOLUTE_KNOBS"
-    w="$work/$mode"
+# The offset run also takes the absolute family units (a moved offset slot's
+# text past a narrower family knob's span, brachetti_check.cpp).
+build() {   # build <mode> <flags>: the thirteen units into $work/<mode>
+    local w="$work/$1" MODE=$2 b="$drum/brachetti"
     mkdir -p "$w"
-    b="$drum/brachetti"
     $CC $ARCH $OPT $MODE -std=c11 -c "$b/header.c" -o "$w/b.h.o"
     $CC $ARCH $OPT $MODE -std=c11 -c "$b/family_headers.c" -o "$w/b.fh.o"
     $CXX $ARCH $OPT $MODE $CXXO -I"$b" -c "$b/unit.cc" -o "$w/b.u.o"
     $CXX $ARCH -shared "$w/b.u.o" "$w/b.h.o" "$w/b.fh.o" -lm -o "$w/brachetti.so"
-    libs=()
     for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordiera; do
-        dir="$drum/brachetti_split/brachetti_$u"
+        local dir="$drum/brachetti_split/brachetti_$u"
         $CC $ARCH $OPT $MODE -std=c11 -c "$dir/header.c" -o "$w/$u.h.o"
         $CC $ARCH $OPT $MODE -std=c11 -I"$dir" -c "$dir/header_real.c" -o "$w/$u.hr.o"
         $CXX $ARCH $OPT $MODE $CXXO -I"$dir" -c "$dir/unit.cc" -o "$w/$u.u.o"
         $CXX $ARCH -shared "$w/$u.u.o" "$w/$u.h.o" "$w/$u.hr.o" -lm -o "$w/brachetti_$u.so"
-        libs+=("$w/brachetti_$u.so")
     done
+}
+families() { for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordiera; do echo "$work/$1/brachetti_$u.so"; done; }
+build absolute "-DBRC_ABSOLUTE_KNOBS"
+rc=0
+for mode in ${BRACHETTI_KNOBS:-absolute offset}; do
+    refs=()
+    if [ "$mode" = offset ]; then build offset ""; refs=($(families absolute)); fi
     BRACHETTI_KNOB_POINTS="${BRACHETTI_KNOB_POINTS:-2}" BRACHETTI_TOL="$tol" \
-        qemu-arm -L /usr/arm-linux-gnueabihf "$work/brachetti_check" "$w/brachetti.so" "${libs[@]}" || rc=1
+        qemu-arm -L /usr/arm-linux-gnueabihf "$work/brachetti_check" "$work/$mode/brachetti.so" $(families $mode) "${refs[@]}" || rc=1
 done
 exit $rc

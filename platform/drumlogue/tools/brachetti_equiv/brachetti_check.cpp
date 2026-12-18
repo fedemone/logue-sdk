@@ -2,6 +2,7 @@
 // family exactly as the family's own unit does?
 //
 //     brachetti_check <brachetti.so> <brachetti_kick.so> ... <brachetti_cordiera.so>
+//                     [<12 absolute family .so>]
 //
 // The family units are given in Brachetti's preset order.  Every unit is
 // loaded as the drumlogue loads it (dlopen, RTLD_LOCAL, all in one process).
@@ -10,6 +11,11 @@
 //     the family unit: Program = p.
 //   * Every knob Brachetti shows must read back as the family's own value
 //     (through the slot's range translation), with the family's display text.
+//     A moved offset slot counts its own clicks (offset_text.h), which can
+//     reach past a narrower family knob's span: its text must be
+//     offset_text's for the slot's offset, built from the texts of the
+//     family's absolute build (the 12 further units, -DBRC_ABSOLUTE_KNOBS;
+//     within the family knob's span that is the family unit's own text too).
 //   * Both are struck (gate and MIDI notes, several velocities) and rendered,
 //     and must give the same samples, bit for bit; then every dedicated knob
 //     is moved to its ends, centre and two random points — set on Brachetti
@@ -35,6 +41,7 @@
 #include <vector>
 #include "unit.h"
 #include "../../brachetti_common/panel_knobs.h"
+#include "../../brachetti_common/offset_text.h"   // a moved offset knob's text
 
 typedef int8_t (*init_fn)(const unit_runtime_desc_t*);
 typedef void (*render_fn)(const float*, float*, uint32_t);
@@ -208,7 +215,25 @@ static void strike_compare(Unit& b, Unit& f, const std::string& ctx, unsigned& s
     b.reset(); f.reset();
 }
 
+// A moved offset knob's text (offset_text.h) at offset k, from the absolute
+// family unit `ref` (its own value there is the base, its texts the real
+// values').
+static std::string composed(Unit& ref, int fs, const unit_param_t& r, int32_t k) {
+    char out[brc::kKnobTextSize], num[brc::kKnobTextSize];
+    std::string keep;
+    const unit_param_t& rp = ref.hdr->params[fs];
+    auto at = [&](int32_t h) -> const char* {
+        if (rp.type != k_unit_param_type_strings) return brc::format_number(num, sizeof(num), rp, h);
+        const char* t = ref.str((uint8_t)fs, h);
+        keep = t ? t : "(null)";
+        return keep.c_str();
+    };
+    return brc::offset_text(out, sizeof(out), r, k, clampi(ref.get((uint8_t)fs) + k, r.min, r.max), at);
+}
+
 // Every Brachetti knob reads back as the family's value, with its text.
+static Unit* g_ref = nullptr;   // the family's absolute build (offset knobs only)
+static long g_past_span = 0;    // offset texts past the family knob's span
 static void knobs_compare(Unit& b, Unit& f, const uint8_t* map, const std::string& ctx) {
     for (int s = 0; s < 24; ++s) {
         const uint8_t fs = map[s];
@@ -229,9 +254,37 @@ static void knobs_compare(Unit& b, Unit& f, const uint8_t* map, const std::strin
             const char* tb = b.str((uint8_t)s, bv);
             const int32_t shown = (s == 0) ? fv : to_family(s, fp, bv);   // the value the slot plays
             std::string ref = f.str(fs, shown) ? f.str(fs, shown) : "(null)";
+            if (s != 0 && is_offset(f, fs)) {
+                const int32_t k = bv - mid(sp), span = fp.max - mid(fp);
+                if (k < -span || k > span) {   // past the family knob's span: the slot's own count
+                    ++g_past_span;
+                    if (!g_ref) { fail(ctx + " slot " + sp.name + ": no absolute family build to check its text"); continue; }
+                    ref = composed(*g_ref, fs, f.real->params[fs], k);
+                }
+            }
             if (!tb || ref != tb) fail(ctx + " slot " + sp.name + " text '" + (tb ? tb : "(null)") + "' vs '" + ref + "'");
         }
     }
+}
+
+// The text the drumlogue asks for: at its own number for the slot, v (an
+// offset slot reads back its family knob's clamped value, but the panel keeps
+// the number it set, which can be past a narrower knob's span).
+static void text_at_panel(Unit& b, Unit& f, int s, int fs, int32_t v, const std::string& ctx) {
+    const unit_param_t& sp = b.hdr->params[s];
+    const unit_param_t& fp = f.hdr->params[fs];
+    if (fp.type != k_unit_param_type_strings || blank(fp)) return;
+    const char* tb = b.str((uint8_t)s, v);
+    std::string want = f.str((uint8_t)fs, to_family(s, fp, v)) ? f.str((uint8_t)fs, to_family(s, fp, v)) : "(null)";
+    if (is_offset(f, fs)) {
+        const int32_t k = v - mid(sp), span = fp.max - mid(fp);
+        if (k < -span || k > span) {
+            ++g_past_span;
+            if (!g_ref) { fail(ctx + ": no absolute family build to check the text past " + fp.name + "'s span"); return; }
+            want = composed(*g_ref, fs, f.real->params[fs], k);
+        }
+    }
+    if (!tb || want != tb) fail(ctx + " text at the panel's number '" + (tb ? tb : "(null)") + "' vs '" + want + "'");
 }
 
 // A second, independent instance of a unit: the same library under another
@@ -270,13 +323,15 @@ static void change_program(Unit& u) { u.set(0, g_change_to); }
 static void change_family(Unit& u) { u.load_preset((uint8_t)g_change_to); }
 
 int main(int argc, char** argv) {
-    if (argc != 14) { fprintf(stderr, "usage: brachetti_check <brachetti.so> <12 family .so in preset order>\n"); return 2; }
+    if (argc != 14 && argc != 26) { fprintf(stderr, "usage: brachetti_check <brachetti.so> <12 family .so in preset order> [<12 absolute family .so>]\n"); return 2; }
     if (const char* t = getenv("BRACHETTI_TOL")) g_tol = atof(t);   // dB, negative
     if (const char* t = getenv("BRACHETTI_KNOB_POINTS")) g_points = clampi(atoi(t), 0, 5);
     Unit b;
     if (!b.open(argv[1])) return 2;
     std::vector<Unit> fam(12);
     for (int i = 0; i < 12; ++i) if (!fam[i].open(argv[2 + i])) return 2;
+    std::vector<Unit> refs(argc == 26 ? 12 : 0);
+    for (size_t i = 0; i < refs.size(); ++i) if (!refs[i].open(argv[14 + i])) return 2;
 
     g_bhdr = b.hdr;
     bool offsets = false;
@@ -345,8 +400,10 @@ int main(int argc, char** argv) {
         if (b.preset_index() != i) fail("preset index after load_preset " + std::to_string(i));
         b.run(1024);   // the previous family's fade-out
         const int programs = f.hdr->params[0].max + 1;
+        g_ref = refs.empty() ? nullptr : &refs[i];
         for (int p = 0; p < programs; ++p) {
             b.set(0, p); f.set(0, p);
+            if (g_ref) g_ref->set(0, p);
             const std::string ctx = std::string(b.preset_name((uint8_t)i)) + "/" + (f.str(0, p) ? f.str(0, p) : "?");
             knobs_compare(b, f, kMaps[i], ctx);
             strike_compare(b, f, ctx, seed);
@@ -363,6 +420,7 @@ int main(int argc, char** argv) {
                     const int32_t v = pts[k];
                     b.set((uint8_t)s, v); f.set(fs, to_family(s, fp, v));
                     knobs_compare(b, f, kMaps[i], ctx + " " + sp.name + "=" + std::to_string(v));
+                    text_at_panel(b, f, s, fs, v, ctx + " " + sp.name + "=" + std::to_string(v));
                     strike_compare(b, f, ctx + " " + sp.name + "=" + std::to_string(v), seed);
                 }
                 b.set((uint8_t)s, keep_b); f.set(fs, keep_f);
@@ -447,9 +505,9 @@ int main(int argc, char** argv) {
         }
     }
 
-    printf("brachetti (%s knobs): %s — 12 families, %ld renders, %ld knob read-backs compared with the family units, %ld ring-over cases\n",
+    printf("brachetti (%s knobs): %s — 12 families, %ld renders, %ld knob read-backs compared with the family units (%ld texts past a family knob's span), %ld ring-over cases\n",
            offsets ? "offset" : "absolute", g_fail ? "DIFFERENT" : (g_tol > 0.0 ? "IDENTICAL" : "WITHIN TOLERANCE"),
-           g_renders, g_knobs, g_ringover);
+           g_renders, g_knobs, g_past_span, g_ringover);
     if (g_tol <= 0.0) printf("worst render: diff/signal %.1f dB (limit %.1f dB); largest sample difference %.3g\n",
                              g_worst_db, g_tol, g_maxdiff);
     return g_fail ? 1 : 0;

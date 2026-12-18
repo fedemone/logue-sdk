@@ -18,7 +18,9 @@
  * the instrument's own value.  Its text is the real value, the instrument's
  * own plus the offset, clamped to the knob's range and formatted as the knob
  * itself is (a number as the drumlogue would show it, or the unit's own
- * text).  After a Program turn the panel's numbers are still right: they say
+ * text); once moved, the signed move follows it, "1400+200" (offset_text.h:
+ * the number alone cannot say it, the same number giving another value on
+ * another instrument).  After a Program turn the panel's numbers are still right: they say
  * how far each knob was moved, and every text shows the new instrument's
  * real value at the next draw.  A strings knob never has a negative range
  * (the drumlogue passes its value unsigned, 16 bits: −1 arrives as 65535,

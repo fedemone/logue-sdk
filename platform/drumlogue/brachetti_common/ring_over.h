@@ -49,9 +49,10 @@
 // is the real value's: the engine's own text for a strings knob, else the
 // number as the drumlogue would show it (format_number), on the knob's own
 // steps (a stepped knob's base off its grid shows its nearest step, as the
-// absolute panel did, and plays exactly).  Without the real
-// table, or a knob not marked in it (the check tools' -DBRC_ABSOLUTE_KNOBS),
-// every knob is absolute, as before.
+// absolute panel did, and plays exactly); once moved, the value is followed
+// by the move, signed ("1400+200"), or the move alone where both do not fit
+// (offset_text.h).  Without the real table, or a knob not marked in it (the
+// check tools' -DBRC_ABSOLUTE_KNOBS), every knob is absolute, as before.
 //
 // KNOB STEPS (knob_steps.h).  Given the unit's header, it shows Cutoff and
 // NzFltFrq in 0.1 kHz steps while the engine keeps its 10 Hz values (an
@@ -69,13 +70,15 @@
 // unit with several engines renders it).  Not with BRC_PLAY_AS_BEFORE or
 // BRC_NO_TOUCH: every strike then lands on its tick.
 //
-// Provides: RingOver (LoadKnobs and KnobValue for the player's files).
+// Provides: RingOver (LoadKnobs and KnobValue for the player's files;
+// OffsetText for Brachetti's offset slots).
 #include <cstddef>
 #include <cstdint>
 #include "unit.h"
 #include "constants.h"
 #include "knob_steps.h"
 #include "knobs.h"
+#include "offset_text.h"
 #include "panel_knobs.h"
 #include "voice_layers.h"
 
@@ -210,13 +213,22 @@ public:
         return (index < kMaxKnobs && m_step[index]) ? step_to_header(*m_step[index], e) : e;
     }
     const char* getParameterStrValue(uint8_t index, int32_t value) const {
-        if (index < kMaxKnobs && m_real[index]) {   // the real value's text, on the knob's own steps
-            const unit_param_t& r = *m_real[index];
-            const int32_t v = real_header(index, value - span(index));
-            if (r.type == k_unit_param_type_strings) return cur().getParameterStrValue(index, header_to_engine(r, v));
-            return format_number(knob_text(index), kKnobTextSize, r, v);
-        }
+        if (index < kMaxKnobs && m_real[index]) return OffsetText(index, value - span(index));
         return cur().getParameterStrValue(index, to_engine(index, value));
+    }
+    // An offset knob's text at the panel's offset `off` (offset_text.h): its
+    // real value's (on the knob's own steps), and once moved the value and then
+    // the signed move.
+    // Brachetti passes its slot's offset, which can reach past this knob's
+    // span (the real value then stays at its range end).
+    const char* OffsetText(uint8_t index, int32_t off) const {
+        if (index >= kMaxKnobs || !m_real[index]) return "";
+        const unit_param_t& r = *m_real[index];
+        auto text_at = [&](int32_t h) -> const char* {
+            if (r.type == k_unit_param_type_strings) return cur().getParameterStrValue(index, header_to_engine(r, h));
+            return format_number(knob_text(index), kKnobTextSize, r, h);
+        };
+        return offset_text(offset_knob_text(index), kKnobTextSize, r, off, real_header(index, off), text_at);
     }
 
     // ── Notes ───────────────────────────────────────────────────────────────

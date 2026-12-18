@@ -28,7 +28,10 @@
 // its middle at the slot's.  A slot where every family's knob has the same
 // row takes that row, so the drumlogue formats and steps it as on the
 // family unit.  Every strings knob shows the family knob's own text (the
-// real value), or "---" where the family has no knob there.  The drumlogue
+// real value), or "---" where the family has no knob there; a moved offset
+// knob shows the value and then its signed move (offset_text.h), counted in
+// the slot's own clicks, so past a narrower knob's range end the count goes
+// on while the value stays at the end.  The drumlogue
 // hands a strings knob's value over as an UNSIGNED 16-bit number (-1
 // arrives as 65535), so no strings slot has a negative range.  Cutoff and
 // NzFltFrq step 0.1 kHz, as on the family units (knob_steps.h).
@@ -78,6 +81,7 @@ struct Family {
     void        (*set)(void*, uint8_t, int32_t);
     int32_t     (*get)(const void*, uint8_t);
     const char* (*text)(const void*, uint8_t, int32_t);
+    const char* (*offset_text)(const void*, uint8_t, int32_t);   // an offset knob's text at an offset (RingOver::OffsetText)
     void        (*note_on)(void*, uint8_t, uint8_t);
     void        (*note_off)(void*, uint8_t);
     void        (*gate_on)(void*, uint8_t);
@@ -103,6 +107,7 @@ template <class S> static void        f_render(void* e, float* o, size_t n) { st
 template <class S> static void        f_set(void* e, uint8_t i, int32_t v) { static_cast<S*>(e)->setParameter(i, v); }
 template <class S> static int32_t     f_get(const void* e, uint8_t i)      { return static_cast<const S*>(e)->getParameterValue(i); }
 template <class S> static const char* f_text(const void* e, uint8_t i, int32_t v) { return static_cast<const S*>(e)->getParameterStrValue(i, v); }
+template <class S> static const char* f_offset_text(const void* e, uint8_t i, int32_t o) { return static_cast<const S*>(e)->OffsetText(i, o); }
 template <class S> static void        f_note_on(void* e, uint8_t n, uint8_t v) { static_cast<S*>(e)->NoteOn(n, v); }
 template <class S> static void        f_note_off(void* e, uint8_t n)       { static_cast<S*>(e)->NoteOff(n); }
 template <class S> static void        f_gate_on(void* e, uint8_t v)        { static_cast<S*>(e)->GateOn(v); }
@@ -121,6 +126,7 @@ template <class S> static int32_t     f_knob_value(const void* e, uint8_t i) { r
 #define BRACHETTI_CALLS(S)                                                     \
     S::k_NumPrograms, &f_init<S>, &f_teardown<S>, &f_reset<S>, &f_resume<S>,   \
     &f_suspend<S>, &f_render<S>, &f_set<S>, &f_get<S>, &f_text<S>,             \
+    &f_offset_text<S>,                                                         \
     &f_note_on<S>, &f_note_off<S>, &f_gate_on<S>, &f_gate_off<S>,              \
     &f_all_note_off<S>, &f_pitch_bend<S>, &f_sounding<S>, &f_set_header<S>,     \
     &f_live_voices<S>, &f_fade_oldest<S>, &f_load_knobs<S>, &f_knob_value<S>
@@ -359,8 +365,12 @@ public:
         if (id == brc::CommonLayout::k_paramProgram)
             return f.text(f.engine, fs, brc::knob::clamp_int(value, 0, f.num_programs - 1));
         const unit_param_t& fp = f.hdr->params[fs];
+        if (is_offset(f, fs)) {   // the slot's own offset: it can reach past a narrower knob's span
+            const unit_param_t& sp = unit_header.params[id];
+            return f.offset_text(f.engine, fs, brc::knob::clamp_int(value, sp.min, sp.max) - mid(sp));
+        }
         const int32_t v = to_family(id, fp, value);
-        if (fp.type == k_unit_param_type_strings) return f.text(f.engine, fs, v);   // an offset knob's too
+        if (fp.type == k_unit_param_type_strings) return f.text(f.engine, fs, v);
         return brc::format_number(s_text[id], brc::kKnobTextSize, fp, v);
     }
 

@@ -33,7 +33,10 @@ README.md has the presets, the knob tables and the verification.
   offset knobs; `BRACHETTI_KNOBS=offset` runs one): every family, every
   instrument, every knob position it tries renders bit for bit as on the
   family unit, and every knob reads back as the family's own value with its
-  display text.
+  display text; a moved offset slot's text is the real value, then the
+  slot's own move (`../brachetti_common/offset_text.h`, through each
+  family's `RingOver::OffsetText`), checked against the family unit's
+  absolute build, past a narrower family knob's span too.
   `arm_brachetti_check.sh` runs it on the ARM build (NEON paths, -90 dB per
   render; the Gong at Tang +100 and Lippa's SnrHvy at Mterl −10 are the
   known `-ffast-math` exceptions, bit-identical without it, see README.md); `multi_load.sh` checks it loaded next to the family units;
@@ -52,7 +55,8 @@ README.md has the presets, the knob tables and the verification.
   family's knob is an offset (marked `BRC_KNOB_OFFSET` in its `brc_real_*`
   table) is an offset slot: a strings knob, 0 .. 2·S, S at least every
   family knob's span there, translated around the middles (`family_to_slot`,
-  `slot_to_family`; the check verifies the fit).  A slot where every family's
+  `slot_to_family`; the check verifies the fit; `GetParameterText` hands the
+  family the slot's unclamped offset, `Family::offset_text`).  A slot where every family's
   panel row is the same takes that row.  A strings knob never has a negative
   range: the drumlogue passes its value unsigned (16 bits), so −1 arrives
   as 65535 (found on hardware; the check enforces it).  `header.c` keeps the
