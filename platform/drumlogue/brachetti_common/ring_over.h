@@ -1,10 +1,10 @@
 #pragma once
 // Brachetti common library — the unit-facing wrapper of every Brachetti unit:
 // Program changes that let the ringing sound ring, within one instrument's
-// CPU budget, and the panel's knob steps.
+// CPU budget, the panel's offset knobs and its knob steps.
 //
-//   static brc::RingOver<BrachettiSynth> s_synth;   // unit.cc
-//   s_synth.SetHeader(&unit_header);                // before Init
+//   static brc::RingOver<BrachettiSynth> s_synth;               // unit.cc
+//   s_synth.SetHeader(&unit_header, &brc_real_header);          // before Init
 //
 // RINGING ON.  An engine cannot keep a voice through a Program change: its
 // voices read the current instrument's tables, anchors and master trim while
@@ -35,8 +35,27 @@
 // output is exactly zero once its voices have retired and its master stage
 // has stopped, so no tail is cut and no silent copy is rendered.
 //
+// OFFSET KNOBS (panel_knobs.h).  A knob a Program change sets is an offset on
+// the panel: header.c declares it 0 .. 2·span, its middle the instrument's
+// own value, and the real table (header_real.c) gives its own range and
+// format.  The engine keeps real values, as always: RingOver keeps each such
+// knob's BASE (the instrument's own value, which the engine holds right after
+// it loads the instrument, or a file's) and the panel's OFFSET, and gives the
+// engine base + offset, clamped to the knob's range.  At offset 0 the engine
+// keeps the base exactly (a stepped knob's preset value off the 0.1 kHz
+// grid too).  A Program change loads the new instrument, takes its values as
+// the base and puts the offsets back on; the panel's numbers, which the
+// drumlogue does not read back then, stay right.  The text of an offset knob
+// is the real value's: the engine's own text for a strings knob, else the
+// number as the drumlogue would show it (format_number), on the knob's own
+// steps (a stepped knob's base off its grid shows its nearest step, as the
+// absolute panel did, and plays exactly).  Without the real
+// table, or a knob not marked in it (the check tools' -DBRC_ABSOLUTE_KNOBS),
+// every knob is absolute, as before.
+//
 // KNOB STEPS (knob_steps.h).  Given the unit's header, it shows Cutoff and
-// NzFltFrq in 0.1 kHz steps while the engine keeps its 10 Hz values.
+// NzFltFrq in 0.1 kHz steps while the engine keeps its 10 Hz values (an
+// offset NzFltFrq: steps of the real value).
 //
 // A RATCHET'S LAG.  A ratchet's strokes after its first (a strike on the same
 // note, or the gate again, within kRollGlueSec of the last: RollClock) are
@@ -50,13 +69,14 @@
 // unit with several engines renders it).  Not with BRC_PLAY_AS_BEFORE or
 // BRC_NO_TOUCH: every strike then lands on its tick.
 //
-// Provides: RingOver.
+// Provides: RingOver (LoadKnobs and KnobValue for the player's files).
 #include <cstddef>
 #include <cstdint>
 #include "unit.h"
 #include "constants.h"
 #include "knob_steps.h"
 #include "knobs.h"
+#include "panel_knobs.h"
 #include "voice_layers.h"
 
 namespace brc {
@@ -73,11 +93,19 @@ public:
     static constexpr int k_NumPrograms = S::k_NumPrograms;
     static constexpr size_t kChunk = 64;   // frames per render of the copy ringing out
 
-    // The unit's knobs as the panel shows them (before Init).  Without it the
-    // values pass through as they are.
-    void SetHeader(const unit_header_t* h) {
-        for (uint8_t i = 0; i < kMaxKnobs; ++i)
-            m_step[i] = (h && i < h->num_params) ? knob_step(h->params[i]) : nullptr;
+    // The unit's knobs (before Init): as the panel shows them (h), and as the
+    // unit means them (real: header_real.c; its BRC_KNOB_OFFSET knobs are
+    // offsets on the panel).  Without h the values pass through as they are;
+    // without real every knob is absolute.
+    void SetHeader(const unit_header_t* h, const unit_header_t* real = nullptr) {
+        for (uint8_t i = 0; i < kMaxKnobs; ++i) {
+            const bool in = h && i < h->num_params;
+            m_panel[i] = in ? &h->params[i] : nullptr;
+            m_step[i]  = in ? knob_step(h->params[i]) : nullptr;
+            m_real[i]  = (in && real && i < real->num_params &&
+                          (real->params[i].reserved & BRC_KNOB_OFFSET)) ? &real->params[i] : nullptr;
+            m_off[i]   = 0;
+        }
     }
 
     int8_t Init(const unit_runtime_desc_t* desc) {
@@ -91,6 +119,8 @@ public:
         m_gate = 0;
         m_held = Held();
         m_lag_clock.reset();
+        for (int32_t& o : m_off) o = 0;   // the panel's defaults: the middle
+        rebase();                         // the engine's first instrument
         return k_unit_err_none;
     }
 
@@ -107,13 +137,47 @@ public:
         if (idx >= S::k_NumPrograms) return;
         land();   // a held stroke belongs to the instrument it was played on
         S& a = m_eng[m_cur];
-        if (idx == a.getPresetIndex() || !m_sounding[m_cur]) { a.LoadPreset(idx); return; }
-        // The current copy still sounds: the other one takes the instrument.
-        const uint8_t n = m_cur ^ 1;
-        S& b = m_eng[n];
-        for (uint8_t p = 1; p < kMaxKnobs; ++p) b.setParameter(p, a.getParameterValue(p));
-        b.LoadPreset(idx);   // the instrument's own knobs over the copied ones
-        m_cur = n;
+        if (idx == a.getPresetIndex() || !m_sounding[m_cur]) {
+            a.LoadPreset(idx);
+        } else {
+            // The current copy still sounds: the other one takes the instrument.
+            const uint8_t n = m_cur ^ 1;
+            S& b = m_eng[n];
+            for (uint8_t p = 1; p < kMaxKnobs; ++p) b.setParameter(p, a.getParameterValue(p));
+            b.LoadPreset(idx);   // the instrument's own knobs over the copied ones
+            m_cur = n;
+        }
+        rebase();
+    }
+
+    // A file (user_files.h): instrument `program`, then the knobs `named`
+    // holds (a bit per knob) at `value`, in the units of a panel without
+    // offsets.  An offset knob's value becomes its base, under the panel's
+    // offset.  whole (a preset load, after which the drumlogue reads every
+    // knob back): the offsets go back to 0 first, and the knobs a Program
+    // change leaves take the file's values too; else those stay the panel's.
+    void LoadKnobs(uint8_t program, const int32_t* value, uint32_t named, bool whole) {
+        if (program >= S::k_NumPrograms) return;
+        if (whole) for (int32_t& o : m_off) o = 0;
+        LoadPreset(program);
+        S& e = m_eng[m_cur];
+        for (uint8_t i = 1; i < kMaxKnobs; ++i) {
+            if (!(named & (1u << i)) || !m_panel[i]) continue;
+            if (m_real[i]) {
+                const unit_param_t& r = *m_real[i];
+                m_base[i] = header_to_engine(r, knob::clamp_int(value[i], r.min, r.max));
+                e.setParameter(i, real_engine(i, m_off[i]));
+            } else if (whole) {
+                e.setParameter(i, to_engine(i, knob::clamp_int(value[i], m_panel[i]->min, m_panel[i]->max)));
+            }
+        }
+    }
+
+    // A knob's own value, in the units of a panel without offsets (what a
+    // file saves): an offset knob's real value; Program, the instrument.
+    int32_t KnobValue(uint8_t index) const {
+        if (index < kMaxKnobs && m_real[index]) return real_header(index, m_off[index]);
+        return getParameterValue(index);
     }
 
     // True while either copy still sounds, or a stroke is held back.
@@ -133,13 +197,25 @@ public:
     // ── Knobs ───────────────────────────────────────────────────────────────
     void setParameter(uint8_t index, int32_t value) {
         if (index == 0 && value >= 0 && value < S::k_NumPrograms) { LoadPreset((uint8_t)value); return; }
+        if (index < kMaxKnobs && m_real[index]) {
+            m_off[index] = value - span(index);
+            m_eng[m_cur].setParameter(index, real_engine(index, m_off[index]));
+            return;
+        }
         m_eng[m_cur].setParameter(index, to_engine(index, value));
     }
     int32_t getParameterValue(uint8_t index) const {
+        if (index < kMaxKnobs && m_real[index]) return span(index) + m_off[index];
         const int32_t e = cur().getParameterValue(index);
         return (index < kMaxKnobs && m_step[index]) ? step_to_header(*m_step[index], e) : e;
     }
     const char* getParameterStrValue(uint8_t index, int32_t value) const {
+        if (index < kMaxKnobs && m_real[index]) {   // the real value's text, on the knob's own steps
+            const unit_param_t& r = *m_real[index];
+            const int32_t v = real_header(index, value - span(index));
+            if (r.type == k_unit_param_type_strings) return cur().getParameterStrValue(index, header_to_engine(r, v));
+            return format_number(knob_text(index), kKnobTextSize, r, v);
+        }
         return cur().getParameterStrValue(index, to_engine(index, value));
     }
 
@@ -260,6 +336,29 @@ private:
     int32_t to_engine(uint8_t index, int32_t v) const {
         return (index < kMaxKnobs && m_step[index]) ? step_to_engine(*m_step[index], v) : v;
     }
+
+    // ── Offset knobs ────────────────────────────────────────────────────────
+    // The middle of an offset knob's panel range (0 .. 2·span): offset 0.
+    int32_t span(uint8_t i) const { return m_real[i]->max - m_real[i]->min; }
+    // Its real value at offset `off`, in header units (clamped to its range).
+    int32_t real_header(uint8_t i, int32_t off) const {
+        const unit_param_t& r = *m_real[i];
+        return knob::clamp_int(engine_to_header(r, m_base[i]) + off, r.min, r.max);
+    }
+    // ... and in the engine's: at offset 0 the base exactly.
+    int32_t real_engine(uint8_t i, int32_t off) const {
+        return (off == 0) ? m_base[i] : header_to_engine(*m_real[i], real_header(i, off));
+    }
+    // The current copy has just loaded an instrument: its values are the
+    // base, and the panel's offsets go back on.
+    void rebase() {
+        S& e = m_eng[m_cur];
+        for (uint8_t i = 0; i < kMaxKnobs; ++i) {
+            if (!m_real[i]) continue;
+            m_base[i] = e.getParameterValue(i);
+            if (m_off[i] != 0) e.setParameter(i, real_engine(i, m_off[i]));
+        }
+    }
     void both_silent() { m_sounding[0] = m_sounding[1] = false; m_held.on = false; }
     static bool any_nonzero(const float* buf, size_t frames) {
         for (size_t i = 0; i < 2 * frames; ++i)
@@ -272,6 +371,10 @@ private:
     uint8_t m_cur  = 0;   // the copy new strikes and the knobs go to
     uint8_t m_gate = 0;   // the copy the last gate struck (its GateOff goes there)
     const KnobStep* m_step[kMaxKnobs] = {};   // SetHeader: the stepped knobs
+    const unit_param_t* m_panel[kMaxKnobs] = {};   // SetHeader: the panel's rows
+    const unit_param_t* m_real[kMaxKnobs] = {};    // SetHeader: an offset knob's own row (else null)
+    int32_t m_base[kMaxKnobs] = {};   // an offset knob's base: the instrument's (or a file's) value, engine units
+    int32_t m_off[kMaxKnobs]  = {};   // the panel's offset (its number − span)
     Held       m_held;        // a ratchet's stroke held back (hold / land)
     RollClock  m_lag_clock;   // which strikes are a ratchet's later strokes
     HumanTouch m_lag_touch;   // the lag's draws (its own: the engines' touch draws as before)

@@ -29,18 +29,30 @@ CXXO="-std=gnu++14 -fno-threadsafe-statics -fno-exceptions -fno-rtti \
 CC=arm-linux-gnueabihf-gcc
 CXX=arm-linux-gnueabihf-g++
 
-b="$drum/brachetti"
-$CC $ARCH $OPT -std=c11 -c "$b/header.c" -o "$work/b.h.o"
-$CC $ARCH $OPT -std=c11 -c "$b/family_headers.c" -o "$work/b.fh.o"
-$CXX $ARCH $OPT $CXXO -I"$b" -c "$b/unit.cc" -o "$work/b.u.o"
-$CXX $ARCH -shared "$work/b.u.o" "$work/b.h.o" "$work/b.fh.o" -lm -o "$work/brachetti.so"
-libs=()
-for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordiera; do
-    dir="$drum/brachetti_split/brachetti_$u"
-    $CC $ARCH $OPT -std=c11 -c "$dir/header.c" -o "$work/$u.h.o"
-    $CXX $ARCH $OPT $CXXO -I"$dir" -c "$dir/unit.cc" -o "$work/$u.u.o"
-    $CXX $ARCH -shared "$work/$u.u.o" "$work/$u.h.o" -lm -o "$work/brachetti_$u.so"
-    libs+=("$work/brachetti_$u.so")
-done
 $CXX $ARCH -O2 -std=gnu++14 -w -I"$drum/common" "$here/brachetti_check.cpp" -o "$work/brachetti_check" -ldl
-BRACHETTI_KNOB_POINTS="${BRACHETTI_KNOB_POINTS:-2}" BRACHETTI_TOL="$tol" qemu-arm -L /usr/arm-linux-gnueabihf "$work/brachetti_check" "$work/brachetti.so" "${libs[@]}"
+# As brachetti_check.sh: as they ship (offset knobs) and with
+# -DBRC_ABSOLUTE_KNOBS; BRACHETTI_KNOBS=offset or =absolute runs one of them.
+rc=0
+for mode in ${BRACHETTI_KNOBS:-absolute offset}; do
+    MODE=""
+    [ "$mode" = absolute ] && MODE="-DBRC_ABSOLUTE_KNOBS"
+    w="$work/$mode"
+    mkdir -p "$w"
+    b="$drum/brachetti"
+    $CC $ARCH $OPT $MODE -std=c11 -c "$b/header.c" -o "$w/b.h.o"
+    $CC $ARCH $OPT $MODE -std=c11 -c "$b/family_headers.c" -o "$w/b.fh.o"
+    $CXX $ARCH $OPT $MODE $CXXO -I"$b" -c "$b/unit.cc" -o "$w/b.u.o"
+    $CXX $ARCH -shared "$w/b.u.o" "$w/b.h.o" "$w/b.fh.o" -lm -o "$w/brachetti.so"
+    libs=()
+    for u in kick tom kernel snare bar plate cymbal noise world lippa pizzico cordiera; do
+        dir="$drum/brachetti_split/brachetti_$u"
+        $CC $ARCH $OPT $MODE -std=c11 -c "$dir/header.c" -o "$w/$u.h.o"
+        $CC $ARCH $OPT $MODE -std=c11 -I"$dir" -c "$dir/header_real.c" -o "$w/$u.hr.o"
+        $CXX $ARCH $OPT $MODE $CXXO -I"$dir" -c "$dir/unit.cc" -o "$w/$u.u.o"
+        $CXX $ARCH -shared "$w/$u.u.o" "$w/$u.h.o" "$w/$u.hr.o" -lm -o "$w/brachetti_$u.so"
+        libs+=("$w/brachetti_$u.so")
+    done
+    BRACHETTI_KNOB_POINTS="${BRACHETTI_KNOB_POINTS:-2}" BRACHETTI_TOL="$tol" \
+        qemu-arm -L /usr/arm-linux-gnueabihf "$work/brachetti_check" "$w/brachetti.so" "${libs[@]}" || rc=1
+done
+exit $rc

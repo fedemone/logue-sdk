@@ -20,8 +20,10 @@ static brachetti::Synth s_synth;
 // after the families load them (brachetti_common/user_files.h).  A file holds
 // its family.
 static brc::UserFiles s_files;
-static int32_t     files_get(uint8_t id) { return s_synth.GetParameter(id); }
-static void        files_set(uint8_t id, int32_t v) { s_synth.SetParameter(id, v); }
+static int32_t     files_value(uint8_t id) { return s_synth.KnobValue(id); }
+static void        files_load(int p, const int32_t* v, uint32_t named, bool whole) {
+    s_synth.LoadFileKnobs(p, v, named, whole);
+}
 static const char* files_text(uint8_t id, int32_t v) { return s_synth.GetParameterText(id, v); }
 static const char* files_base_name(uint8_t f) { return brachetti::Synth::PresetName(f); }
 static void        files_load_base(uint8_t f) { s_synth.LoadPreset(f); }
@@ -40,7 +42,7 @@ __unit_callback int8_t unit_init(const unit_runtime_desc_t * desc) {
     const int8_t err = s_synth.Init(desc);
 #ifndef BRC_NO_USER_FILES
     if (err == k_unit_err_none)
-        s_files.init(&unit_header, {files_get, files_set, files_text, brachetti::kNumFamilies, true,
+        s_files.init(&unit_header, {files_value, files_load, files_text, brachetti::kNumFamilies,
                                     files_base_name, files_load_base, files_base_index, files_programs,
                                     files_program_name});
 #endif

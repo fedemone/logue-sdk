@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# user_files_check.sh — the player's files (File, Action, the file presets:
-# brachetti_common/user_files.h) on all thirteen Brachetti units.  Builds each
+# user_files_check.sh — the player's files (File, Action, Program's files on
+# a family unit, Brachetti's file presets: brachetti_common/user_files.h) on
+# all thirteen Brachetti units, as they ship (offset knobs).  Builds each
 # as a host shared library whose files go to an empty folder of its own
 # (BRC_USER_DIR), runs user_files_check.cpp on it (what it checks is at the
 # top of that file), then reads every file a save wrote as JSON (python3).
@@ -21,12 +22,12 @@ for u in brachetti kick tom kernel snare bar plate cymbal noise world lippa pizz
     mkdir -p "$files"
     D="-DBRC_USER_DIR=\"$files\""
     objs=()
-    for c in "$dir"/*.c; do   # header.c, and Brachetti's family_headers.c
+    for c in "$dir"/*.c; do   # header.c, header_real.c, Brachetti's family_headers.c
         o="$work/$u.$(basename "$c" .c).o"
         gcc -std=c11 -O2 -fPIC -w -I"$drum/common" "$D" -c "$c" -o "$o"
         objs+=("$o")
     done
-    g++ -std=gnu++14 -O2 -fPIC -Wall -Wno-unused-parameter -I"$dir" -I"$drum/common" "$D" -c "$dir/unit.cc" -o "$work/$u.u.o"
+    g++ -std=gnu++14 -O2 -fPIC -Wall -Wno-unused-parameter -Wno-format-truncation -I"$dir" -I"$drum/common" "$D" -c "$dir/unit.cc" -o "$work/$u.u.o"
     g++ -shared "$work/$u.u.o" "${objs[@]}" -o "$work/$u.so"
     "$work/check" "$work/$u.so" "$files" || rc=1
     for j in "$files"/*_1.json "$files"/*_3.json; do

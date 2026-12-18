@@ -90,10 +90,15 @@ namespace fam_cordiera {
 #include "../brachetti_split/brachetti_cordiera/synth_engine.h"
 }
 
-// Each family unit's own header.c, compiled under another name
-// (family_headers.c): its knobs' ranges, types and names.
+// Each family unit's own header.c, compiled under other names
+// (family_headers.c): its panel (brc_hdr_*: the knobs' ranges, types and
+// names) and its knobs as the unit means them (brc_real_*: the offset knobs'
+// own ranges and formats, panel_knobs.h).
 extern "C" {
 extern const unit_header_t brc_hdr_kick, brc_hdr_tom, brc_hdr_kernel, brc_hdr_snare,
                            brc_hdr_bar, brc_hdr_plate, brc_hdr_cymbal, brc_hdr_noise,
                            brc_hdr_world, brc_hdr_lippa, brc_hdr_pizzico, brc_hdr_cordiera;
+extern const unit_header_t brc_real_kick, brc_real_tom, brc_real_kernel, brc_real_snare,
+                           brc_real_bar, brc_real_plate, brc_real_cymbal, brc_real_noise,
+                           brc_real_world, brc_real_lippa, brc_real_pizzico, brc_real_cordiera;
 }

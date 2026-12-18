@@ -15,6 +15,7 @@
 //
 // ring_budget_check.sh runs both.  Exit 0 = within budget everywhere.
 #define BRC_NO_USER_FILES   // header.c without the player's files (user_files.h)
+#define BRC_ABSOLUTE_KNOBS  // ... and without offset knobs (panel_knobs.h): no real table here
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

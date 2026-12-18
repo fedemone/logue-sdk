@@ -19,6 +19,11 @@
 // Program range holds every family's instruments, the common knobs survive a
 // family switch, and every slot is wide enough for its knobs.
 //
+// brachetti_check.sh runs it on two builds of all thirteen: as they ship
+// (offset knobs: an offset slot turns step for step around the middle,
+// brachetti_synth.h), and with -DBRC_ABSOLUTE_KNOBS (each slot spread over
+// the family's range, as before the offset knobs).
+//
 // Host build without -ffast-math (brachetti_check.sh): any difference is real.
 #include <dlfcn.h>
 #include <cmath>
@@ -29,6 +34,7 @@
 #include <fstream>
 #include <vector>
 #include "unit.h"
+#include "../../brachetti_common/panel_knobs.h"
 
 typedef int8_t (*init_fn)(const unit_runtime_desc_t*);
 typedef void (*render_fn)(const float*, float*, uint32_t);
@@ -48,6 +54,7 @@ static const sample_wrapper_t* no_sample(uint8_t, uint8_t) { return nullptr; }
 struct Unit {
     void* h = nullptr;
     const unit_header_t* hdr = nullptr;
+    const unit_header_t* real = nullptr;   // a family unit's header_real.c
     init_fn init; render_fn render; set_fn set; get_fn get; str_fn str;
     u8_fn gate_on, note_off, load_preset; u8u8_fn note_on; void_fn gate_off, all_off, reset;
     idx_fn preset_index; name_fn preset_name;
@@ -55,6 +62,7 @@ struct Unit {
         h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
         if (!h) { fprintf(stderr, "dlopen %s: %s\n", path, dlerror()); return false; }
         hdr = (const unit_header_t*)dlsym(h, "unit_header");
+        real = (const unit_header_t*)dlsym(h, "brc_real_header");
         init = (init_fn)dlsym(h, "unit_init");
         render = (render_fn)dlsym(h, "unit_render");
         set = (set_fn)dlsym(h, "unit_set_param_value");
@@ -109,16 +117,27 @@ static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : 
 // alike — knob_steps.h, applied by each unit's RingOver — so here they are
 // slots like any other, with the family's own range.)
 static const unit_header_t* g_bhdr = nullptr;   // Brachetti's header
+// An offset slot: some family's knob in it is an offset (its real row says
+// so).  There the two middles meet and a step is a step, clamped at the
+// narrower range's ends; elsewhere the family's range is spread over the
+// slot's.
+static bool g_centred[24] = {};
+static int32_t mid(const unit_param_t& p) { return p.min + (p.max - p.min) / 2; }
 static int32_t to_slot(int slot, const unit_param_t& f, int32_t v) {
     const unit_param_t& s = g_bhdr->params[slot];
     if (s.min == f.min && s.max == f.max) return v;
-    return s.min + mdr(clampi(v, f.min, f.max) - f.min, s.max - s.min, f.max - f.min);
+    v = clampi(v, f.min, f.max);
+    if (g_centred[slot]) return clampi(mid(s) + (v - mid(f)), s.min, s.max);
+    return s.min + mdr(v - f.min, s.max - s.min, f.max - f.min);
 }
 static int32_t to_family(int slot, const unit_param_t& f, int32_t v) {
     const unit_param_t& s = g_bhdr->params[slot];
     if (s.min == f.min && s.max == f.max) return clampi(v, s.min, s.max);
-    return f.min + mdr(clampi(v, s.min, s.max) - s.min, f.max - f.min, s.max - s.min);
+    v = clampi(v, s.min, s.max);
+    if (g_centred[slot]) return clampi(mid(f) + (v - mid(s)), f.min, f.max);
+    return f.min + mdr(v - s.min, f.max - f.min, s.max - s.min);
 }
+static bool is_offset(const Unit& f, int k) { return f.real && (f.real->params[k].reserved & BRC_KNOB_OFFSET); }
 static bool blank(const unit_param_t& p) { return p.name[0] == '\0'; }
 
 // Knob positions tried per dedicated knob: ends, centre, two random points
@@ -260,7 +279,26 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 12; ++i) if (!fam[i].open(argv[2 + i])) return 2;
 
     g_bhdr = b.hdr;
+    bool offsets = false;
+    for (int i = 0; i < 12; ++i)
+        for (int s = 0; s < 24; ++s)
+            if (kMaps[i][s] != N && !blank(fam[i].hdr->params[kMaps[i][s]]) && is_offset(fam[i], kMaps[i][s]))
+                g_centred[s] = offsets = true;
     if (b.hdr->num_presets != 12) fail("num_presets != 12");
+    // An offset slot is a strings knob; every family knob placed in one fits
+    // around its middle.
+    for (int s = 0; s < 24; ++s) {
+        if (!g_centred[s]) continue;
+        const unit_param_t& sp = b.hdr->params[s];
+        if (sp.type != k_unit_param_type_strings) fail(std::string("offset slot ") + sp.name + " is not a strings knob");
+        for (int i = 0; i < 12; ++i) {
+            const uint8_t fs = kMaps[i][s];
+            if (fs == N || blank(fam[i].hdr->params[fs])) continue;
+            const unit_param_t& fp = fam[i].hdr->params[fs];
+            if (mid(sp) - (mid(fp) - fp.min) < sp.min || mid(sp) + (fp.max - mid(fp)) > sp.max)
+                fail(std::string(fam[i].hdr->name) + ": " + fp.name + " does not fit around slot " + sp.name + "'s middle");
+        }
+    }
     // The drumlogue passes a strings knob's value as an unsigned 16-bit number
     // (on the device -1 arrived as 65535): no strings slot may go negative.
     for (int s = 0; s < 24; ++s)
@@ -366,8 +404,8 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 12; ++i) {
             Unit& f = fam[i];
             int nz = -1;
-            for (uint32_t k = 0; k < f.hdr->num_params; ++k)
-                if (std::string(f.hdr->params[k].name) == "NzFltFrq") nz = (int)k;
+            for (uint32_t k = 0; k < f.hdr->num_params; ++k)   // (an offset NzFltFrq: offset_knobs_check.sh)
+                if (std::string(f.hdr->params[k].name) == "NzFltFrq" && !is_offset(f, (int)k)) nz = (int)k;
             steps(f, nz, f.hdr->name);
             b.load_preset((uint8_t)i);
             b.set(5, 200);   // the panel's Cutoff carries across families (set to 90 above)
@@ -409,8 +447,9 @@ int main(int argc, char** argv) {
         }
     }
 
-    printf("brachetti: %s — 12 families, %ld renders, %ld knob read-backs compared with the family units, %ld ring-over cases\n",
-           g_fail ? "DIFFERENT" : (g_tol > 0.0 ? "IDENTICAL" : "WITHIN TOLERANCE"), g_renders, g_knobs, g_ringover);
+    printf("brachetti (%s knobs): %s — 12 families, %ld renders, %ld knob read-backs compared with the family units, %ld ring-over cases\n",
+           offsets ? "offset" : "absolute", g_fail ? "DIFFERENT" : (g_tol > 0.0 ? "IDENTICAL" : "WITHIN TOLERANCE"),
+           g_renders, g_knobs, g_ringover);
     if (g_tol <= 0.0) printf("worst render: diff/signal %.1f dB (limit %.1f dB); largest sample difference %.3g\n",
                              g_worst_db, g_tol, g_maxdiff);
     return g_fail ? 1 : 0;

@@ -132,21 +132,34 @@ credits, the presets and what the knobs do.
   preset's `kShippedRel`, Partls 2, Model Drumhd, NzRes 300, NzFltr LP,
   VlMllRes 0).  Every family knob ships 0 (static_asserts) and loads with the
   preset.  `TubRad` is relabelled `ApDelay`.
-- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+- **The player's files.** Slots 2-3 are `File` and `Action`, and `unit.cc`
   hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
   README section *The player's files*), so the engine never sees them and
-  every preset row ships 0 there.  Save writes every named knob (the panel's
-  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
-  a file preset sets Program, then each knob in slot order.  A knob you add is
-  saved and loaded with no change here; a knob you rename is skipped in older
-  files (its instrument's value stays).  The unit's presets are its
-  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
-  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
-  preset or program load is the only time the drumlogue reads the knobs back
-  (found on hardware), so it is how the panel shows an instrument's or a
-  file's values.  The preset index is the preset loaded last, until Program is
-  turned.  `user_files_check.sh` must pass; the sound tools build with
-  `-DBRC_NO_USER_FILES` (both slots blank, as before).
+  every preset row ships 0 there. Save writes every named knob's real value
+  (an offset knob's base plus its offset), by name, into `<unit>_<n>.json` in
+  the drumlogue's Programs folder.  Loading is on `Program`: past the
+  instruments (`header.c`: `BRC_NUM_PROGRAMS + BRC_USER_FILES` positions,
+  `BRC_NUM_PROGRAMS` equal to `presets.h`'s count) its last eight positions
+  are the files; turned onto a good one, it plays the file's instrument with
+  the file's values as the offset knobs' base (`RingOver::LoadKnobs`), the
+  panel's offsets on top.  A knob you add is saved and loaded with no change
+  here; a knob you rename is skipped in older files (its instrument's value
+  stays).  The unit has no presets (`num_presets` 0): the offset knobs, not a
+  preset load, keep the panel right.  `user_files_check.sh` must pass; the
+  sound tools build with `-DBRC_NO_USER_FILES` (both slots blank, `Program`
+  the instruments alone).
+- **Offset knobs** (`../../brachetti_common/panel_knobs.h`, `ring_over.h`; the
+  library README's *Offset knobs*).  Every knob a Program change sets is a
+  `BRC_INSTRUMENT_KNOB(...)` row in `header.c`, written with the knob's own
+  range: the panel gets an offset row (0 .. 2·span, its middle the
+  instrument's value, its text the real value), and `header_real.c` compiles
+  `header.c` again into `brc_real_header`, the knob's own rows, which
+  `unit.cc` hands to `RingOver::SetHeader`.  The engine sees real values only.
+  The knobs a Program change leaves (Program, Pitch, Tone, Cutoff, Resnc,
+  File, Action) stay plain rows; `offset_knobs_check.sh` fails a unit where
+  the two sets differ, and compares its sound with the absolute build
+  (`-DBRC_ABSOLUTE_KNOBS`, which the sound tools use).  A new knob a preset
+  loads is a `BRC_INSTRUMENT_KNOB`.
 - **The loop's knobs are anchored.**  `layer_knobs()` turns the knobs into
   factors (or offsets) once per strike, each exactly 1 (0) at the preset's
   shipped value, so a preset renders byte-identically until a knob moves.  A
@@ -162,7 +175,7 @@ credits, the presets and what the knobs do.
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 34984 · .rodata 2784 · .data.rel.ro 112 · .data 44 · .bss 110960).
+  (shipped: .text 36628 · .rodata 3396 · .data.rel.ro 112 · .data 40 · .bss 112160).
 - CPU: `../../tools/brachetti_equiv/arm_cpu.sh .`
   (shipped: 945.2 ARM instructions per rendered frame);
   `arm_cycles.sh ../../brachetti_split/brachetti_lippa MmFloor 4` (~1510 estimated A7 cycles

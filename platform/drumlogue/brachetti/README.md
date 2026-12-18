@@ -9,10 +9,11 @@ single-family units it is built from stay available in
 [`brachetti_split`](../brachetti_split/) for anyone who wants just one family.
 
 - **The unit's presets are the families.**  Pick one in the drumlogue's
-  preset menu and its instruments are on the `Program` knob, which then shows
-  the instrument actually playing (Kick2, Djambe, Marmba, …).  The drumlogue
-  shows the preset name only in that menu, so the family is not on the panel
-  while you play; the table below is where the families are written down.
+  preset list (where the unit is chosen) and its instruments are on the
+  `Program` knob, which then shows the instrument actually playing (Kick2,
+  Djambe, Marmba, …).  The drumlogue shows the preset name only in that list,
+  so the family is not on the panel while you play; the table below is where
+  the families are written down.
   After the twelve families come eight more presets, your own files
   (`1 Kick2`, `Empty 2`, …): `File` and `Action` on page 1 save every knob
   and the family into one, and selecting it loads them back
@@ -30,7 +31,7 @@ single-family units it is built from stay available in
 | Presets | 12, one per family, then the player's 8 files |
 | Instruments | 120, on `Program` |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 179,436 · .rodata 91,952 · .data.rel.ro 3,076 · .data 52,848 · .bss 362,448 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
+| ARM size (cross-built, `arm_size.sh`) | .text 193,580 · .rodata 99,104 · .data.rel.ro 3,220 · .data 55,536 · .bss 365,216 (every engine twice: *Ringing on*; per-sample code inlined in every family: *The CPU budget*) |
 
 ## The presets: one per family
 
@@ -55,9 +56,9 @@ the [repository README](../../../README.md#brachetti-documents).
 
 ### Choosing a family and an instrument
 
-- **Loading a preset** switches to that family on its first instrument and
-  puts that instrument's own knob values on the panel (the drumlogue re-reads
-  every knob after a preset load).  The performance and master knobs —
+- **Loading a preset** switches to that family on its first instrument, its
+  offset knobs back to the middle (the instrument's own values: the drumlogue
+  re-reads every knob after a preset load).  The performance and master knobs —
   `Pitch`, `Tone`, `Cutoff`, `Resnc` — keep where you left them; `Gain` and the dedicated knobs (pages 3-6) load with the
   instrument.  What the family left behind was playing **rings on** until it
   dies away, under its own settings, while the new family plays.
@@ -66,7 +67,9 @@ the [repository README](../../../README.md#brachetti-documents).
 - **`Program`** picks the instrument inside the selected family, exactly as
   on the family unit.  **A sound still ringing rings on:** the next strike
   plays the new instrument and the ringing one dies away under its own
-  instrument and knobs (see *Ringing on*, below).  Its range is 0-31 (Tom has 32 instruments, the most);
+  instrument and knobs (see *Ringing on*, below).  The next page you open
+  shows the new instrument's values (the offset knobs, below), and a knob you
+  moved stays moved by as much.  Its range is 0-31 (Tom has 32 instruments, the most);
   in a smaller family the positions past its last instrument play, and show,
   the last one.
 - **Saved with a project:** the drumlogue stores the preset (the family) and
@@ -75,7 +78,13 @@ the [repository README](../../../README.md#brachetti-documents).
   and knob settings.  Saved on one of your files, it reads that file first:
   the family is then the one the file names at the time (an empty or broken
   file leaves the family that was playing), and the knobs are the project's.
-- A `Program` change rewrites the dedicated knobs inside the unit, but no unit can tell the drumlogue so: it reads a unit's knobs back after a program or preset load.  On hardware, no Brachetti unit was read back on entering a page, with presets or without (BrcBar both ways; `Partls` only looked right because its text is the playing instrument's), so after a `Program` change Brachetti's panel keeps the old numbers (tested on hardware); loading a preset (the family, or a file) refreshes it at once.  For the same reason the family units list their instruments as presets ([Why presets](../brachetti_common/README.md#the-players-files)).
+- **Why offsets.**  No unit can tell the drumlogue that its knobs changed:
+  it reads a unit's knob numbers back only after a program or preset load
+  (on hardware, not on entering a page, nor after a `Program` turn).  But it
+  asks the unit for a strings knob's text every time it draws it.  So the
+  knobs a `Program` change sets hold how far you moved them, which a
+  `Program` change does not alter, and show the real value as text, which
+  follows the instrument ([Offset knobs](../brachetti_common/README.md#offset-knobs)).
 
 ## The knobs
 
@@ -84,9 +93,11 @@ they are the same whatever the family.
 
 **Pages 1-2 — common** (the same slots, ranges and meanings on every family
 unit): `Program` · `Pitch` · `File` · `Action`, then `Tone` · `Cutoff` ·
-`Resnc` · `Gain`.  `File` and `Action` save every knob, and the
-family, into one of your eight files, and the presets after the twelve families load them ([The player's files](../brachetti_common/README.md#the-players-files):
-a file loads its family, its instrument, then its knobs); they held `Touch` and `Velocity`, and before
+`Resnc` · `Gain`.  `File` and `Action` save every knob's real value, and
+the family, into one of your eight files, and the presets after the twelve
+families load them ([The player's files](../brachetti_common/README.md#the-players-files):
+a file loads its family, its instrument, then its knobs, the offsets back to
+the middle); they held `Touch` and `Velocity`, and before
 them `Poly`: every family plays two voices (where Poly shipped), and a Program
 change keeps within them (*The CPU budget*).  A strike takes the incoming
 velocity as it is, with the human touch (below).  Noise has no `Pitch` (nothing in a noise
@@ -98,61 +109,62 @@ knob keeps it in its slot, and the three families with fewer knobs (Kernel,
 Cymbal, Noise) have each knob in the slot of its kind.  The display always
 shows **the family knob's own value, formatted as on the family unit** — so
 on Tom the `Rel` slot shows the Punch amount, on Snare `MlltRes` shows the
-Buzz.
+Buzz — or `---` where the family has no knob there.
 
-- **Number slots** (MlltRes, VlMllRes, VlMllStf, Mterl, HitPos, Inharm,
-  TubRad, NzMix): every family's knob there has the same range and type, so
-  the slot is declared with it and the drumlogue shows and steps it exactly
-  as on the family unit.  In a family without that knob it shows a number
-  but does nothing (Noise's Mterl, HitPos, Inharm; Cymbal's NzMix).
-- **Strings slots** (MlltStif, Partls, Model, Dkay, Rel, NzRes, NzFltr,
-  NzFltFrq, and Program, Cutoff, Resnc): the unit formats the value,
-  or shows `---` where the family has no knob.  The drumlogue passes a
-  strings knob's value as an unsigned 16-bit number (a −1 arrives as 65535),
-  so these slots never go negative: Partls, Model, Rel and NzFltr run 0..200.
-  Where a family knob's range differs from the slot's (marked † below), its
-  values are spread evenly over the slot's travel — Partls 0-4 sits at 0, 50,
-  100, 150, 200; a bipolar −100..100 knob is the slot minus 100; a 0-20 Rel
-  takes ten knob steps per value — so every value has its own position and
-  preset values come back exactly.
+- **Offset slots** (`Gain` and every dedicated slot), as on the family units:
+  a strings knob running 0 .. 2·S, its middle the instrument's own value, its
+  text the real value (the instrument's plus how far you moved it, clamped to
+  the knob's range).  S is the span of the widest family knob in the slot
+  (the ± in the tables below).  A family knob as wide as that turns step for
+  step over its whole range from any instrument.  A narrower one (marked †)
+  turns step for step around the middle too, one partial or one model per
+  click, and past its end turning further changes nothing.  The knob a
+  `Program` change leaves in `VlMllRes`' slot (‡: the velocity or strike
+  knob of six families) is no offset: its own value, its 0 at the slot's
+  middle.
+- **The drumlogue passes a strings knob's value unsigned** (16 bits: a −1
+  arrives as 65535), so these slots run 0 .. 2·S, never negative.
 - **Cutoff and NzFltFrq step 0.1 kHz**, here and on the family units alike
   ([`knob_steps.h`](../brachetti_common/knob_steps.h)): the engine keeps its
   10 Hz values, and a preset whose noise-filter frequency is off the 0.1 kHz
-  grid plays it exactly, but shows (and returns from a saved project as) the
-  nearest step, at most 50 Hz away; every preset's Cutoff is fully open, on
-  the grid.
+  grid plays it exactly but shows the nearest step, at most 50 Hz away;
+  every preset's Cutoff is fully open, on the grid.
+- **Built with `-DBRC_ABSOLUTE_KNOBS`** (the check tools that compare sound)
+  every slot is the absolute row it was before the offsets, and a family
+  knob narrower than its slot is spread over the slot's travel;
+  `brachetti_check.sh` checks both builds.
 
-| Page 3 | `MlltRes` (0..1000, number) | `MlltStif` (0..50, strings) | `VlMllRes` (-100..100, number) | `VlMllStf` (-100..100, number) |
+| Page 3 | `MlltRes` (0..1000; ±1000) | `MlltStif` (0..50; ±50) | `VlMllRes` (−100..100; ±200) | `VlMllStf` (−100..100; ±200) |
 |---|---|---|---|---|
-| Kick | Thump | Snap | VelThmp | VelSnap |
-| Tom | MlltRes | MlltStif | Slap | SlapSnp |
-| Kernel | Knock | MlltStif | VlMllRes | VlMllStf |
-| Snare | Buzz | BuzzTon | Crack | Tight |
+| Kick | Thump | Snap | VelThmp ‡ | VelSnap |
+| Tom | MlltRes | MlltStif | Slap ‡ | SlapSnp |
+| Kernel | Knock | MlltStif | VlMllRes ‡ | VlMllStf |
+| Snare | Buzz | BuzzTon | Crack ‡ | Tight |
 | Bar | MlltRes | MlltStif | Punch | VlMllStf |
 | Plate | MlltRes | MlltStif | Chirp | VlMllStf |
-| Cymbal | MlltRes | MlltStif | Tang | VlMllStf |
+| Cymbal | MlltRes | MlltStif | Tang ‡ | VlMllStf |
 | Noise | GrnDpth | GrnRate | GrnFade | Swell |
 | World | MlltRes | MlltStif | Rattle | VlMllStf |
 | Lippa | MlltRes | MlltStif | Bend | VlMllStf |
 | Pizzico | MlltRes | MlltStif | Bend | VlMllStf |
-| Cordiera | Buzz | BuzzTon | Crack | Tight |
+| Cordiera | Buzz | BuzzTon | Crack ‡ | Tight |
 
-| Page 4 | `Partls` (0..200, strings) | `Model` (0..200, strings) | `Dkay` (0..200, strings) | `Rel` (0..200, strings) |
+| Page 4 | `Partls` (−100..100 unless marked; ±200) | `Model` (−100..100 unless marked; ±200) | `Dkay` (0..200; ±200) | `Rel` (−100..100 unless marked; ±200) |
 |---|---|---|---|---|
-| Kick | DiveTm (-100..100) † | Punch (-100..100) † | Dkay | Rel (0..20) † |
-| Tom | Partls (0..4) † | Model (0..8) † | Dkay | Punch (-100..100) † |
-| Kernel | Fill (0..4) † | Punch (-100..100) † | Dkay | Rel (0..20) † |
-| Snare | Punch (-100..100) † | Model (0..8) † | Dkay | BuzzLen (0..20) † |
+| Kick | DiveTm | Punch | Dkay | Rel (0..20) † |
+| Tom | Partls (0..4) † | Model (0..8) † | Dkay | Punch |
+| Kernel | Fill (0..4) † | Punch | Dkay | Rel (0..20) † |
+| Snare | Punch | Model (0..8) † | Dkay | BuzzLen (0..20) † |
 | Bar | Partls (0..4) † | Model (0..8) † | Dkay | Rel (0..20) † |
-| Plate | Partls (0..4) † | Model (0..8) † | Dkay | Punch (-100..100) † |
-| Cymbal | Density (0..7) † | Punch (-100..100) † | Dkay | Rel (0..20) † |
-| Noise | Band (-100..100) † | VelTone (-100..100) † | — | Punch (-100..100) † |
-| World | Partls (0..4) † | Model (0..8) † | Dkay | Punch (-100..100) † |
-| Lippa | BendTm (-100..100) † | Snares (-100..100) † | Dkay | Punch (-100..100) † |
-| Pizzico | BendTm (-100..100) † | Buzz (-100..100) † | Dkay | Punch (-100..100) † |
-| Cordiera | Punch (-100..100) † | Model (0..8) † | Dkay | BuzzLen (0..20) † |
+| Plate | Partls (0..4) † | Model (0..8) † | Dkay | Punch |
+| Cymbal | Density (0..7) † | Punch | Dkay | Rel (0..20) † |
+| Noise | Band | VelTone | — | Punch |
+| World | Partls (0..4) † | Model (0..8) † | Dkay | Punch |
+| Lippa | BendTm | Snares | Dkay | Punch |
+| Pizzico | BendTm | Buzz | Dkay | Punch |
+| Cordiera | Punch | Model (0..8) † | Dkay | BuzzLen (0..20) † |
 
-| Page 5 | `Mterl` (-10..30, number) | `HitPos` (-98..98, number) | `Inharm` (-100..100, number) | `TubRad` (0..20, number) |
+| Page 5 | `Mterl` (−10..30; ±40) | `HitPos` (−98..98; ±196) | `Inharm` (−100..100; ±200) | `TubRad` (0..20; ±20) |
 |---|---|---|---|---|
 | Kick | Weight | Click | Dive | Tune |
 | Tom | Mterl | HitPos | Inharm | TubRad |
@@ -167,7 +179,7 @@ Buzz.
 | Pizzico | Mterl | HitPos | Inharm | ApDelay |
 | Cordiera | Mterl | HitPos | Inharm | TubRad |
 
-| Page 6 | `NzMix` (0..100, number) | `NzRes` (0..1000, strings) | `NzFltr` (0..200, strings) | `NzFltFrq` (1..200, strings 0.1 kHz steps) |
+| Page 6 | `NzMix` (0..100; ±100) | `NzRes` (0..1000 unless marked; ±1000) | `NzFltr` (−100..100 unless marked; ±200) | `NzFltFrq` (0.1 kHz steps; ±199) |
 |---|---|---|---|---|
 | Kick | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
 | Tom | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
@@ -178,9 +190,11 @@ Buzz.
 | Cymbal | — | — | — | — |
 | Noise | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
 | World | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
-| Lippa | NzMix | Blend (0..100) † | SnrTone (-100..100) † | NzFltFrq |
-| Pizzico | NzMix | Blend (0..100) † | BuzzTon (-100..100) † | NzFltFrq |
+| Lippa | NzMix | Blend (0..100) † | SnrTone | NzFltFrq |
+| Pizzico | NzMix | Blend (0..100) † | BuzzTon | NzFltFrq |
 | Cordiera | NzMix | NzRes | NzFltr (0..2) † | NzFltFrq |
+
+`Gain` (page 2) is an offset slot as well (0..100; ±100).
 
 What every knob does in a family is in that family unit's README (*Knobs*).
 
@@ -196,11 +210,11 @@ Every strike varies a little, as a player's does: velocity by up to ±6 %, level
 
 | File | What it holds |
 |---|---|
-| `header.c` | the unit header: 12 presets (then the 8 files), the 24 knobs |
+| `header.c` | the unit header: 12 presets (then the 8 files), the 24 knobs (the offset slots; the absolute rows under `-DBRC_ABSOLUTE_KNOBS`) |
 | `unit.cc` | the drumlogue callbacks, routed to `brachetti::Synth`; `File`, `Action` and the file presets to `brc::UserFiles` (`../brachetti_common/user_files.h`) |
 | `brachetti_synth.h` | the routing: the family table (`kFamilies`: preset name, engine, which family knob sits in each slot), the knob translation, the family switch and its fade |
 | `families.h` | the twelve family engines, each family unit's `synth_engine.h` included inside a namespace of its own (`fam_kick` … `fam_cordiera`) |
-| `family_headers.c` | each family unit's own `header.c`, compiled under another name (`brc_hdr_<family>`): the knob ranges, types and names the translation reads |
+| `family_headers.c` | each family unit's own `header.c`, compiled twice under other names: `brc_hdr_<family>` (its panel, the offset rows) and `brc_real_<family>` (its knobs' own rows, as `header_real.c` gives the family unit): the knob ranges, types and names the translation reads |
 
 Nothing of a family is copied: a change in a family unit's folder (or in
 [`brachetti_common`](../brachetti_common/README.md)) reaches Brachetti with
@@ -329,10 +343,14 @@ that a sound still ringing rings on through a Program change and a family
 switch (two instances of each unit with the same history, one of them
 changed while a held gate rings: the outputs must stay identical, and the
 next strike must play the new instrument) and
-that the common knobs survive a family switch.  Result:
+that the common knobs survive a family switch.  It runs twice: with the
+absolute knobs (`-DBRC_ABSOLUTE_KNOBS`, every slot as before the offsets)
+and with the offset knobs as shipped, where it also checks that every
+offset slot fits its family knobs around the middle.  Result:
 
 ```
-brachetti: IDENTICAL — 12 families, 37480 renders, 219485 knob read-backs compared with the family units, 36 ring-over cases
+brachetti (absolute knobs): IDENTICAL — 12 families, 37620 renders, 202474 knob read-backs compared with the family units, 36 ring-over cases
+brachetti (offset knobs): IDENTICAL — 12 families, 37620 renders, 202474 knob read-backs compared with the family units, 36 ring-over cases
 ```
 
 `arm_brachetti_check.sh` runs the same check on the ARM build (`-Os
@@ -355,7 +373,8 @@ compiler happens to schedule the build (on the build with FlrTom and Tenor,
 2 SnrHvy renders of 15,164 and no Gong; with the touch, accent and ratchets,
 4 Gong renders, the worst at −26.5 dB, and 3 SnrHvy renders at about −80 dB,
 of 15,280; with `Touch` and the shell's air, the same 4 and 3 of 15,336, the
-worst at −30.2 dB).  Without `-ffast-math` all 15,164 renders are again
+worst at −30.2 dB; with the offset knobs, the same 4 and 3 in each build,
+absolute and offset, the worst again at −30.2 dB).  Without `-ffast-math` all 15,164 renders are again
 bit-identical.  BrcKernel's strike setup (`ArmStrike`) is kept out of line
 for the same reason: inlined, the products with the touch's level were
 ordered differently here and in the unit, and a kettle struck again while it

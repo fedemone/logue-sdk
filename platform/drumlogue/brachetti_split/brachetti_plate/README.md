@@ -17,7 +17,7 @@ This unit holds small metal percussion on the inharmonic plate modal bank: Cowbe
 | Engine | inharmonic plate modal bank + ring-coupled noise (`ENGINE_PLATE`) |
 | Presets | 7 (4 from the original, 3 added) |
 | Knobs | 24 |
-| ARM size (cross-built, `arm_size.sh`) | .text 18172 · .rodata 1680 · .data.rel.ro 108 · .data 4992 · .bss 292 |
+| ARM size (cross-built, `arm_size.sh`) | .text 27180 · .rodata 2660 · .data.rel.ro 108 · .data 5392 · .bss 5696 |
 
 ## Presets
 
@@ -61,14 +61,16 @@ Pages 1-2 hold the **common knobs**: the same slots, names and meaning on all tw
 | 5 | dedicated | `Mterl` · `HitPos` · `Inharm` · `TubRad` |
 | 6 | dedicated | `NzMix` · `NzRes` · `NzFltr` · `NzFltFrq` |
 
+**What the panel shows.**  Every knob a Program change sets (`Gain` and every dedicated knob) is an offset on the panel: its middle is the instrument's own value, and its text shows the real value, the instrument's plus how far you moved it.  So after a `Program` turn, or a file loaded from it, the next page you open shows the new instrument's values: the drumlogue reads a unit's knob numbers back only after a preset or program load, but asks for a knob's text each time it draws it.  A knob you moved stays moved by as much across a `Program` turn; at the end of a knob's range, turning further shows no change ([Offset knobs](../../brachetti_common/README.md#offset-knobs)).
+
 ### Common knobs
 
 | Knob | |
 |---|---|
-| `Program` | the preset |
+| `Program` | the instrument, then your eight files: turned onto a file, it loads it |
 | `Pitch` | semitones from the preset's root |
 | File | which of your eight files `Action` saves into: its number and name (`3 Kick2`), `Empty 3`, or `Bad3 jsn` (a file the unit refuses, and why) |
-| Action | `Saved` · `Save?` · `--`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  The unit's presets are its instruments, then your files: selecting one loads it and puts its values on the panel, which a `Program` turn does not ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); every strike stacks |
+| Action | `Saved` · `Save?` · `--`, resting on `--`: turned down to `Saved`, it saves every knob into `File`'s file (`Err 28`: the write failed).  `Program` loads them: past the instruments come your eight files (`1 Kick2`, `Empty 2`, …), and turned onto one it plays the file's instrument with the file's values.  The unit has no presets ([The player's files](../../brachetti_common/README.md#the-players-files)).  These two slots held `Touch` and `Velocity`.  The unit plays two voices (where Poly shipped), and a Program change keeps within them (the instrument ringing out gives its voices up as the new one is struck); every strike stacks |
 | `Tone` | tilt EQ |
 | `Cutoff` / `Resnc` | master low-pass (0.1 kHz steps) and its Q |
 | `Gain` | drive |

@@ -41,9 +41,12 @@
  *                        bit-identical, e.g. two -ffast-math ARM builds
  *                        (compare_dumps.py)
  */
-// The player's files (File, Action, the file presets) are the unit.cc's,
+// The player's files (File, Action, Program's files) are the unit.cc's,
 // not the engine's: built out, header.c reads as the engine is compared.
 #define BRC_NO_USER_FILES
+// The offset knobs are RingOver's (panel_knobs.h): this drives the engine
+// itself, so header.c gives every knob its own, absolute row.
+#define BRC_ABSOLUTE_KNOBS
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

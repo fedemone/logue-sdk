@@ -35,16 +35,26 @@ EDGES = [0, 150, 300, 600, 1200, 2400, 4800, 9600, 24000]
 
 
 def knobs(unit):
-    """(slot, min, max, name) of every named knob in header.c."""
+    """(slot, min, max, name) of every named knob in header.c, each knob's own
+    range (an offset knob's BRC_INSTRUMENT_KNOB row: the driver builds with
+    BRC_ABSOLUTE_KNOBS); File and Action (BRC_USER_FILE_PARAMS) take slots 2-3."""
     txt = open(os.path.join(DRUM, "brachetti_split", "brachetti_" + unit, "header.c")).read()
     out = []
-    rx = r'\{(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*k_unit_param_type_\w+,[^{]*\{"(\w*)"\}\}'
-    for slot, m in enumerate(re.finditer(rx, txt)):
-        if m.group(5) and m.group(5) not in MASTER:
-            lo, hi = int(m.group(1)), int(m.group(2))
-            if m.group(5) == "NzFltFrq" and (lo, hi) == (1, 200):
+    row = (r'\{([^{},]+),\s*([^{},]+),[^{}]*\{"(\w*)"\}\}'          # a row (Program's max an expression)
+           r'|BRC_INSTRUMENT_KNOB\((-?\d+),\s*(-?\d+),[^"]*"(\w*)"\)'
+           r'|(BRC_USER_FILE_PARAMS)')
+    slot = 0
+    for m in re.finditer(row, txt[txt.index(".params"):]):
+        if m.group(7):
+            slot += 2
+            continue
+        lo, hi, name = (m.group(1), m.group(2), m.group(3)) if m.group(1) is not None else (m.group(4), m.group(5), m.group(6))
+        if name and name not in MASTER:
+            lo, hi = int(lo), int(hi)
+            if name == "NzFltFrq" and (lo, hi) == (1, 200):
                 lo, hi = 2, 2000   # 0.1 kHz panel steps; the engine's own range (knob_steps.h)
-            out.append((slot, lo, hi, m.group(5)))
+            out.append((slot, lo, hi, name))
+        slot += 1
     return out
 
 

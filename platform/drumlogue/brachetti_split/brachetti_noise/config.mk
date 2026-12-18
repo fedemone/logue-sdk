@@ -10,7 +10,7 @@ PROJECT_TYPE := synth
 #
 
 # C sources
-CSRC = header.c
+CSRC = header.c header_real.c
 
 # C++ sources
 CXXSRC = unit.cc

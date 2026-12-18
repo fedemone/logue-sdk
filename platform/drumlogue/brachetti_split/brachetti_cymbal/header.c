@@ -8,10 +8,11 @@
 
 #include "unit.h"
 #include "../../brachetti_common/user_files_header.h"
+#include "../../brachetti_common/panel_knobs.h"
 
 // The instruments (presets.h's kNumPresets; equiv_driver and
-// user_files_check fail a unit where they differ): Program's range, and the
-// unit's own presets.
+// user_files_check fail a unit where they differ): Program's range, before
+// the player's files.
 #define BRC_NUM_PROGRAMS 6
 
 const __unit_header unit_header_t unit_header = {
@@ -22,26 +23,30 @@ const __unit_header unit_header_t unit_header = {
     .unit_id = 0x42724379U,                                // 'BrCy' (Brachetti Cymbal)
     .version = 0x00010000U,
     .name = "BrcCymbal",
-    // The instruments, then the player's files.  A preset load is how the
-    // panel gets an instrument's values: the drumlogue reads a synth unit's
-    // knobs back only after a preset or program load, never on entering a
-    // page nor on a Program turn (BrcBar and Brachetti, on hardware).
-    .num_presets = BRC_NUM_PROGRAMS + BRC_USER_FILE_PRESETS,
+    // No presets: Program picks the instrument, then the player's files.  The
+    // knobs a Program change sets are offsets on the panel, which shows each
+    // one's real value as text (BRC_INSTRUMENT_KNOB, panel_knobs.h): the
+    // drumlogue reads a synth unit's knob numbers back only after a preset or
+    // program load, never on a Program turn, but asks for a text at every draw.
+    .num_presets = 0,
     .num_params = 20,
     .params = {
 
         // Format: min, max, center, default, type, frac_digits, frac_type, <reserved>, name
 
         // Page 1 — common: performance
-        // Program: the preset (this family's presets only)
-        {0, BRC_NUM_PROGRAMS - 1, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
+        // Program: the instrument, then the player's eight files ("3 Vibrph",
+        // "Empty 3"): turned onto a file, it loads that file's instrument and
+        // knobs, the panel's offsets on top (brachetti_common/user_files.h)
+        {0, BRC_NUM_PROGRAMS - 1 + BRC_USER_FILES, 0, 0, k_unit_param_type_strings, 0, 0, 0, {"Program"}},
         // Pitch: semitones from the preset's root note (sequencer path)
         {-24, 24, 0, 0, k_unit_param_type_semi, 0, 0, 0, {"Pitch"}},
         // File: which of the eight files Action saves into ("3 Kick2",
         // "Empty 3").  Action: "Saved" · "Save?" · "--": turned down to Saved,
-        // it saves every knob into File's file; the presets after the
-        // instruments load the files (brachetti_common/user_files.h).
-        // (Before: Touch and Velocity, then blank.)
+        // it saves the instrument and every knob's real value into File's
+        // file; Program, past the instruments, loads the files
+        // (brachetti_common/user_files.h).  (Before: Touch and Velocity, then
+        // blank.)
         BRC_USER_FILE_PARAMS,
 
         // Page 2 — common: master
@@ -52,32 +57,32 @@ const __unit_header unit_header_t unit_header = {
         // Resnc: master low-pass Q, stored /10 (displayed 710-4000)
         {71, 400, 0, 71, k_unit_param_type_strings, 0, 0, 0, {"Resnc"}},
         // Gain: master drive
-        {0, 100, 0, 5, k_unit_param_type_none, 0, 0, 0, {"Gain"}},
+        BRC_INSTRUMENT_KNOB(0, 100, 0, 5, k_unit_param_type_none, 0, 0, "Gain"),
 
         // Page 3 — dedicated
-        {0, 1000, 500, 800, k_unit_param_type_none, 1, 1, 0, {"MlltRes"}},
+        BRC_INSTRUMENT_KNOB(0, 1000, 500, 800, k_unit_param_type_none, 1, 1, "MlltRes"),
         // MlltStif: stored /100, displayed x100 (0-5000)
-        {0, 50, 0, 45, k_unit_param_type_strings, 0, 0, 0, {"MlltStif"}},
+        BRC_INSTRUMENT_KNOB(0, 50, 0, 45, k_unit_param_type_strings, 0, 0, "MlltStif"),
         // Tang (was VlMllRes, host-owned): the stick hit's "tang", level and attack
         {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Tang"}},
-        {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"VlMllStf"}},
+        BRC_INSTRUMENT_KNOB(-100, 100, 0, 0, k_unit_param_type_none, 0, 0, "VlMllStf"),
 
         // Page 4 — dedicated
         // Density (was Partls): resonator-bank density 25-60 % (25 + 5 x the knob)
-        {0, 7, 0, 3, k_unit_param_type_strings, 0, 0, 0, {"Density"}},
+        BRC_INSTRUMENT_KNOB(0, 7, 0, 3, k_unit_param_type_strings, 0, 0, "Density"),
         // Dkay: stored /10, displayed x10 (0-2000)
-        {0, 200, 25, 200, k_unit_param_type_strings, 0, 0, 0, {"Dkay"}},
-        {0, 20, 0, 18, k_unit_param_type_none, 1, 0, 0, {"Rel"}},
-        {-10, 30, 0, 28, k_unit_param_type_none, 1, 1, 0, {"Mterl"}},
+        BRC_INSTRUMENT_KNOB(0, 200, 25, 200, k_unit_param_type_strings, 0, 0, "Dkay"),
+        BRC_INSTRUMENT_KNOB(0, 20, 0, 18, k_unit_param_type_none, 1, 0, "Rel"),
+        BRC_INSTRUMENT_KNOB(-10, 30, 0, 28, k_unit_param_type_none, 1, 1, "Mterl"),
 
         // Page 5 — dedicated
         // HitPos: bipolar
-        {-98, 98, 0, 0, k_unit_param_type_none, 2, 0, 0, {"HitPos"}},
+        BRC_INSTRUMENT_KNOB(-98, 98, 0, 0, k_unit_param_type_none, 2, 0, "HitPos"),
         // Inharm: bipolar
-        {-100, 100, 0, 1, k_unit_param_type_none, 0, 0, 0, {"Inharm"}},
-        {0, 20, 0, 15, k_unit_param_type_none, 1, 0, 0, {"TubRad"}},
+        BRC_INSTRUMENT_KNOB(-100, 100, 0, 1, k_unit_param_type_none, 0, 0, "Inharm"),
+        BRC_INSTRUMENT_KNOB(0, 20, 0, 15, k_unit_param_type_none, 1, 0, "TubRad"),
         // Punch: the transient shaper.  + the attack passes and the body drops
         // after it (up to −15 dB), − a softer, rounder attack.  0 = off
-        {-100, 100, 0, 0, k_unit_param_type_none, 0, 0, 0, {"Punch"}}
+        BRC_INSTRUMENT_KNOB(-100, 100, 0, 0, k_unit_param_type_none, 0, 0, "Punch")
     }
 };

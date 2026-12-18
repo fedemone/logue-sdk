@@ -2,25 +2,28 @@
 #define BRC_USER_FILES_HEADER_H_
 /*
  * Brachetti common library — the header.c side of the player's own files
- * (user_files.h): page 1's slots 2 and 3, File and Action, and the presets
- * that load a file.  Plain C: every header.c includes it.
+ * (user_files.h): page 1's slots 2 and 3, File and Action, and where a file
+ * is loaded from.  Plain C: every header.c includes it.
  *
  *   File    1-8: which file Action saves into; shows its number and name
  *   Action  "Saved" · "Save?" · "--" (rest): turned down to Saved, it saves
  *           the knobs into the file File shows
- *   presets the unit's own (a family unit's instruments, Brachetti's
- *           families), then one per file: selecting one loads it, and the
- *           drumlogue reads every knob back (its only refresh: a preset or
- *           program load)
+ *   loading a family unit: Program, past the instruments (its range is
+ *           BRC_NUM_PROGRAMS + BRC_USER_FILES positions; no presets).
+ *           Brachetti: the presets after the twelve families
+ *           (BRC_USER_FILE_PRESETS), since a file can change the family.
+ *           The offset knobs (panel_knobs.h) let the panel show a loaded
+ *           file's values at the next draw, with no preset load.
  *
- * -DBRC_NO_USER_FILES builds them out (both slots blank, the unit's own
- * presets alone): the check tools build so, and compare the sound as before.
+ * -DBRC_NO_USER_FILES builds them out (both slots blank, Program the
+ * instruments alone, Brachetti its families alone): the check tools build so,
+ * and compare the sound as before.
  */
 
 #ifndef BRC_NO_USER_FILES
 
 #define BRC_USER_FILES 8                    /* files per unit: <unit>_1 … _8.json */
-#define BRC_USER_FILE_PRESETS BRC_USER_FILES   /* after the unit's own */
+#define BRC_USER_FILE_PRESETS BRC_USER_FILES   /* Brachetti's, after its families */
 
 /* Action's values.  Saved at the bottom: a turn down from "--" passes Save?
    first, so one click never saves. */

@@ -43,9 +43,10 @@ every helper, what it does and which units use it.
 | `models.h` | the Model knob |
 | `modal_bank.h` | the six-mode bank and the knobs that shape it |
 | `modal_synth.h` | `ModalSynth`: the engine of the eight modal units |
-| `ring_over.h` | `RingOver`: two copies of a unit's engine, so a Program change lets the ringing sound ring out; it also applies the panel's knob steps |
+| `ring_over.h` | `RingOver`: two copies of a unit's engine, so a Program change lets the ringing sound ring out; it also keeps the panel's offset knobs and applies its knob steps |
+| `panel_knobs.h` | `BRC_INSTRUMENT_KNOB`: a knob a Program change sets is an offset on the panel, its text the real value ([Offset knobs](#offset-knobs)) |
 | `knob_steps.h` | the knobs the panel steps more coarsely than the engine stores (Cutoff, NzFltFrq: 0.1 kHz) |
-| `user_files.h`, `user_files_header.h` | the player's own files: page 1's `File` and `Action`, which save every knob into a JSON file, and the presets after the unit's own that load one (the unit's `unit.cc` uses them, never the engine; [The player's files](#the-players-files)) |
+| `user_files.h`, `user_files_header.h` | the player's own files: page 1's `File` and `Action`, which save every knob into a JSON file; a family unit loads one from `Program`, past its instruments, Brachetti from its presets after the families (the unit's `unit.cc` uses them, never the engine; [The player's files](#the-players-files)) |
 | `filter.h`, `envelope.h` (and `float_math.h`, now in `../common`) | the original's support headers: fast math approximations, the TPT state-variable filter, the AR/ADSR envelope |
 
 ## Helper index
@@ -103,6 +104,7 @@ strikes, `restrike_check.py`).
 | `name_at(names, idx, fallback)` | a name from a fixed table, or the fallback; the table must be a namespace-scope `static` array (see the rules) | all twelve; library |
 | `knob_text(slot)`, `kKnobTextSize` | the buffer a knob's display string is built in, one per knob slot, private to the unit | kernel, cymbal, noise; library |
 | `format_int`, `format_percent`, `format_hz`, `format_tenths` | knob display strings ("40", "Rs40%", "1.2kHz", "16.7in") into the caller's buffer | kernel, cymbal, noise; library |
+| `format_number(buf, size, row, value)` | a number knob's value as the drumlogue shows it (its `frac`, `frac_mode` and percent `type`: "-12", "1.25", "40%"): an offset knob's text | library (`RingOver`); brachetti, offset_knobs_check |
 
 ### `common_knobs.h` — the common knobs
 
@@ -139,31 +141,43 @@ drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
   Turned down to `Saved`, it saves every knob into the file `File` shows
   (`Err 28` if the write failed: the error's number, 28 is a full disk;
   `Err clk` without a clock).
-- **The presets**: the unit's own — a family unit's instruments,
-  Brachetti's twelve families — then one per file, named as `File` shows
-  them.  Selecting an instrument plays it with its own values, as the
-  `Program` knob does; selecting a file loads it: Brachetti's family, then
-  the instrument (which puts every knob at its own values), then each knob
-  the file names.
-- **Why presets**: no unit can tell the drumlogue that its knobs changed
-  (every SDK call goes from the drumlogue to the unit), and the drumlogue
-  reads a synth unit's knobs back only after a preset or program load
-  (finding 3).  On hardware it did not read them on entering a page, nor
-  after a `Program` turn or a load from a knob (BrcBar without presets and
-  Brachetti: the sound changed, the panel kept the old numbers;
-  NeonLabirinto, an effect unit, is read on every page).  So a preset is
-  the one way to put an instrument's or a file's values on the panel.
-  The `Program` knob still changes the instrument (sequencer locks, motion),
-  but leaves the old numbers showing (a program stored then may keep them:
-  to be checked on hardware).
+- **Loading, on a family unit: `Program`.**  Past the instruments, its last
+  eight positions are the files, named as `File` shows them.  Turned onto a
+  file, it plays the file's instrument with the file's values (no preset:
+  the family units have none).  The file's values become the base of the
+  offset knobs ([below](#offset-knobs)), with the panel's offsets on top, as
+  an instrument's own values would be; the knobs a Program change leaves
+  (Pitch, Tone, Cutoff, Resnc, slot 10's Slap, Crack, ...) stay the panel's.
+  The next page drawn shows the file's values.  An empty or refused file
+  changes nothing.  A program stored on a file comes back on it (`Program`
+  is part of the program) and loads it again, with the offsets stored.
+- **Loading, on Brachetti: its presets.**  The twelve families, then one per
+  file.  Selecting a file loads its family, its instrument and every knob,
+  the offsets back to 0 (the drumlogue reads every knob back after a preset
+  load), since a file can change the family.
+- **Why not from a knob, why not presets on a family unit.**  No unit can
+  tell the drumlogue that its knobs changed (every SDK call goes from the
+  drumlogue to the unit), and the drumlogue reads a synth unit's knobs back
+  only after a preset or program load (finding 3); on hardware it did not
+  read them on entering a page, nor after a `Program` turn or a load from a
+  knob (BrcBar and Brachetti: the sound changed, the panel kept the old
+  numbers).  Instrument presets did put the values on the panel, but only
+  from the preset list, and a `Program` turn still left the numbers stale.
+  The offset knobs keep the panel's numbers right after any load or
+  `Program` turn, since what they hold — how far each knob was moved — does
+  not change; only their text, which the drumlogue asks for at every draw,
+  does.
 - **The files**: `<unit>_<n>.json` (`brckick_1.json` … `brachetti_8.json`),
   straight in `/var/lib/drumlogued/userfs/Programs`, the folder the drumlogue
   shows over USB (a subfolder is not kept in step: finding 20).  The knobs are
-  the panel's own numbers, by their names on the panel; `user_files.h` has
-  the format.  A file can be copied, kept, renamed to another number and
+  each knob's real value (an offset knob's instrument value plus its
+  offset, as its text shows it), by their names on the panel; `user_files.h`
+  has the format.  A file can be copied, kept, renamed to another number and
   edited: a knob it leaves out keeps the instrument's value, an unknown name
   is skipped, a value is clamped to its knob's range, the instrument is
-  found by name, else by `Program`'s number.  The reader refuses a file
+  found by name, else by `Program`'s number.  The files are read when the
+  unit loads and kept, so turning `Program` (or a sequencer lock on it) never
+  reads a file; a save keeps what it wrote.  The reader refuses a file
   (changing nothing) that is not JSON (`jsn`), not `brachetti-knobs`
   version 1 (`fmt`), another unit's (`unt`), names no such family (`fam`)
   or instrument (`prg`), is over 4 KB (`big`) or cannot be read (`rd`).
@@ -171,20 +185,20 @@ drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
   (finding 4).  A set within `kUserBurstUs` (5 ms) of a set of another
   knob is part of such a burst and never saves, nor does `Action` within
   `kUserQuietUs` (250 ms) of a preset load; `Action` then rests on `--`, so
-  the panel reading it back shows no save that never happened.  A file
-  preset loaded within `kUserQuietUs` after a burst is skipped.
-- **The preset index** (`unit_get_preset_index`) is the preset loaded last,
-  a file's too, until `Program` is turned (then the instrument, or
-  Brachetti's family).  The drumlogue's preset menu reads it back after
-  each step: an index that stayed on the unit's own preset sent the menu
-  straight back there, and the files could not be reached (found on
-  hardware).  An empty or refused file takes the index as well, changing
-  nothing, so the menu steps past it.  A program stored on a
-  file preset loads that file, then the program's knobs (preset first, then
-  the knobs: SDK README, *Presets*), so it comes back as stored.  On
-  Brachetti the file also gives the family: such a program comes back on
-  the family the file names when it loads, and on the family playing
-  before if the file is empty or refused by then.
+  the panel reading it back shows no save that never happened.  A family
+  unit's `Program` on a file loads it inside a burst too (that is how a
+  stored program comes back).  On Brachetti a file preset loaded within
+  `kUserQuietUs` after a burst is skipped (the program's knobs win).
+- **Brachetti's preset index** (`unit_get_preset_index`) is the preset
+  loaded last, a file's too, until `Program` is turned (then the family).
+  The drumlogue's preset list reads it back after each step: an index that
+  stayed on the unit's own preset sent the menu straight back there, and the
+  files could not be reached (found on hardware).  An empty or refused file
+  takes the index as well, changing nothing, so the menu steps past it.  A
+  program stored on a file preset loads that file, then the program's knobs
+  (preset first, then the knobs: SDK README, *Presets*), so it comes back as
+  stored, on the family the file names when it loads, and on the family
+  playing before if the file is empty or refused by then.
 - **Writing**: a temporary file, flushed, renamed over the file, the folder
   flushed (findings 18-19: any time, from the knob thread).  No heap, no
   static locals (see *Nothing shared between units* in the units'
@@ -193,17 +207,79 @@ drumlogue — Braquetti's `PLAN.md`, findings 1-4 and 18-21).
   (the 4 KB file buffer) per unit; the functions stay out of line
   (`BRC_FILE_CODE`), since the SDK's inlining flags would otherwise copy
   them into every caller.
-- **Built out** with `-DBRC_NO_USER_FILES`: both slots blank, the unit's own
-  presets alone (the instruments; Brachetti's families).  The check tools that compare sound (`run_equiv.sh`,
-  `brachetti_check.sh`, `arm_*`, `ring_budget_check.sh`, `unit_cycles.sh`)
-  build so; `user_files_check.sh` checks the files on all thirteen units,
-  and `multi_load.sh` and `arm_size.sh` build them in, as shipped.
+- **Built out** with `-DBRC_NO_USER_FILES`: both slots blank, `Program`
+  the instruments alone, Brachetti its families alone.  The check tools that
+  compare sound (`run_equiv.sh`, `brachetti_check.sh`, `arm_*`,
+  `ring_budget_check.sh`, `unit_cycles.sh`) build so, most of them with
+  absolute knobs too ([below](#offset-knobs)); `user_files_check.sh` checks
+  the files on all thirteen units, and `multi_load.sh` and `arm_size.sh`
+  build them in, as shipped.
 
 | Helper | What it does | Used by |
 |---|---|---|
-| `BRC_USER_FILE_PARAMS`, `BRC_USER_FILE_PRESETS`, `BRC_ACTION_*` | `header.c`'s two rows and the file presets' count (plain C) | every unit's `header.c` |
-| `UserFiles`, `UserFilesHost` | the knobs, the presets, the reader and the writer; the unit gives it its knob and preset calls, and whether its own presets are families | every unit's `unit.cc` |
+| `BRC_USER_FILES`, `BRC_USER_FILE_PARAMS`, `BRC_USER_FILE_PRESETS`, `BRC_ACTION_*` | `header.c`'s two rows, the files' count (a family unit's `Program` range adds it) and Brachetti's file presets (plain C) | every unit's `header.c` |
+| `UserFiles`, `UserFilesHost` | File, Action, `Program`'s files, Brachetti's file presets, the reader and the writer; the unit gives it its knob calls (`RingOver::KnobValue`, `LoadKnobs`), its instruments, and Brachetti its families | every unit's `unit.cc` |
 | `kUserBurstUs`, `kUserQuietUs` (`constants.h`) | the burst guard's times | library |
+
+### Offset knobs
+
+`panel_knobs.h` (the `header.c` side) and `ring_over.h` (the unit side).
+The drumlogue keeps its own copy of a synth unit's 24 knob numbers and reads
+it back from the unit only after a preset or program load (found on
+hardware), but it asks the unit for a strings knob's text each time it draws
+the knob.  So every knob a Program change sets is an offset on the panel,
+and shows its real value as text: after a `Program` turn, or a file loaded
+from it, the next page drawn shows the new instrument's values, with no
+refresh.
+
+- **On the panel**: a strings knob, 0 .. 2·span (span = the knob's max −
+  min), its middle (span) the instrument's own value.  Its text is the real
+  value, the instrument's own plus the offset, clamped to the knob's range
+  and shown as the knob itself was: the unit's own text for a strings knob
+  (`Model`, `Partls`, `NzFltr`), else the number as the drumlogue would show
+  it (`format_number`), on the knob's own steps.  A strings knob never has a
+  negative range: the drumlogue passes its value unsigned (−1 arrives as
+  65535).
+- **Which knobs**: exactly those a Program change sets — every named knob but
+  `Program`, `Pitch`, `Tone`, `Cutoff`, `Resnc`, `File`, `Action`, and slot
+  10 where its knob is no instrument setting (Tom's `Slap`, Snare's and
+  Cordiera's `Crack`, Cymbal's `Tang`, Kick's `VelThmp`, Kernel's
+  `VlMllRes`).  `offset_knobs_check.sh` fails a unit where the two sets
+  differ.
+- **In `header.c`**: such a knob's row is `BRC_INSTRUMENT_KNOB(min, max,
+  center, init, type, frac, frac_mode, name)`, the knob as the unit means it.
+  `header.c` makes it the panel's offset row; `header_real.c` compiles
+  `header.c` again with `BRC_REAL_KNOBS`, giving `brc_real_header`, the same
+  table with the knobs' own rows, marked `BRC_KNOB_OFFSET` (Brachetti's
+  `family_headers.c` does the same: `brc_real_<family>`).
+- **In the unit**: `SetHeader(&unit_header, &brc_real_header)`.  `RingOver`
+  keeps each offset knob's base (the instrument's value, as the engine holds
+  it right after loading the instrument, or a file's) and the panel's
+  offset, and gives the engine base + offset, clamped.  At offset 0 the
+  engine keeps the base exactly.  A Program change loads the instrument,
+  takes its values as the base and puts the offsets back on.  `KnobValue`
+  gives a knob's real value (what a file saves), `LoadKnobs` sets the bases
+  from a file.
+- **What it changes for the player**: a knob moved stays moved across
+  `Program` turns (the offset carries over, as the panel shows); at the end
+  of a knob's range, turning further shows no change, since the real value
+  is clamped; a file changed or deleted after a program was stored on it
+  changes that program's sound.
+- **Brachetti**: a slot where any family's knob is an offset is an offset
+  slot (centred translation: the middles meet, one slot step is one family
+  step, clamped to the family's range).  Its families stay presets: a family
+  switch puts the target family's offsets back to 0, as the drumlogue reads
+  the knobs back after it.
+- **Built out** with `-DBRC_ABSOLUTE_KNOBS` (with `BRC_NO_USER_FILES`): every
+  knob its own row in both tables, none marked, so the panel is absolute as
+  before.  The sound-comparing tools build so; `brachetti_check.sh` runs both
+  ways, and `offset_knobs_check.sh` compares the offset build with the
+  absolute one.
+
+| Helper | What it does | Used by |
+|---|---|---|
+| `BRC_INSTRUMENT_KNOB`, `BRC_KNOB_OFFSET`, `BRC_REAL_KNOBS`, `BRC_ABSOLUTE_KNOBS` | an offset knob's row in each build (plain C) | every unit's `header.c`, `header_real.c`; brachetti's `family_headers.c` |
+| `RingOver::SetHeader(panel, real)`, `KnobValue`, `LoadKnobs` | the offset knobs' base and offset; a knob's real value; a file's values as the base | every unit's `unit.cc`; brachetti |
 
 ### `master_stage.h` — the output side
 

@@ -35,34 +35,48 @@ cinematic sub drop, added after the split), and nothing else.  README.md lists t
   the anchors are captured through `voiced_at`), so the preset plays what
   that knob position played: 808Sub's and Kick's `Dkay` (1950 → 1800 and 1000), so `run_equiv.sh` now names those two.
 - **Knobs: common, then dedicated.** Pages 1-2 (slots 0-7) are the common
-  knobs (`../../brachetti_common/common_knobs.h`), the same on all twelve units;
-  pages 3-6 are this family's.  `brc::ModalLayout`
-  (`../../brachetti_common/modal_synth.h`) must match `header.c` slot for slot (a
-  static_assert checks the count; the order is on you), header defaults must
-  equal preset 0's row, and the knobs the host owns (the common Pitch,
-  Tone, Cutoff, Resnc, and VelThmp (the VlMllRes role)) are never
-  loaded: static_asserts in `presets.h` pin their table columns.  Partls' slot
-  is `DiveTm` and Model's is `Punch` (`role_at` returns `brc::kFamilyKnob`
-  there; `fixed_knob` gives Partls and Model each preset's shipped value,
-  `kShippedPartls` / `kShippedModel`).  A knob relabelled in `header.c` keeps
-  its role and is listed in `../../tools/brachetti_equiv/aliases.txt`, so
-  `run_equiv.sh` still compares it with the original; a knob with a new job is
-  left out of the comparison and named.
-- **The player's files.**  Slots 2-3 are `File` and `Action`, and `unit.cc`
+  knobs (`../../brachetti_common/common_knobs.h`), the same on all twelve
+  units; pages 3-6 are this family's. `brc::ModalLayout`
+  (`../../brachetti_common/modal_synth.h`) must match `header.c` slot for slot
+  (a static_assert checks the count; the order is on you), header defaults (a
+  `BRC_INSTRUMENT_KNOB` row's own `init`) must equal preset 0's row, and the
+  knobs the host owns (the common Pitch, Tone, Cutoff, Resnc, and VelThmp (the
+  VlMllRes role)) are never loaded: static_asserts in `presets.h` pin their
+  table columns. Partls' slot is `DiveTm` and Model's is `Punch` (`role_at`
+  returns `brc::kFamilyKnob` there; `fixed_knob` gives Partls and Model each
+  preset's shipped value, `kShippedPartls` / `kShippedModel`). A knob
+  relabelled in `header.c` keeps its role and is listed in
+  `../../tools/brachetti_equiv/aliases.txt`, so `run_equiv.sh` still compares
+  it with the original; a knob with a new job is left out of the comparison
+  and named.
+- **The player's files.** Slots 2-3 are `File` and `Action`, and `unit.cc`
   hands them to `brc::UserFiles` (`../../brachetti_common/user_files.h`; its
   README section *The player's files*), so the engine never sees them and
-  every preset row ships 0 there.  Save writes every named knob (the panel's
-  numbers, by name) into `<unit>_<n>.json` in the drumlogue's Programs folder;
-  a file preset sets Program, then each knob in slot order.  A knob you add is
-  saved and loaded with no change here; a knob you rename is skipped in older
-  files (its instrument's value stays).  The unit's presets are its
-  instruments, then the files (`header.c`: `BRC_NUM_PROGRAMS +
-  BRC_USER_FILE_PRESETS`, `BRC_NUM_PROGRAMS` equal to `presets.h`'s count): a
-  preset or program load is the only time the drumlogue reads the knobs back
-  (found on hardware), so it is how the panel shows an instrument's or a
-  file's values.  The preset index is the preset loaded last, until Program is
-  turned.  `user_files_check.sh` must pass; the sound tools build with
-  `-DBRC_NO_USER_FILES` (both slots blank, as before).
+  every preset row ships 0 there. Save writes every named knob's real value
+  (an offset knob's base plus its offset), by name, into `<unit>_<n>.json` in
+  the drumlogue's Programs folder.  Loading is on `Program`: past the
+  instruments (`header.c`: `BRC_NUM_PROGRAMS + BRC_USER_FILES` positions,
+  `BRC_NUM_PROGRAMS` equal to `presets.h`'s count) its last eight positions
+  are the files; turned onto a good one, it plays the file's instrument with
+  the file's values as the offset knobs' base (`RingOver::LoadKnobs`), the
+  panel's offsets on top.  A knob you add is saved and loaded with no change
+  here; a knob you rename is skipped in older files (its instrument's value
+  stays).  The unit has no presets (`num_presets` 0): the offset knobs, not a
+  preset load, keep the panel right.  `user_files_check.sh` must pass; the
+  sound tools build with `-DBRC_NO_USER_FILES` (both slots blank, `Program`
+  the instruments alone).
+- **Offset knobs** (`../../brachetti_common/panel_knobs.h`, `ring_over.h`; the
+  library README's *Offset knobs*).  Every knob a Program change sets is a
+  `BRC_INSTRUMENT_KNOB(...)` row in `header.c`, written with the knob's own
+  range: the panel gets an offset row (0 .. 2·span, its middle the
+  instrument's value, its text the real value), and `header_real.c` compiles
+  `header.c` again into `brc_real_header`, the knob's own rows, which
+  `unit.cc` hands to `RingOver::SetHeader`.  The engine sees real values only.
+  The knobs a Program change leaves (Program, Pitch, Tone, Cutoff, Resnc,
+  VelThmp, File, Action) stay plain rows; `offset_knobs_check.sh` fails a unit
+  where the two sets differ, and compares its sound with the absolute build
+  (`-DBRC_ABSOLUTE_KNOBS`, which the sound tools use).  A new knob a preset
+  loads is a `BRC_INSTRUMENT_KNOB`.
 - **Punch** is the shared transient shaper (`brc::Punch`, `voice_layers.h`):
   triggered at the end of NoteOn, applied right after `follow_and_gate`.  At 0
   it is skipped entirely, so every preset renders byte-identically; keep it
@@ -141,7 +155,7 @@ cinematic sub drop, added after the split), and nothing else.  README.md lists t
 ## Measure, do not assume
 
 - ARM sizes: `../../tools/brachetti_equiv/arm_size.sh .`
-  (shipped: .text 30484 · .rodata 1632 · .data.rel.ro 96 · .data 5904 · .bss 4872).
+  (shipped: .text 32000 · .rodata 2260 · .data.rel.ro 96 · .data 6288 · .bss 5696).
 - NEON paths on ARM (qemu): `../../tools/brachetti_equiv/arm_equiv.sh . --fuzz 20 --knob-points 1`
 - Dead knobs: build `../../tools/brachetti_equiv/equiv_driver.cpp` against this
   unit and run `dead_params.py` on it.

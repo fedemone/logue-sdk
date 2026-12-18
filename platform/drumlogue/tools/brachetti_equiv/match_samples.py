@@ -259,8 +259,8 @@ def write_presets(unit, specs, vals, trims, source):
     open(p, "w").write(text)
     h = os.path.join(d, "header.c")
     ht = open(h).read()
-    m = re.search(r'\{0, (\d+), 0, 0, k_unit_param_type_strings, 0, 0, 0, \{"Program"\}\}', ht)
-    ht = ht[:m.start(1)] + str(n0 + len(specs) - 1) + ht[m.end(1):]
+    m = re.search(r'#define BRC_NUM_PROGRAMS (\d+)', ht)   # Program's range, before the files
+    ht = ht[:m.start(1)] + str(n0 + len(specs)) + ht[m.end(1):]
     open(h, "w").write(ht)
     print("wrote %d presets (%d..%d) into %s" % (len(specs), n0, n0 + len(specs) - 1, d), file=sys.stderr)
 

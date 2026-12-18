@@ -418,7 +418,10 @@ every Program of every family): 1,196,872 (fewer since Brachetti's number slots 
 With the player's files built in (as shipped: `File`'s and `Action`'s
 texts, Brachetti walked through its eight file presets too, and every
 preset's name; a family unit's presets are its instruments, which the
-Program walk already plays, so it is walked once): 1,932,865.
+Program walk already plays, so it is walked once): 1,932,865.  With the
+offset knobs (no presets on the family units, and the text of every
+position of every offset knob, which now comes from the unit):
+7,486,587.
 
 ### The player's files
 
@@ -426,22 +429,58 @@ Program walk already plays, so it is walked once): 1,932,865.
 units as a host shared library whose files go to an empty folder of its own
 (`-DBRC_USER_DIR`), and drives it through its SDK callbacks
 ([`user_files_check.cpp`](user_files_check.cpp)): `File` and `Action`
-(names, texts, ranges); the presets — a family unit's instruments, each
-playing exactly as the `Program` knob does, Brachetti's twelve families —
-then one per file; a save, then the file's preset loaded from another
-state, gives every knob back; a program load's burst of sets never saves
-and leaves `Action` resting, nor does `Action` save just after a preset
-load, and a file preset right after a burst is skipped; the reader's
-refusals, each with its reason and changing nothing, and its leniency (a
-name in another case, an unknown knob, a value out of range, the
-instrument by number, a copy under another number); Brachetti's file loads
-its family; the preset index follows the preset loaded last, and the
-`Program` knob after it.  Then every file a save wrote must read as JSON, and
-no temporary file may be left.
+(names, texts, ranges).  A family unit: no presets; `Program` runs past the
+instruments onto the eight files, with their labels; a save, then `Program`
+turned onto the file from another state, plays and shows every knob's saved
+value (its real value: an offset knob's text, the offset rows checked
+against `brc_real_header`); an offset set before the load stays on top of
+the file's value, and carries across a `Program` turn; a program load's
+burst that sets `Program` onto a file loads it.  Brachetti: its twelve
+families, then one preset per file; a file preset loads its family and
+every knob, the offsets back to the middle.  Both: a burst of sets never
+saves and leaves `Action` resting, nor does `Action` save just after a
+preset load, and (Brachetti) a file preset right after a burst is skipped;
+the reader's refusals, each with its reason and changing nothing, and its
+leniency (a name in another case, an unknown knob, a value out of range,
+the instrument by number, a copy under another number); Brachetti's preset
+index follows the preset loaded last, and the `Program` knob after it.  Then
+every file a save wrote must read as JSON, and no temporary file may be
+left.
 
 ```
 ./user_files_check.sh    # ~5 s a unit (the guard's waits); exit 0 = all thirteen pass
 ```
+
+### The offset knobs
+
+[`offset_knobs_check.sh`](offset_knobs_check.sh) builds each of the twelve
+family units twice, as it ships (every knob a Program change sets an offset
+on the panel: [`panel_knobs.h`](../../brachetti_common/panel_knobs.h)) and
+with `-DBRC_ABSOLUTE_KNOBS` (every knob its own row, as before the offsets),
+and runs [`offset_knobs_check.cpp`](offset_knobs_check.cpp) on the pair: the
+offset knobs must be exactly the knobs a Program change sets (on a separate
+instance: a knob whose value after a Program change does not depend on what
+it was); after each `Program`, every offset knob reads back its middle and
+every knob shows the absolute panel's text; every offset position shows the
+text the absolute knob shows at the instrument's value plus that offset,
+clamped; struck at the shipped settings, at each knob's two ends and at a
+random offset, both builds render the same samples; an offset carried
+across a Program change, quiet or while the old instrument rings, plays as
+the absolute knob set to the new instrument's value plus the offset.  With
+`OFFSET_BASE=<drumlogue dir>` it also builds each unit from a checkout from
+before the offsets, which the absolute build must match bit for bit.
+
+```
+./offset_knobs_check.sh                         # exit 0 = all twelve IDENTICAL
+OFFSET_BASE=<worktree>/platform/drumlogue ./offset_knobs_check.sh
+```
+
+The sound tools (`run_equiv.sh`, `equiv_driver.cpp`, `arm_*`,
+`ring_budget_check.sh`) build with `-DBRC_ABSOLUTE_KNOBS` (and
+`-DBRC_NO_USER_FILES`), so they set every knob to its own value, as before
+(`unit_cycles.sh` builds the panel as shipped: it only changes instruments); `knob_liveness.py` reads `BRC_INSTRUMENT_KNOB` rows as the knob's own
+row, and `match_samples.py` writes a family's instrument count into
+`header.c`'s `BRC_NUM_PROGRAMS`.
 
 ### Brachetti: all twelve in one unit
 
@@ -458,7 +497,10 @@ bit for bit as on the family unit — at the shipped settings and with every
 dedicated knob at its ends, centre and two random points.  It also checks
 the header defaults, that every slot is wide enough for its knobs and loses
 none of their values, that every family knob is placed once, Program's
-clamping and that the common knobs survive a family switch.
+clamping and that the common knobs survive a family switch.  Both scripts
+run it twice: with the absolute knobs (`-DBRC_ABSOLUTE_KNOBS`) and with the
+offset knobs as shipped, where every offset slot must also fit its family
+knobs around the middle; `BRACHETTI_KNOBS=offset` (or `=absolute`) runs one.
 
 ```
 ./brachetti_check.sh         # host, bit-exact

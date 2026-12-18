@@ -9,14 +9,14 @@
 //
 //     multi_load <unit.so> [<unit.so> ...]
 //
-// A unit with presets (Brachetti: one per family) is walked preset by
-// preset, every Program in each.
+// A unit with presets (Brachetti: one per family, then the files) is walked
+// preset by preset, every Program in each; a family unit, which has none,
+// once (its Program: the instruments, then the files).
 #include <dlfcn.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "unit.h"
-#include "../../brachetti_common/user_files_header.h"
 
 typedef int8_t (*init_fn)(const unit_runtime_desc_t*);
 typedef const char* (*str_fn)(uint8_t, int32_t);
@@ -56,16 +56,14 @@ int main(int argc, char** argv) {
         name_fn pname = (name_fn)dlsym(h[u], "unit_get_preset_name");
         // Every preset's name; then every preset (Brachetti's families, and
         // the files) with every Program in each, so preset-dependent strings
-        // (Partls' mode count) are covered too.  A family unit's own presets
-        // are its instruments, which the Program walk already plays: it is
-        // walked once.
+        // (Partls' mode count) are covered too.  A family unit has no
+        // presets: it is walked once.
         const int programs = hdr->params[0].max - hdr->params[0].min + 1;
-        const bool instruments = (int)hdr->num_presets == programs + BRC_USER_FILE_PRESETS;
         for (int up = 0; up < (int)hdr->num_presets; ++up)
             printf("%s|unit preset %d|%s\n", hdr->name, up, pname((uint8_t)up));
-        const int unit_presets = (hdr->num_presets && !instruments) ? (int)hdr->num_presets : 1;
+        const int unit_presets = hdr->num_presets ? (int)hdr->num_presets : 1;
         for (int up = 0; up < unit_presets; ++up) {
-            if (hdr->num_presets && !instruments) load((uint8_t)up);
+            if (hdr->num_presets) load((uint8_t)up);
             for (int p = 0; p < programs; ++p) {
                 set(0, hdr->params[0].min + p);
                 for (uint32_t i = 0; i < hdr->num_params; ++i) {

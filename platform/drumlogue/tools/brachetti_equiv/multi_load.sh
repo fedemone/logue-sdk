@@ -40,7 +40,7 @@ for unit in "$@"; do
     dir="$(cd "$unit" && pwd)"
     name="$(basename "$dir")"
     cobjs=()
-    for c in "$dir"/*.c; do   # header.c, and Brachetti's family_headers.c
+    for c in "$dir"/*.c; do   # header.c, header_real.c, Brachetti's family_headers.c
         gcc -c -fPIC -O1 -w -I"$dir" -I"$drum/common" "$c" -o "$work/$name.$(basename "$c" .c).o"
         cobjs+=("$work/$name.$(basename "$c" .c).o")
     done

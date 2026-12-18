@@ -8,9 +8,11 @@
 //  * HostKnob       the knobs the host owns: is_host_knob, seed_host_knobs
 //  * SequencerNote  the note the sequencer plays: preset root + Pitch knob
 //  * name_at, knob_text, format_*  the strings the drumlogue shows for a knob
+//    (format_number: a number knob as the drumlogue itself shows it)
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include "unit.h"
 #include "dsp_math.h"
 
 namespace brc {
@@ -203,6 +205,28 @@ inline const char* format_percent(char* buf, size_t size, int value, const char*
 // "16.7in": a non-negative value stored in tenths, with its unit.
 inline const char* format_tenths(char* buf, size_t size, int32_t tenths, const char* unit) {
     snprintf(buf, size, "%d.%d%s", (int)(tenths / 10), (int)(tenths % 10), unit);
+    return buf;
+}
+
+// A number knob as the drumlogue itself shows it, for a knob the unit has to
+// show as text (an offset knob's real value, ring_over.h; Brachetti's mixed
+// slots): `frac` fractional bits (fixed mode: v / 2^frac, with `frac`
+// decimals) or decimals (decimal mode: v / 10^frac), and a % for a percent
+// knob.
+inline const char* format_number(char* buf, size_t size, const unit_param_t& p, int32_t v) {
+    int32_t scaled = v;
+    const int32_t digits = p.frac;
+    if (p.frac_mode == k_unit_param_frac_mode_fixed && p.frac > 0) {
+        // v / 2^frac has exactly `frac` decimals: v · 5^frac / 10^frac.
+        for (int i = 0; i < p.frac; ++i) scaled *= 5;
+    }
+    int32_t pow10 = 1;
+    for (int i = 0; i < digits; ++i) pow10 *= 10;
+    const char* sign = (scaled < 0) ? "-" : "";
+    const int32_t mag = (scaled < 0) ? -scaled : scaled;
+    const char* pct = (p.type == k_unit_param_type_percent) ? "%" : "";
+    if (digits > 0) snprintf(buf, size, "%s%d.%0*d%s", sign, (int)(mag / pow10), (int)digits, (int)(mag % pow10), pct);
+    else            snprintf(buf, size, "%s%d%s", sign, (int)mag, pct);
     return buf;
 }
 
