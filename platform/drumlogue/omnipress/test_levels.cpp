@@ -974,7 +974,7 @@ static bool nonfinite(float x) {         /* bit test: robust under -ffast-math *
 enum Spoil { SPOIL_NONE, SPOIL_INPUT, SPOIL_ENVELOPE, SPOIL_DISTRESSOR_ENV,
              SPOIL_TUBE_DC, SPOIL_CROSSOVER, SPOIL_SLAM_DC, SPOIL_DRIVE_DC,
              SPOIL_DRIVE_LEVEL, SPOIL_TUBE_LEVEL, SPOIL_MB_FOLD_ENV, SPOIL_MB_TUBE_BIAS,
-             SPOIL_MB_EXCITE_HPF };
+             SPOIL_MB_EXCITE_HPF, SPOIL_XFMR_FLUX };
 
 struct RecoverResult { double rms_db; long bad; uint32_t trips; };
 
@@ -995,7 +995,7 @@ static RecoverResult runSpoiled(const Params& p, Spoil spoil, float value) {
         }
         if (n0 <= spoil_at && spoil_at < n) {
             switch (spoil) {
-                case SPOIL_ENVELOPE:       g_fx.envelope_.env_state = value; break;
+                case SPOIL_ENVELOPE:       g_fx.omni_det_.level_db = value; break;
                 case SPOIL_DISTRESSOR_ENV: g_fx.distressor_.distressor_env.env_state = value; break;
                 case SPOIL_TUBE_DC:        g_fx.overlord_.dc_l.y_prev = value; break;
                 case SPOIL_CROSSOVER:      g_fx.multiband_.split_lo.s1.z1[0] = value; break;
@@ -1006,6 +1006,7 @@ static RecoverResult runSpoiled(const Params& p, Spoil spoil, float value) {
                 case SPOIL_MB_FOLD_ENV:    g_fx.multiband_.fold_env[0] = value; break;
                 case SPOIL_MB_TUBE_BIAS:   g_fx.multiband_.tube_bias[0] = value; break;
                 case SPOIL_MB_EXCITE_HPF:  g_fx.multiband_.exc_hpf_s.z1[0] = value; break;
+                case SPOIL_XFMR_FLUX:      g_fx.overlord_.xf_flux = vdup_n_f32(value); break;
                 default: break;
             }
         }
@@ -1073,6 +1074,7 @@ static void section_recover() {
         { "dstr env",   4, SPOIL_DISTRESSOR_ENV },  /* likewise */
         { "tube DC",    1, SPOIL_TUBE_DC },
         { "tube lvl",   1, SPOIL_TUBE_LEVEL },
+        { "xfmr flux",  1, SPOIL_XFMR_FLUX },       /* Standard's transformer */
         { "slam DC",    2, SPOIL_SLAM_DC },         /* the tube path's */
         { "drive DC",   4, SPOIL_DRIVE_DC },        /* the shapers' */
         { "drive lvl",  4, SPOIL_DRIVE_LEVEL },

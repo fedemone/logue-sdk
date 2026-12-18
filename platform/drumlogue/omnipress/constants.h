@@ -41,7 +41,7 @@ constexpr int THRESH_DEFAULT = -100;   // -10.0 dB
 
 constexpr int RATIO_MIN = 10;          // 1.0:1
 constexpr int RATIO_MAX = 200;         // 20.0:1
-constexpr int SLOPE_DEFAULT = 40;      // 4.0:1
+constexpr int SLOPE_DEFAULT = 40;      // 1.25:1 (k = 0.2)
 
 constexpr int ATTACK_MIN = 1;           // 0.1 ms
 constexpr int ATTACK_MAX = 1000;        // 100.0 ms
@@ -193,16 +193,72 @@ constexpr float ENV_ATTACK_DEFAULT_MS = 10.0f;
 constexpr float ENV_RELEASE_DEFAULT_MS = 100.0f;
 constexpr float ENV_HOLD_MS = 10.0f;                // Peak hold time
 constexpr float ENV_RMS_WINDOW_MS = 50.0f;          // RMS window size
+constexpr float ENV_BLEND_PEAK = 0.7f;              // Blend detection: peak and RMS
+constexpr float ENV_BLEND_RMS  = 0.3f;              // ...in the SSL proportion
 
-// Level-detector ballistics for Standard and Distressor.  The detector only
-// finds the level -- near-instant attack, then the 10 ms hold and a 10 ms
-// release -- and ATTACK/RELEASE are applied once, by the gain smoother behind
-// it, which is how Multiband has always worked.  Both stages used to claim the
+// Level-detector ballistics for the Distressor (Standard and Multiband feed
+// the 2830's detector from an instantaneous level instead: envelope_level()
+// and omni_detect()).  The detector only finds the level -- near-instant
+// attack, then the 10 ms hold and a 10 ms release -- and ATTACK/RELEASE are
+// applied once, by the gain smoother behind it.  Both stages used to claim the
 // user's times: the detector honoured them and the smoother, built from
 // fasterexpf (which cannot return more than 0.9713) and in Standard written
 // as y += c*(x - y) instead of y = x + c*(y - x), quietly did nothing.
 constexpr float DETECTOR_ATTACK_MS  = 0.05f;
 constexpr float DETECTOR_RELEASE_MS = ENV_HOLD_MS;
+
+// ============================================================================
+// The Omnipressor's detector (Eventide 2830 manual, "Theory of Operation")
+// ============================================================================
+// Standard and every Multiband band.  The 2830 takes the log of the
+// instantaneous signal first (a chain of limiting amplifiers into a log IC,
+// full-wave rectified: 1 V per decade) and only then applies its ballistics,
+// to that dB signal: a peak detector charges a capacitor through the ATTACK
+// resistor while the level is above it, and a release circuit discharges it
+// at a set *rate*.  The manual defines both times on a 10 dB step: "the time
+// required for the Omnipressor to change gain by 10 dB in response to an
+// input step change of 10 dB in infinite compression mode".  So:
+//   attack  - an RC on the dB level that covers 90% of such a step (10 dB to
+//             within 1 dB) in ATTACK ms.  An RC alone would need
+//             tau = ATTACK / ln 10, but the detector charges only while the
+//             waveform is above it, near its crests, which halves the rate:
+//             with tau = ATTACK / (2 ln 10) a 1 kHz sine stepping 10 dB at
+//             infinite compression settles to 90% in ATTACK from 0.1 to
+//             50 ms (1, 6, 17, 47 ms for 1, 5, 15, 50; 81 for 100);
+//   release - a constant slope of 10 dB per RELEASE ms: a 3 dB dip recovers
+//             three times sooner than a 9 dB one.
+// The ATTEN and GAIN LIMIT clamp the control voltage after the detector, as
+// the 2830's limit controls clamp the function amplifier's swing.
+constexpr float OMNI_STEP_DB         = 10.0f;    // the manual's step, dB
+constexpr float OMNI_ATTACK_SETTLE   = 4.605170186f;   // 2 ln 10 (see above)
+constexpr float OMNI_DET_FLOOR_DB    = -72.0f;   // the log detector's range below full scale
+constexpr float OMNI_DET_FLOOR_LIN   = 2.511886e-4f;   // 10^(OMNI_DET_FLOOR_DB / 20)
+constexpr float DB_PER_LOG2          = 6.0206f;  // 20 log10(2)
+
+// The FUNCTION knob.  On the 2830 it runs from a 10:1 expander (a gate, "an
+// expansion range of 10 to 1") through 1:1 and infinite compression into
+// dynamic reversal, and full right "results in full output attenuation above
+// a certain threshold".  SLOPE keeps its three regions -- expansion up to a
+// third of the way, compression to two thirds, reversal beyond -- and the
+// compression third is unchanged (k rises linearly from 0 to 1, so 2:1 sits at
+// 50, 4:1 near 58, infinity at 67).  The two outer thirds now reach the
+// 2830's ends, on a square law so the settings next to 1:1 and next to
+// infinity stay fine-grained: full left k = -9 (10:1 expansion), full right
+// k = 4, where 10 dB over the threshold comes out 30 dB under it -- the end
+// of the manual's own table of function-amplifier gains.  They used to stop at
+// 1:4 expansion and k = 2.  k is the function amplifier's gain; the gain
+// curve's slope is -k.
+constexpr float OMNI_FUNCTION_UNITY    = 0.333f;   // SLOPE / 100 at 1:1
+constexpr float OMNI_FUNCTION_INFINITY = 0.666f;   // SLOPE / 100 at infinite compression
+constexpr float OMNI_FUNCTION_THIRD    = 3.0f;     // 1 / the width of a region, as the old law had it
+constexpr float OMNI_EXPAND_K_MAX      = 9.0f;     // full left: 10:1 expansion
+constexpr float OMNI_REVERSE_K_MAX     = 4.0f;     // full right: 10 dB over -> 30 dB under
+
+// Changes to the curve -- SLOPE, THRESH, the limits -- glide instead of
+// stepping: the 2830's ballistics sit before the function control, so a knob
+// turn reaches the gain at once, and a SLOPE step near the reversal end moves
+// a loud passage by several dB.
+constexpr float CURVE_GLIDE_MS       = 20.0f;
 
 // ============================================================================
 // Gain Computer Constants
@@ -354,6 +410,42 @@ constexpr float TUBE_GRID_BIAS   = 1.7f;     // ...and how far grid current shif
 constexpr float TUBE_DC_POLE     = 0.996f;   // DC blocker behind the tube
 
 // ----------------------------------------------------------------------------
+// Standard's input transformer, ahead of the tube (operation_overlord.h)
+// ----------------------------------------------------------------------------
+// A transformer's core carries the integral of the voltage across it, so the
+// flux a tone needs grows as its frequency falls: a kick's 45 Hz needs 20
+// times the flux of a 900 Hz snare tone at the same level.  When the flux
+// nears saturation the magnetising current climbs steeply, the source
+// resistance drops that current, and the voltage sags at the flux peaks:
+// odd harmonics, rising 18 dB per octave down and 12 dB per 6 dB of level.
+// Hats and snare tops never get near it.  DRIVE moves the saturation point
+// up, geometrically: XFMR_FSAT is the frequency at which a full-scale sine
+// just reaches the knee (flux 1 / (2 pi f)).  On a kick whose 48 Hz sub
+// reaches the drive at -11 dBFS (the bench loop under the default
+// compression), the 3rd harmonic comes out 31 dB under the fundamental at
+// DRIVE 25, 21 dB at 50 and 9 dB at 100, where the sub itself is 6 dB down:
+// the core's own compression.  A 200 Hz snare body at -10 dBFS gets -66, -54
+// and -30 dB; 1 kHz is untouched at any setting (-64 dB at DRIVE 100, -6 dBFS).
+//   v = x - c flux - (K3 u^3 + K5 u^5),  u = flux / flux_sat
+//   flux += v / fs
+// c sets the core's linear low cut (XFMR_LOW_CUT_HZ, far under the audio).
+// The step is explicit, which is stable while dt times the steepest slope of
+// the curve, at the clamp and the top of DRIVE, stays under 2, and rings
+// (alternates sign) above 1: XFMR_U_MAX keeps it at 0.68 (asserted below).
+constexpr float XFMR_FSAT_MIN_HZ = 50.0f;    // DRIVE 0+: the knee a full-scale 50 Hz sine reaches
+constexpr float XFMR_FSAT_MAX_HZ = 320.0f;   // DRIVE 100
+constexpr float XFMR_LOW_CUT_HZ  = 5.0f;     // the core's linear corner
+constexpr float XFMR_K3          = 0.3f;     // the knee: magnetising current, cubic...
+constexpr float XFMR_K5          = 0.02f;    // ...and the core's hard top
+constexpr float XFMR_U_MAX       = 3.0f;     // flux clamp, in knees: keeps the explicit update stable
+static_assert(2.0f * 3.14159265f *
+              (XFMR_LOW_CUT_HZ + XFMR_FSAT_MAX_HZ *
+               (3.0f * XFMR_K3 * XFMR_U_MAX * XFMR_U_MAX +
+                5.0f * XFMR_K5 * XFMR_U_MAX * XFMR_U_MAX * XFMR_U_MAX * XFMR_U_MAX))
+              * INV_SAMPLE_RATE < 1.0f,
+              "the transformer's explicit step would ring at the top of DRIVE");
+
+// ----------------------------------------------------------------------------
 // Multiband's DRIVE: a different shaper in each band (multiband.h)
 // ----------------------------------------------------------------------------
 // Standard's DRIVE is one broadband tube, and Multiband used to run that same
@@ -415,6 +507,21 @@ constexpr float MB_EXCITE_HPF_RATIO  = 0.5f;
 // The mid band's triode voicing (stage 2's positive and negative shape).
 constexpr float MB_TUBE_SHAPE_POS   = 5.5f;
 constexpr float MB_TUBE_SHAPE_NEG   = 1.8f;
+
+// ----------------------------------------------------------------------------
+// The Overlord tone stack: BASS, TREBLE and PRESENCE (filters.h, tone_stack_t)
+// ----------------------------------------------------------------------------
+constexpr float TONE_BASS_HZ      = 100.0f;    // low shelf
+constexpr float TONE_TREBLE_HZ    = 10000.0f;  // high shelf
+// The presence shelf must sit at one frequency for both entry points.  The
+// EQ-only path used 5 kHz and the drive path 5.5 kHz while sharing one biquad
+// state, so every crossing between them (DRIVE stepping off or onto zero, or a
+// COMP MODE change) recomputed the coefficients under a live delay line and
+// landed as a click.
+constexpr float TONE_PRESENCE_HZ  = 5000.0f;   // high shelf
+constexpr float TONE_RANGE_DB     = 12.0f;     // each knob: -12 dB at 0, flat at 50, +12 dB at 100
+constexpr int   TONE_KNOB_FLAT    = 50;
+constexpr float TONE_FLAT_DB      = 0.01f;     // closer to flat than this: bypassed
 
 // ============================================================================
 // NEON Vector Constants
