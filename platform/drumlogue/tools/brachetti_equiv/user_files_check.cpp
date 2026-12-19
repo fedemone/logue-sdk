@@ -1,22 +1,17 @@
 // user_files_check — the player's files on a built Brachetti unit
 // (brachetti_common/user_files.h), driven through its SDK callbacks as the
 // drumlogue drives them.  user_files_check.sh builds each unit with
-// BRC_USER_DIR set to an empty folder and runs this on it:
+// BRC_USER_DIR set to an empty folder, and with -DBRC_SHOW_REAL_VALUES (an
+// offset knob's text is its real value's, not its move), and runs this on it:
 //
-//   user_files_check <unit.so> <folder> [<absolute.so>]
-//
-// absolute.so (a family unit only): the same unit built with
-// -DBRC_ABSOLUTE_KNOBS, whose texts are the real values' own: a moved offset
-// knob shows its move too (offset_text.h), so what a save holds is compared
-// with the absolute build's text of the real value.
+//   user_files_check <unit.so> <folder>
 //
 // It checks: the File and Action knobs (names, texts, ranges); where the
 // files are loaded — a family unit has no presets and its Program runs on
 // past the instruments, one position per file named as File names it;
 // Brachetti's presets are its families, then one per file; a save, then a
 // load from another state, gives every knob's real value back (the texts:
-// an offset knob's text at offset 0 is its real value, panel_knobs.h; moved,
-// the value then the move) — on a family unit
+// in this build an offset knob's text is its real value) — on a family unit
 // as the offset knobs' base, under the panel's offsets, the other knobs the
 // panel's; on Brachetti every knob, the offsets back to 0; the burst guard (a
 // program load's sets never save and leave Action resting; a program stored
@@ -35,7 +30,6 @@
 #include <vector>
 #include "../../common/runtime.h"
 #include "../../brachetti_common/panel_knobs.h"
-#include "../../brachetti_common/knobs.h"   // format_number
 
 typedef int8_t (*init_fn)(const unit_runtime_desc_t*);
 typedef void (*set_fn)(uint8_t, int32_t);
@@ -132,30 +126,8 @@ static std::string label(int file, const char* name) {
     return t;
 }
 
-// A moved offset knob's text (offset_text.h) is its value, then the move;
-// or, where both do not fit, a shorter form.  Whether `moved` is such a text
-// of the value whose own text is `value`: the value (or its number without
-// the unit, or a name cut short) before the move, or a move alone.
-static bool moved_text_of(const std::string& moved, const std::string& value) {
-    if (moved == value) return true;
-    if (moved.empty()) return false;
-    if (moved.front() == '(') return true;                                    // the move alone
-    const size_t m = moved.find_last_of("+-");
-    if (m == std::string::npos) return false;
-    if (m == 0) return true;                                                   // the move with its unit
-    std::string before = moved.substr(0, m);
-    if (!before.empty() && before.back() == ' ') before.pop_back();           // "--- +25"
-    return !before.empty() && value.compare(0, before.size(), before) == 0;
-}
-
-// The value a moved offset knob shows before its move ("100+96" -> "100").
-static std::string value_part(const std::string& moved) {
-    const size_t m = moved.find_last_of("+-");
-    return (m == std::string::npos || m == 0) ? moved : moved.substr(0, m);
-}
-
 int main(int argc, char** argv) {
-    if (argc < 3) { fprintf(stderr, "usage: user_files_check <unit.so> <folder> [<absolute.so>]\n"); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: user_files_check <unit.so> <folder>\n"); return 2; }
     void* h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!h) { fprintf(stderr, "%s\n", dlerror()); return 2; }
     Unit u;
@@ -176,34 +148,6 @@ int main(int argc, char** argv) {
     u.programs = u.all ? u.hdr->params[0].max + 1 : u.hdr->params[0].max + 1 - kFiles;
     const bool all = u.all;
     u.start();
-    // The absolute build (a family unit): the real values' own texts.
-    Unit ref = u;
-    bool have_ref = false;
-    if (!all && argc > 3) {
-        void* hr = dlopen(argv[3], RTLD_NOW | RTLD_LOCAL);
-        if (!hr) { fprintf(stderr, "%s\n", dlerror()); return 2; }
-        ref.hdr = (const unit_header_t*)dlsym(hr, "unit_header");
-        ref.real = nullptr;
-        ref.init = (init_fn)dlsym(hr, "unit_init");
-        ref.set = (set_fn)dlsym(hr, "unit_set_param_value");
-        ref.get = (get_fn)dlsym(hr, "unit_get_param_value");
-        ref.str = (str_fn)dlsym(hr, "unit_get_param_str_value");
-        ref.start();
-        have_ref = true;
-    }
-    CHECK(all || have_ref, "no absolute build given");
-    // Offset knob id's own text at the real value instrument `prog` gives it
-    // moved by k (clamped), from the absolute build.
-    auto real_text = [&](int id, int prog, int32_t k) -> std::string {
-        if (!have_ref) return "";
-        ref.set(0, prog);
-        const unit_param_t& r = ref.hdr->params[id];
-        const int32_t h = brc::knob::clamp_int(ref.get((uint8_t)id) + k, r.min, r.max);
-        char buf[brc::kKnobTextSize];
-        if (r.type != k_unit_param_type_strings) return brc::format_number(buf, sizeof(buf), r, h);
-        const char* t = ref.str((uint8_t)id, h);
-        return t ? t : "(null)";
-    };
 
     // ── The knobs, and where the files load ─────────────────────────────────
     CHECK(!strcmp(u.hdr->params[kFileSlot].name, "File") && !strcmp(u.hdr->params[kActionSlot].name, "Action"),
@@ -255,15 +199,6 @@ int main(int argc, char** argv) {
         }
     u.set(1, 2);                                   // Pitch
     const std::vector<std::string> want = u.texts();
-    // What a load gives each offset knob: its real value here (the text at
-    // offset 0 on a base of that value), which `want` shows before its move.
-    std::vector<std::string> want_real = want;
-    for (uint32_t id = 1; id < u.hdr->num_params; ++id)
-        if (u.offset((int)id)) {
-            want_real[id] = real_text((int)id, prog, u.get((uint8_t)id) - u.middle((int)id));
-            CHECK(moved_text_of(want[id], want_real[id]), "moved %s shows '%s', not its value '%s' and the move",
-                  u.hdr->params[id].name, want[id].c_str(), want_real[id].c_str());
-        }
     const std::string pname = u.str(0, prog);
     u.save(2);
     CHECK(u.exists(2), "Save wrote no %s", u.path(2).c_str());
@@ -278,19 +213,8 @@ int main(int argc, char** argv) {
                 CHECK(got[id] == ref[id], "%s: %s shows '%s', not '%s'", how, u.hdr->params[id].name, got[id].c_str(), ref[id].c_str());
     };
     if (all) {
-        // The file's preset at once: every offset back to 0, so each slot
-        // shows its real value, the one its moved text showed before the
-        // move (Brachetti has no real table to build it from).
-        usleep(kQuiet);
-        u.load_file(2);
-        want_real = u.texts();
-        for (uint32_t id = 1; id < u.hdr->num_params; ++id)
-            if (u.saved_knob((int)id))
-                CHECK(moved_text_of(want[id], want_real[id]), "moved %s showed '%s', its file preset '%s'",
-                      u.hdr->params[id].name, want[id].c_str(), want_real[id].c_str());
         // Elsewhere (another family, every knob moved), then the file's preset:
         // every knob as saved, each offset at 0 (the drumlogue reads it back).
-        usleep(kQuiet);
         u.load(0);
         usleep(kQuiet);
         for (uint32_t id = 4; id < u.hdr->num_params; ++id)
@@ -299,7 +223,7 @@ int main(int argc, char** argv) {
         usleep(kQuiet);                            // those sets came as fast as a burst
         u.set(kFileSlot, 0);
         u.load_file(2);
-        same(u.texts(), want_real, "file preset");
+        same(u.texts(), want, "file preset");
         CHECK(fam_p1 == u.str(0, 1), "the file did not load its family");
         CHECK(u.get(1) == 2, "the file preset left Pitch at %d", u.get(1));
         for (int id : {kGainSlot, kGainSlot + 1})    // Gain, MlltRes: offsets in every family
@@ -326,7 +250,7 @@ int main(int argc, char** argv) {
         const std::vector<int32_t> numbers = u.knobs();
         u.load_file(2);
         std::vector<std::string> ref = panel;
-        for (uint32_t id = 1; id < u.hdr->num_params; ++id) if (u.offset((int)id)) ref[id] = want_real[id];
+        for (uint32_t id = 1; id < u.hdr->num_params; ++id) if (u.offset((int)id)) ref[id] = want[id];
         same(u.texts(), ref, "Program on file 3");
         const std::vector<int32_t> after = u.knobs();
         for (uint32_t id = 1; id < u.hdr->num_params; ++id)
@@ -393,7 +317,7 @@ int main(int argc, char** argv) {
         u.set(0, u.programs + 2); u.set(1, -5); u.set(kFileSlot, 0); u.set(kActionSlot, kRest);
         for (uint32_t id = 4; id < u.hdr->num_params; ++id) u.set((uint8_t)id, u.hdr->params[id].init);
         std::vector<std::string> ref = panel;
-        for (uint32_t id = 1; id < u.hdr->num_params; ++id) if (u.offset((int)id)) ref[id] = want_real[id];
+        for (uint32_t id = 1; id < u.hdr->num_params; ++id) if (u.offset((int)id)) ref[id] = want[id];
         same(u.texts(), ref, "a program stored on file 3");
         CHECK(u.get(0) == u.programs + 2, "a program stored on file 3: Program reads %d", u.get(0));
         usleep(kQuiet);
@@ -440,9 +364,9 @@ int main(int argc, char** argv) {
     u.load_file(7);
     const std::string n8 = label(7, u.str(0, 1));
     CHECK(n8 == u.str(kFileSlot, 7), "file 8 reads '%s', not '%s'", u.str(kFileSlot, 7), n8.c_str());
-    // Gain 99999: its top, whatever the instrument (an offset's value at the
-    // panel's top is the knob's top too; its text there shows the move too).
-    const std::string gain_top = value_part(u.str(kGainSlot, u.hdr->params[kGainSlot].max));
+    // Gain 99999: its top, whatever the instrument (an offset's text at the
+    // panel's top is the knob's top too).
+    const std::string gain_top = u.str(kGainSlot, u.hdr->params[kGainSlot].max);
     CHECK(u.text(kGainSlot) == gain_top, "file 8: Gain shows '%s', not its top '%s'", u.text(kGainSlot).c_str(), gain_top.c_str());
     if (all) {
         CHECK(u.index() == u.bases + 7, "file 8: preset index %d", u.index());

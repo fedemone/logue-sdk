@@ -33,10 +33,10 @@ README.md has the presets, the knob tables and the verification.
   offset knobs; `BRACHETTI_KNOBS=offset` runs one): every family, every
   instrument, every knob position it tries renders bit for bit as on the
   family unit, and every knob reads back as the family's own value with its
-  display text; a moved offset slot's text is the real value, then the
-  slot's own move (`../brachetti_common/offset_text.h`, through each
-  family's `RingOver::OffsetText`), checked against the family unit's
-  absolute build, past a narrower family knob's span too.
+  display text; an offset slot's text is the slot's own move, in clicks
+  (`../brachetti_common/offset_text.h`, through each family's
+  `RingOver::OffsetText`), in brackets from where the family unit's
+  absolute build stops, past a narrower family knob's span too.
   `arm_brachetti_check.sh` runs it on the ARM build (NEON paths, -90 dB per
   render; the Gong at Tang +100 and Lippa's SnrHvy at Mterl −10 are the
   known `-ffast-math` exceptions, bit-identical without it, see README.md); `multi_load.sh` checks it loaded next to the family units;

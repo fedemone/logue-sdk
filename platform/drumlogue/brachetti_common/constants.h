@@ -12,7 +12,7 @@
 // kLn0001, kSilence, kInvDbPerDoubling, kSqrt3, kLn2, kInv6, kHitPos*, kContact*,
 // kPunchHoldMs, kPunchBodyMs, kHumanTouchSeed, kInvHalfU24, kTouch*, kPlayAsBefore, kHumanTouchOn,
 // kRollGlue*, kRollTouch*, kRollHand*, kRollLag*, kStrikeKeep, kAccent*, kClip*,
-// kUserBurstUs, kUserQuietUs, kKnobTextFit, kKnobNameKeep.
+// kUserBurstUs, kUserQuietUs, kKnobTextFit.
 #include <cstddef>
 #include <cstdint>
 
@@ -150,11 +150,12 @@ constexpr uint64_t kUserBurstUs = 5000;     // µs
 constexpr uint64_t kUserQuietUs = 250000;   // µs
 
 // ── The panel's texts (offset_text.h) ───────────────────────────────────────
-// The drumlogue shows about 8 characters of a knob's text (Braquetti's
-// PLAN.md, finding 2: eight capitals were cut to five and "..", eight
-// narrower characters showed whole).  A moved offset knob's text is fitted
-// to this; a name cut to fit keeps at least kKnobNameKeep characters.
-constexpr size_t kKnobTextFit  = 8;
-constexpr size_t kKnobNameKeep = 3;
+// The drumlogue shows about 8 characters of a knob's text, fewer of wide
+// ones: it cuts by width (Braquetti's PLAN.md, finding 2: eight capitals
+// were cut to five and ".."; on the offset knobs "ClsTub+1" showed whole,
+// "ClsTub+3" and "4300+100" were cut).  An offset knob's text keeps to
+// kKnobTextFit characters ("--- +25"), which every 7-character text tried
+// showed whole.
+constexpr size_t kKnobTextFit = 7;
 
 }  // namespace brc

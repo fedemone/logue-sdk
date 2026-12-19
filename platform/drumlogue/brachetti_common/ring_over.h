@@ -46,13 +46,12 @@
 // grid too).  A Program change loads the new instrument, takes its values as
 // the base and puts the offsets back on; the panel's numbers, which the
 // drumlogue does not read back then, stay right.  The text of an offset knob
-// is the real value's: the engine's own text for a strings knob, else the
-// number as the drumlogue would show it (format_number), on the knob's own
-// steps (a stepped knob's base off its grid shows its nearest step, as the
-// absolute panel did, and plays exactly); once moved, the value is followed
-// by the move, signed ("1400+200"), or the move alone where both do not fit
-// (offset_text.h).  Without the real table, or a knob not marked in it (the
-// check tools' -DBRC_ABSOLUTE_KNOBS), every knob is absolute, as before.
+// is its move in clicks: "0" at the instrument's own value, "+3", "(+7)"
+// past the knob's end, "---" where the knob does nothing (offset_text.h;
+// -DBRC_SHOW_REAL_VALUES shows the real value's own text instead, for the
+// tools: the engine's for a strings knob, else format_number's, on the
+// knob's own steps).  Without the real table, or a knob not marked in it
+// (the check tools' -DBRC_ABSOLUTE_KNOBS), every knob is absolute, as before.
 //
 // KNOB STEPS (knob_steps.h).  Given the unit's header, it shows Cutoff and
 // NzFltFrq in 0.1 kHz steps while the engine keeps its 10 Hz values (an
@@ -216,19 +215,22 @@ public:
         if (index < kMaxKnobs && m_real[index]) return OffsetText(index, value - span(index));
         return cur().getParameterStrValue(index, to_engine(index, value));
     }
-    // An offset knob's text at the panel's offset `off` (offset_text.h): its
-    // real value's (on the knob's own steps), and once moved the value and then
-    // the signed move.
-    // Brachetti passes its slot's offset, which can reach past this knob's
-    // span (the real value then stays at its range end).
+    // An offset knob's text at the panel's offset `off` (offset_text.h): the
+    // move in clicks (a "---" of the engine's kept).  Brachetti passes its
+    // slot's offset, which can reach past this knob's span (the real value
+    // then stays at its range end, and the move shows in brackets).
     const char* OffsetText(uint8_t index, int32_t off) const {
         if (index >= kMaxKnobs || !m_real[index]) return "";
         const unit_param_t& r = *m_real[index];
-        auto text_at = [&](int32_t h) -> const char* {
-            if (r.type == k_unit_param_type_strings) return cur().getParameterStrValue(index, header_to_engine(r, h));
-            return format_number(knob_text(index), kKnobTextSize, r, h);
-        };
-        return offset_text(offset_knob_text(index), kKnobTextSize, r, off, real_header(index, off), text_at);
+        const int32_t h = real_header(index, off);
+        const bool strings = (r.type == k_unit_param_type_strings);
+#ifdef BRC_SHOW_REAL_VALUES
+        return strings ? cur().getParameterStrValue(index, header_to_engine(r, h))
+                       : format_number(knob_text(index), kKnobTextSize, r, h);
+#else
+        const char* value = strings ? cur().getParameterStrValue(index, header_to_engine(r, h)) : "";
+        return offset_text(offset_knob_text(index), kKnobTextSize, off, h != base_header(index) + off, value);
+#endif
     }
 
     // ── Notes ───────────────────────────────────────────────────────────────
@@ -352,10 +354,12 @@ private:
     // ── Offset knobs ────────────────────────────────────────────────────────
     // The middle of an offset knob's panel range (0 .. 2·span): offset 0.
     int32_t span(uint8_t i) const { return m_real[i]->max - m_real[i]->min; }
+    // An offset knob's base on its real row (header units).
+    int32_t base_header(uint8_t i) const { return engine_to_header(*m_real[i], m_base[i]); }
     // Its real value at offset `off`, in header units (clamped to its range).
     int32_t real_header(uint8_t i, int32_t off) const {
         const unit_param_t& r = *m_real[i];
-        return knob::clamp_int(engine_to_header(r, m_base[i]) + off, r.min, r.max);
+        return knob::clamp_int(base_header(i) + off, r.min, r.max);
     }
     // ... and in the engine's: at offset 0 the base exactly.
     int32_t real_engine(uint8_t i, int32_t off) const {

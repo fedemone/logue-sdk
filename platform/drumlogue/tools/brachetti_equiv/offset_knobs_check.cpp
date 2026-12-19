@@ -1,25 +1,28 @@
 // offset_knobs_check — the offset knobs (brachetti_common/panel_knobs.h,
 // ring_over.h) on a family unit: does the panel as it ships (offsets) play
-// and show exactly what the absolute panel would?
+// exactly what the absolute panel would, and show the moves?
 //
-//   offset_knobs_check <offset.so> <absolute.so> [<base.so>]
+//   offset_knobs_check <offset.so> <values.so> <absolute.so> [<base.so>]
 //
-// offset.so is the unit as it ships (without the player's files);
+// offset.so is the unit as it ships (without the player's files); values.so
+// the same with -DBRC_SHOW_REAL_VALUES (an offset knob shows its real value's
+// own text, not its move: the real values, compared by their texts);
 // absolute.so the same source built with -DBRC_ABSOLUTE_KNOBS, every knob
 // its own row; base.so, if given, an absolute build from before the offset
 // knobs (another checkout), which absolute.so must match bit for bit.  For
 // every instrument p:
-//   * after Program = p every offset knob reads back its middle, and every
-//     knob shows the absolute panel's text;
+//   * after Program = p every offset knob reads back its middle and shows
+//     its move, "0" (or "---"); values.so shows the absolute panel's text,
+//     and every other knob shows it on both;
 //   * struck, all render the same samples, bit for bit;
 //   * every offset knob at every offset k reads back middle + k and shows
-//     offset_text.h's text for k, built from the texts the absolute knob
-//     shows (at 0, its text at the instrument's value: the absolute panel's
-//     own); at the ends and one random k both are struck again and must
-//     render the same;
+//     offset_text.h's text for k (in brackets where the absolute knob stops
+//     at its end before it); values.so shows the absolute knob's text at
+//     the instrument's value + k, clamped; at the ends and one random k
+//     both are struck again and must render the same;
 //   * an offset carried across a Program change (both after a quiet change
 //     and a ring-over while the old instrument rings) plays as the absolute
-//     knob set to the new instrument's value + k.
+//     knob set to the new instrument's value + k, and shows as it would.
 // And the set: an offset knob is exactly a knob a Program change sets (its
 // value afterwards does not depend on what it was), on the absolute build.
 //
@@ -123,20 +126,21 @@ struct Unit {
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // What offset knob i shows at offset k on an instrument whose own value is
-// `base` (its real row r): offset_text.h's text, built from the absolute
-// build's texts of the real values.
+// `base` (its real row r): offset_text.h's text for k, past the knob's end
+// where base + k is, with the absolute build's text of the real value (its
+// "---").
 static std::string composed(const Unit& abs, int i, const unit_param_t& r, int32_t k, int32_t base) {
     char out[brc::kKnobTextSize];
-    std::string keep;
-    auto at = [&](int32_t h) -> const char* { keep = abs.shown(i, h); return keep.c_str(); };
-    return brc::offset_text(out, sizeof(out), r, k, clampi(base + k, r.min, r.max), at);
+    const std::string value = abs.shown(i, clampi(base + k, r.min, r.max));
+    return brc::offset_text(out, sizeof(out), k, base + k < r.min || base + k > r.max, value.c_str());
 }
 
 // The units in step: the same call on each.
 struct Units {
     std::vector<Unit*> u;   // [0] offset, [1] absolute, [2] base (optional)
-    void reset() { for (Unit* x : u) x->reset(); }
-    void program(int p) { for (Unit* x : u) x->set(0, p); }
+    Unit* val = nullptr;    // the values build: set as offset, never struck
+    void reset() { for (Unit* x : u) x->reset(); val->reset(); }
+    void program(int p) { for (Unit* x : u) x->set(0, p); val->set(0, p); }
     // Strike all, compare each with the absolute one, bit for bit.
     void compare(const std::string& ctx, uint8_t vel) {
         std::vector<std::vector<float>> out;
@@ -163,14 +167,15 @@ static bool open_copy(Unit& u, const char* path, const char* tag) {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 3) { fprintf(stderr, "usage: offset_knobs_check <offset.so> <absolute.so> [<base.so>]\n"); return 2; }
-    Unit off, abs, base, probe;
-    if (!off.open(argv[1]) || !abs.open(argv[2]) || !open_copy(probe, argv[2], ".probe.so")) return 2;
-    const bool with_base = argc > 3;
-    if (with_base && !base.open(argv[3])) return 2;
+    if (argc < 4) { fprintf(stderr, "usage: offset_knobs_check <offset.so> <values.so> <absolute.so> [<base.so>]\n"); return 2; }
+    Unit off, val, abs, base, probe;
+    if (!off.open(argv[1]) || !val.open(argv[2]) || !abs.open(argv[3]) || !open_copy(probe, argv[3], ".probe.so")) return 2;
+    const bool with_base = argc > 4;
+    if (with_base && !base.open(argv[4])) return 2;
     g_unit = off.hdr->name;
     Units all;
     all.u = {&off, &abs};
+    all.val = &val;
     if (with_base) all.u.push_back(&base);
     if (!off.real) { fail("no brc_real_header"); return 1; }
     const int n = abs.hdr->params[0].max + 1;
@@ -233,8 +238,11 @@ int main(int argc, char** argv) {
             const int32_t ov = off.get((uint8_t)i), av = abs.get((uint8_t)i);
             if (off.offset(i) ? ov != off.span(i) : ov != av)
                 fail(inst + " " + off.hdr->params[i].name + " reads " + std::to_string(ov));
-            if (off.shown(i, ov) != abs.shown(i, av))
-                fail(inst + " " + off.hdr->params[i].name + " shows '" + off.shown(i, ov) + "', absolute '" + abs.shown(i, av) + "'");
+            const std::string want = off.offset(i) ? composed(abs, i, off.real->params[i], 0, av) : abs.shown(i, av);
+            if (off.shown(i, ov) != want)
+                fail(inst + " " + off.hdr->params[i].name + " shows '" + off.shown(i, ov) + "', not '" + want + "'");
+            if (val.shown(i, ov) != abs.shown(i, av))
+                fail(inst + " " + off.hdr->params[i].name + ": the values build shows '" + val.shown(i, ov) + "', absolute '" + abs.shown(i, av) + "'");
             if (with_base && (base.get((uint8_t)i) != av || base.shown(i, av) != abs.shown(i, av)))
                 fail(inst + " " + abs.hdr->params[i].name + ": the absolute build reads or shows differently from the base");
         }
@@ -247,13 +255,16 @@ int main(int argc, char** argv) {
             const int32_t s = off.span(i), at = abs.get((uint8_t)i);
             for (int32_t k = -s; k <= s; ++k) {
                 off.set((uint8_t)i, s + k);
+                val.set((uint8_t)i, s + k);
                 abs.set((uint8_t)i, clampi(at + k, r.min, r.max));
                 ++g_texts;
                 if (off.get((uint8_t)i) != s + k) fail(inst + " " + r.name + " at offset " + std::to_string(k) + " reads " + std::to_string(off.get((uint8_t)i)));
                 const std::string ot = off.shown(i, s + k), want = composed(abs, i, r, k, at);
                 if (ot != want) fail(inst + " " + r.name + " offset " + std::to_string(k) + " shows '" + ot + "', expected '" + want + "'");
-                if (k == 0 && ot != abs.shown(i, abs.get((uint8_t)i))) fail(inst + " " + r.name + " at offset 0 is not the absolute text");
-                if (k != 0 && ot.size() > brc::kKnobTextFit) fail(inst + " " + r.name + " offset " + std::to_string(k) + ": '" + ot + "' is too long");
+                if (val.shown(i, s + k) != abs.shown(i, abs.get((uint8_t)i)))
+                    fail(inst + " " + r.name + " offset " + std::to_string(k) + ": the values build shows '" + val.shown(i, s + k) +
+                         "', absolute '" + abs.shown(i, abs.get((uint8_t)i)) + "'");
+                if (ot.size() > brc::kKnobTextFit) fail(inst + " " + r.name + " offset " + std::to_string(k) + ": '" + ot + "' is too long");
             }
             const int32_t ks[3] = {-s, s, rnd(-s, s)};
             for (int32_t k : ks) {
@@ -263,6 +274,7 @@ int main(int argc, char** argv) {
             // Back: offset 0, and the instrument again (the absolute panel
             // cannot set a stepped knob back onto a base off its steps).
             off.set((uint8_t)i, s);
+            val.set((uint8_t)i, s);
             all.program(p);
         }
         // An offset carried across a Program change, quiet and ringing.
@@ -277,6 +289,7 @@ int main(int argc, char** argv) {
                 all.reset();
                 all.program(p);
                 off.set((uint8_t)i, s + k);
+                val.set((uint8_t)i, s + k);
                 for (Unit* x : all.u) if (x != &off) x->set((uint8_t)i, clampi(x->get((uint8_t)i) + k, r.min, r.max));
                 std::vector<std::vector<float>> out(all.u.size());
                 if (ring) for (size_t x = 0; x < all.u.size(); ++x) { all.u[x]->gate_on(127); out[x] = all.u[x]->run(1200); }
@@ -291,9 +304,11 @@ int main(int argc, char** argv) {
                 ++g_renders;
                 const std::string ctx = inst + " -> " + off.text(0, q) + " with " + r.name + " offset " + std::to_string(k) + (ring ? " (ringing)" : "");
                 if (off.shown(i, off.get((uint8_t)i)) != composed(abs, i, r, k, base_q)) fail(ctx + ": shows differently");
+                if (val.shown(i, val.get((uint8_t)i)) != abs.shown(i, abs.get((uint8_t)i))) fail(ctx + ": the values build shows differently");
                 if (memcmp(out[0].data(), out[1].data(), out[0].size() * sizeof(float)) != 0) fail(ctx + ": renders differently");
                 if (with_base && memcmp(out[2].data(), out[1].data(), out[1].size() * sizeof(float)) != 0) fail(ctx + ": the base renders differently");
                 off.set((uint8_t)i, s);   // (the absolute ones: the next Program sets it)
+                val.set((uint8_t)i, s);
             }
         }
     }

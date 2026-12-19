@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # offset_knobs_check.sh — the offset knobs on the twelve family units
 # (offset_knobs_check.cpp says what is checked): each unit as it ships
-# against the same source built with -DBRC_ABSOLUTE_KNOBS.  Both without the
-# player's files (user_files_check.sh checks those).  Exit 0 = IDENTICAL.
+# against the same source built with -DBRC_ABSOLUTE_KNOBS, and with
+# -DBRC_SHOW_REAL_VALUES (its texts the real values, not the moves).  All
+# without the player's files (user_files_check.sh checks those).  Exit 0 =
+# IDENTICAL.
 #
 #   ./offset_knobs_check.sh [unit ...]           (default: all twelve)
 #   OFFSET_BASE=<drumlogue dir> ./offset_knobs_check.sh
@@ -33,8 +35,9 @@ rc=0
 for u in "${units[@]}"; do
     dir="$drum/brachetti_split/brachetti_$u"
     build "$dir" "$drum/common" "$work/$u.off.so" &
+    build "$dir" "$drum/common" "$work/$u.val.so" -DBRC_SHOW_REAL_VALUES &
     build "$dir" "$drum/common" "$work/$u.abs.so" -DBRC_ABSOLUTE_KNOBS &
-    args=("$work/$u.off.so" "$work/$u.abs.so")
+    args=("$work/$u.off.so" "$work/$u.val.so" "$work/$u.abs.so")
     if [ -n "${OFFSET_BASE:-}" ]; then
         build "$OFFSET_BASE/brachetti_split/brachetti_$u" "$OFFSET_BASE/common" "$work/$u.base.so" &
         args+=("$work/$u.base.so")

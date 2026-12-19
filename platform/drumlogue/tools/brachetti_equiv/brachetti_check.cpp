@@ -11,11 +11,12 @@
 //     the family unit: Program = p.
 //   * Every knob Brachetti shows must read back as the family's own value
 //     (through the slot's range translation), with the family's display text.
-//     A moved offset slot counts its own clicks (offset_text.h), which can
-//     reach past a narrower family knob's span: its text must be
-//     offset_text's for the slot's offset, built from the texts of the
-//     family's absolute build (the 12 further units, -DBRC_ABSOLUTE_KNOBS;
-//     within the family knob's span that is the family unit's own text too).
+//     An offset slot shows its move in its own clicks (offset_text.h), which
+//     can reach past a narrower family knob's span: its text must be
+//     offset_text's for the slot's offset, built from the family's absolute
+//     build (the 12 further units, -DBRC_ABSOLUTE_KNOBS: the base, and a
+//     "---"; within the family knob's span that is the family unit's own
+//     text too).
 //   * Both are struck (gate and MIDI notes, several velocities) and rendered,
 //     and must give the same samples, bit for bit; then every dedicated knob
 //     is moved to its ends, centre and two random points — set on Brachetti
@@ -215,20 +216,17 @@ static void strike_compare(Unit& b, Unit& f, const std::string& ctx, unsigned& s
     b.reset(); f.reset();
 }
 
-// A moved offset knob's text (offset_text.h) at offset k, from the absolute
-// family unit `ref` (its own value there is the base, its texts the real
-// values').
+// An offset knob's text (offset_text.h) at offset k, from the absolute
+// family unit `ref`: its own value there is the base (k past the knob's end
+// where base + k is), its text of the real value gives a "---".
 static std::string composed(Unit& ref, int fs, const unit_param_t& r, int32_t k) {
     char out[brc::kKnobTextSize], num[brc::kKnobTextSize];
-    std::string keep;
     const unit_param_t& rp = ref.hdr->params[fs];
-    auto at = [&](int32_t h) -> const char* {
-        if (rp.type != k_unit_param_type_strings) return brc::format_number(num, sizeof(num), rp, h);
-        const char* t = ref.str((uint8_t)fs, h);
-        keep = t ? t : "(null)";
-        return keep.c_str();
-    };
-    return brc::offset_text(out, sizeof(out), r, k, clampi(ref.get((uint8_t)fs) + k, r.min, r.max), at);
+    const int32_t base = ref.get((uint8_t)fs), h = clampi(base + k, r.min, r.max);
+    std::string value;
+    if (rp.type != k_unit_param_type_strings) value = brc::format_number(num, sizeof(num), rp, h);
+    else { const char* t = ref.str((uint8_t)fs, h); value = t ? t : "(null)"; }
+    return brc::offset_text(out, sizeof(out), k, base + k < r.min || base + k > r.max, value.c_str());
 }
 
 // Every Brachetti knob reads back as the family's value, with its text.

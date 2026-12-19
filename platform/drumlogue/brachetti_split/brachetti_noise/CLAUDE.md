@@ -62,8 +62,8 @@ README.md lists the presets and what every knob does.
   library README's *Offset knobs*).  Every knob a Program change sets is a
   `BRC_INSTRUMENT_KNOB(...)` row in `header.c`, written with the knob's own
   range: the panel gets an offset row (0 .. 2·span, its middle the
-  instrument's value, its text the real value and, once moved, the signed
-  move: `offset_text.h`), and `header_real.c` compiles
+  instrument's value, its text the move alone, in clicks, "0" at the
+  instrument's value: `offset_text.h`), and `header_real.c` compiles
   `header.c` again into `brc_real_header`, the knob's own rows, which
   `unit.cc` hands to `RingOver::SetHeader`.  The engine sees real values only.
   The knobs a Program change leaves (Program, Tone, Cutoff, Resnc, File,

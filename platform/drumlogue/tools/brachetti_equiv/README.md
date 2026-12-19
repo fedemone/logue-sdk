@@ -433,9 +433,9 @@ units as a host shared library whose files go to an empty folder of its own
 instruments onto the eight files, with their labels; a save, then `Program`
 turned onto the file from another state, plays and shows every knob's saved
 value (its real value: an offset knob's text, the offset rows checked
-against `brc_real_header`, and, for a knob still moved, the value part of
-its text, which the unit's absolute build, passed as a third argument,
-gives for the file's value plus the move); an offset set before the load
+against `brc_real_header`; the units are built with
+`-DBRC_SHOW_REAL_VALUES`, so an offset knob's text is its real value's, not
+its move); an offset set before the load
 stays on top of the file's value, and carries across a `Program` turn; a program load's
 burst that sets `Program` onto a file loads it.  Brachetti: its twelve
 families, then one preset per file; a file preset loads its family and
@@ -463,10 +463,13 @@ and runs [`offset_knobs_check.cpp`](offset_knobs_check.cpp) on the pair: the
 offset knobs must be exactly the knobs a Program change sets (on a separate
 instance: a knob whose value after a Program change does not depend on what
 it was); after each `Program`, every offset knob reads back its middle and
-every knob shows the absolute panel's text; every offset position shows the
-text the absolute knob shows at the instrument's value plus that offset,
-clamped, followed by the signed move (`offset_text.h`, put together here
-from the absolute build's texts), at most 8 characters; struck at the shipped settings, at each knob's two ends and at a
+every offset knob shows `0` (or the absolute knob's `---`) and every other
+knob the absolute panel's text; every offset position shows the move
+(`offset_text.h`), in brackets exactly where the instrument's value plus
+the offset passes the absolute knob's end, and a third build, with
+`-DBRC_SHOW_REAL_VALUES`, shows there the text the absolute knob shows at
+the instrument's value plus that offset, clamped (the value the unit
+plays); struck at the shipped settings, at each knob's two ends and at a
 random offset, both builds render the same samples; an offset carried
 across a Program change, quiet or while the old instrument rings, plays as
 the absolute knob set to the new instrument's value plus the offset.  With
@@ -478,20 +481,21 @@ before the offsets, which the absolute build must match bit for bit.
 OFFSET_BASE=<worktree>/platform/drumlogue ./offset_knobs_check.sh
 ```
 
-[`offset_text_check.sh`](offset_text_check.sh) checks what a moved knob
-shows ([`offset_text.h`](../../brachetti_common/offset_text.h): the real
-value, then the move, signed): first its cases, the exact texts for MlltRes,
-Rel, HitPos, Mterl, NzMix, NzRes, Dkay, NzFltFrq, Model, Fill, Partls and
-Depth, each fallback included; then it builds the thirteen units as they
-ship and turns every offset knob of every instrument (on Brachetti, of every
-family) over its whole panel range: back at the middle a knob must show its
-value alone, moved no text may be longer than the panel's 8 characters
-(`kKnobTextFit`), and every click must change the text.  It prints how often
-each form appears, overall and within 10 clicks of the middle:
+[`offset_text_check.sh`](offset_text_check.sh) checks what an offset knob
+shows ([`offset_text.h`](../../brachetti_common/offset_text.h): its move,
+in clicks): first its cases (`0`, `+1`, `-12`, a name's move, `(+7)` past
+the knob's end, `---`, `--- +3`, and the shorter forms where those do not
+fit); then it builds the thirteen units as they ship and turns every offset
+knob of every instrument (on Brachetti, of every family) over its whole
+panel range: at the middle a knob must show `0` (or its `---`), moved its
+move, alone, in brackets or after the `---`, no text longer than
+`kKnobTextFit` (7), and the brackets, once started on a side of the middle,
+must go on to the panel's end.  It prints how many texts are past the
+knob's end:
 
 ```
 ./offset_text_check.sh       # exit 0 = the cases and all thirteen units pass
-BrcBar       ok: 134482 moved texts, longest 8;  move alone 28%  move+unit 17%  value+move 55%;  within 10 clicks:  move alone 7%  value+move 93%
+BrcBar       ok: 134482 moved texts, longest 7, 67241 past the knob's end (in brackets)
 ```
 
 The sound tools (`run_equiv.sh`, `equiv_driver.cpp`, `arm_*`,
@@ -519,11 +523,12 @@ none of their values, that every family knob is placed once, Program's
 clamping and that the common knobs survive a family switch.  Both scripts
 run it twice: with the absolute knobs (`-DBRC_ABSOLUTE_KNOBS`) and with the
 offset knobs as shipped, where every offset slot must also fit its family
-knobs around the middle, and every moved slot's text, read at the panel's
-own number (past a narrower family knob's span too, where the family's knob
-stops but the move counts on), must be the text `offset_text.h` puts
-together from the family unit's absolute build; so the offset run is also
-handed the twelve absolute family builds.  `BRACHETTI_KNOBS=offset` (or
+knobs around the middle, and every slot's text, read at the panel's own
+number (past a narrower family knob's span too, where the family's knob
+stops but the move counts on), must be the slot's move (`offset_text.h`),
+in brackets exactly where the family unit's absolute build stops at the
+knob's end; so the offset run is also handed the twelve absolute family
+builds.  `BRACHETTI_KNOBS=offset` (or
 `=absolute`) runs one.
 
 ```

@@ -27,11 +27,11 @@
 // offset slot (the velocity knob of six families) is placed the same way,
 // its middle at the slot's.  A slot where every family's knob has the same
 // row takes that row, so the drumlogue formats and steps it as on the
-// family unit.  Every strings knob shows the family knob's own text (the
-// real value), or "---" where the family has no knob there; a moved offset
-// knob shows the value and then its signed move (offset_text.h), counted in
-// the slot's own clicks, so past a narrower knob's range end the count goes
-// on while the value stays at the end.  The drumlogue
+// family unit.  A strings knob shows the family knob's own text (the real
+// value), or "---" where the family has no knob there; an offset slot
+// shows its move in the slot's own clicks (offset_text.h), "0" at the
+// instrument's own value, so past a narrower knob's range end the count goes
+// on, in brackets, while the value stays at the end.  The drumlogue
 // hands a strings knob's value over as an UNSIGNED 16-bit number (-1
 // arrives as 65535), so no strings slot has a negative range.  Cutoff and
 // NzFltFrq step 0.1 kHz, as on the family units (knob_steps.h).

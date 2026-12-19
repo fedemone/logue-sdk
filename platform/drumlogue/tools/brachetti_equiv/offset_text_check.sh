@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# offset_text_check.sh — what a moved offset knob shows
-# (brachetti_common/offset_text.h): the cases in that header, then every
-# offset knob of the thirteen Brachetti units as they ship, at every
-# instrument and every offset (what it checks is at the top of
-# offset_text_check.cpp).  Exit 0 = every case as written, and no moved text
-# longer than the panel's kKnobTextFit characters.
+# offset_text_check.sh — what an offset knob shows
+# (brachetti_common/offset_text.h): its move in clicks.  The cases in that
+# header, then every offset knob of the thirteen Brachetti units as they
+# ship, at every instrument and every offset (what it checks is at the top
+# of offset_text_check.cpp).  Exit 0 = every case as written, and every text
+# the move itself ("0", "+3", "(+7)" past the knob's end, "--- +3"), within
+# the panel's kKnobTextFit characters.
 #
 #   ./offset_text_check.sh
 set -euo pipefail

@@ -112,19 +112,19 @@ on Tom the `Rel` slot shows the Punch amount, on Snare `MlltRes` shows the
 Buzz — or `---` where the family has no knob there.
 
 - **Offset slots** (`Gain` and every dedicated slot), as on the family units:
-  a strings knob running 0 .. 2·S, its middle the instrument's own value, its
-  text the real value (the instrument's plus how far you moved it, clamped to
-  the knob's range) and, once moved, the move, signed, after it: `1400+200`,
-  `36.1+0.1`, `ClsTub+2`, or the move alone in brackets where both do not
-  fit the panel's 8 characters (`(+0.25)`: `HitPos`), as on the family units
+  a strings knob running 0 .. 2·S, its middle the instrument's own value.
+  The family plays the real value (the instrument's plus how far you moved
+  it, clamped to the knob's range); the text is the move alone, in clicks:
+  `0` at the instrument's own value, `+3`, `-12`, and in brackets past the
+  knob's end (`(+7)`), as on the family units
   ([Offset knobs](../brachetti_common/README.md#offset-knobs)).  The move is
   the slot's own clicks, so past a narrower family knob's end it keeps
-  counting while the value stays (`6 md+150`).  S is the span of the widest family knob in the slot
+  counting, in brackets, while the value stays (`(+150)`).  S is the span of the widest family knob in the slot
   (the ± in the tables below).  A family knob as wide as that turns step for
   step over its whole range from any instrument.  A narrower one (marked †)
   turns step for step around the middle too, one partial or one model per
-  click, and past its end turning further changes nothing but the move's
-  count.  The knob a
+  click, and past its end turning further changes nothing but the
+  bracketed count.  The knob a
   `Program` change leaves in `VlMllRes`' slot (‡: the velocity or strike
   knob of six families) is no offset: its own value, its 0 at the slot's
   middle.
@@ -359,10 +359,10 @@ brachetti (absolute knobs): IDENTICAL — 12 families, 37620 renders, 202474 kno
 brachetti (offset knobs): IDENTICAL — 12 families, 37620 renders, 202474 knob read-backs compared with the family units (1274 texts past a family knob's span), 36 ring-over cases
 ```
 
-In the offset run each moved slot's text is checked at the panel's own
-number, also past a narrower family knob's span, against the text the
-family unit's absolute build gives for the real value with the move after
-it (`offset_text.h`); so the check takes the twelve absolute family builds
+In the offset run each slot's text is checked at the panel's own number,
+also past a narrower family knob's span: the slot's move, in brackets from
+where the family unit's absolute build stops at the knob's end
+(`offset_text.h`); so the check takes the twelve absolute family builds
 too.
 
 `arm_brachetti_check.sh` runs the same check on the ARM build (`-Os
@@ -386,9 +386,9 @@ compiler happens to schedule the build (on the build with FlrTom and Tenor,
 4 Gong renders, the worst at −26.5 dB, and 3 SnrHvy renders at about −80 dB,
 of 15,280; with `Touch` and the shell's air, the same 4 and 3 of 15,336, the
 worst at −30.2 dB; with the offset knobs, the same 4 and 3 in each build,
-absolute and offset, the worst again at −30.2 dB, and the same with the
-moves shown, where every moved slot's text, 654 of them past a family
-knob's span, matches the family unit's on ARM too).  Without `-ffast-math` all 15,164 renders are again
+absolute and offset, the worst again at −30.2 dB, and the same since the
+slots show their move, every slot's text, 654 of them past a family knob's
+span, matching on ARM too).  Without `-ffast-math` all 15,164 renders are again
 bit-identical.  BrcKernel's strike setup (`ArmStrike`) is kept out of line
 for the same reason: inlined, the products with the touch's level were
 ordered differently here and in the unit, and a kettle struck again while it
